@@ -1,0 +1,6 @@
+interface:
+  display_name: "Тьютор «PostgreSQL. Дерево навыков»"
+  short_description: "Узлы, маршруты по ролям, подсказки к задачам и проверка себя"
+  default_prompt: "Используй $pg-skilltree-tutor, чтобы помочь мне с моим узлом учебника «PostgreSQL. Дерево навыков» и подобрать задачи."
+policy:
+  allow_implicit_invocation: true

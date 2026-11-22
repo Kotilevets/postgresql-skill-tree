@@ -1,0 +1,29 @@
+# База «Меридиан» — сквозная учебная база книги «PostgreSQL. Дерево навыков».
+#
+#   docker compose up -d      первый запуск: сервер PostgreSQL 18 сам создаёт
+#                             базу meridian и её шаблон meridian_tpl
+#   docker compose down -v    убрать контейнер вместе с данными
+#
+# Имя контейнера и порт — как в книге: meridian-pg и 55438. Другие задаются
+# переменными MERIDIAN_CONTAINER и MERIDIAN_PORT (в окружении или в файле .env
+# рядом с этим файлом).
+name: meridian-db
+
+services:
+  meridian:
+    image: postgres:18
+    container_name: ${MERIDIAN_CONTAINER:-meridian-pg}
+    environment:
+      POSTGRES_PASSWORD: meridian
+    ports:
+      - "${MERIDIAN_PORT:-55438}:5432"
+    volumes:
+      # Каталог данных сервера. Образ postgres:18 держит его в /var/lib/postgresql.
+      - meridian-data:/var/lib/postgresql
+      # Файлы базы — там, где их ждут команды книги: /tmp/schema/…
+      - ./schema:/tmp/schema:ro
+      # Загрузка при первом запуске, пока каталог данных пуст.
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  meridian-data:
