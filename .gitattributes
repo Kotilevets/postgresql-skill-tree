@@ -1,0 +1,33 @@
+# Концы строк в рабочей копии — одни и те же при любых настройках git
+# (в том числе core.autocrlf=true, как в Windows по умолчанию).
+* text=auto
+
+# Текст книги и файлы репозитория — с LF.
+*.md text eol=lf
+LICENSE text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.txt text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+
+# Файлы базы — с CRLF, байт в байт как в книге и в meridian-db.
+*.sql text eol=crlf
+# Дамп — как его пишет pg_dump, с LF.
+dump/*.sql text eol=lf
+
+# Скрипты выполняет bash или sh: возврат каретки там — ошибка.
+*.sh text eol=lf
+# Данные для \copy из узла 6.5 — UTF-8 с LF.
+*.csv text eol=lf
+
+# Стенды — байт в байт как в книге: lab.json и README стендов — с CRLF.
+lab/**/*.json text eol=crlf
+lab/**/*.md text eol=crlf
+
+# Рисунки — как есть.
+*.svg -text
+*.png binary
+*.zip binary

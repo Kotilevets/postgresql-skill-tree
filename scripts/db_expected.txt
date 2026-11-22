@@ -1,0 +1,17 @@
+# Таблицы базы meridian и число строк в каждой после первого запуска
+# docker compose up -d. Сверяет scripts/db_smoke.sh.
+access_log 32
+biometric_scans 24
+clients 300
+deliveries 401
+drone_telemetry 12000
+drones 16
+employees 22
+events 2216
+hubs 9
+module_categories 13
+neuromodules 24
+order_items 755
+orders 439
+payments 439
+subscriptions 20

@@ -1,0 +1,9 @@
+{
+  "title": "Пул соединений: PgBouncer и места на сервере",
+  "node": "deadlocks-connections",
+  "containers": [
+    "mer-pool"
+  ],
+  "up": "lab/pool/up.sh",
+  "down": "lab/pool/down.sh"
+}

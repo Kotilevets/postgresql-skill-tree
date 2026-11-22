@@ -1,0 +1,9 @@
+{
+  "title": "Аудит через pgaudit",
+  "node": "pgaudit",
+  "containers": [
+    "mer-audit"
+  ],
+  "up": "lab/audit/up.sh",
+  "down": "lab/audit/down.sh"
+}

@@ -1,0 +1,73 @@
+Лицензии учебника «PostgreSQL. Дерево навыков»
+==============================================
+
+В репозитории две лицензии: одна — для текста книги, другая — для кода,
+базы «Меридиан» и стендов.
+
+
+1. Текст книги — CC BY-NC-SA 4.0
+
+© 2026 Kotilevets
+
+Creative Commons «Атрибуция — Некоммерческое использование — На тех же условиях» 4.0 Международная.
+
+Официальный текст лицензии: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.ru
+Кратко о лицензии: https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ru
+
+Под этой лицензией:
+
+  - главы — book/<часть>/<узел>-<ключ>.md;
+  - рисунки глав — book/img/;
+  - разборы вопросов и задач — solutions/<узел>.md;
+  - итоги «Коротко» — short/, КОРОТКО.md;
+  - предисловие, оглавление, приложение и справочники — ПРЕДИСЛОВИЕ.md,
+    СОДЕРЖАНИЕ.md, РАБОЧЕЕ-МЕСТО.md, БАЗА-МЕРИДИАН.md, ГЛОССАРИЙ.md,
+    КОДЫ-ОШИБОК.md;
+  - остальные тексты репозитория — README.md, book/README.md,
+    book/<часть>/README.md, solutions/README.md, courses/, CONTRIBUTING.md,
+    CHANGELOG.md, CLAUDE.md, AGENTS.md, .claude/skills/pg-skilltree-tutor/,
+    .agents/skills/pg-skilltree-tutor/;
+  - ER-схемы базы — docs/.
+
+При использовании текста укажите источник: «PostgreSQL. Дерево навыков»,
+© 2026 Kotilevets, https://github.com/Kotilevets/postgresql-skill-tree,
+лицензия CC BY-NC-SA 4.0.
+
+Названия дисциплин, занятий и компетенций и экзаменационные вопросы в courses/
+цитируются по рабочим программам дисциплин университета; права на них
+принадлежат университету, и лицензии этого репозитория на них не
+распространяются.
+
+
+2. Код, база «Меридиан» и стенды — MIT
+
+Под этой лицензией:
+
+  - база «Меридиан» — schema/, dump/, initdb/, docker-compose.yml;
+  - учебные стенды — lab/;
+  - скрипты и проверки — scripts/, .github/.
+
+Полный текст:
+
+
+MIT License
+
+Copyright (c) 2026 Kotilevets
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

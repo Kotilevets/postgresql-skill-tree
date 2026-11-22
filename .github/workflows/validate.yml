@@ -1,0 +1,39 @@
+# Проверки репозитория на каждый push в main и на каждый pull request.
+#   validate — ссылки и якоря, навыки, YAML и JSON, bash -n, mermaid, личные пути;
+#   db       — база «Меридиан» с нуля: docker compose up -d, затем
+#              scripts/db_smoke.sh сверяет число строк с scripts/db_expected.txt.
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      # python3 уже есть в ubuntu-latest; validate.py нужен Python 3.9+ без пакетов
+      - name: Проверка репозитория
+        run: python3 scripts/validate.py
+
+  db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Первый запуск базы
+        run: docker compose up -d
+      - name: Загрузка и число строк
+        run: bash scripts/db_smoke.sh
+      - name: Журнал контейнера
+        if: failure()
+        run: docker logs meridian-pg
+      - name: Убрать контейнер и том
+        if: always()
+        run: docker compose down -v
