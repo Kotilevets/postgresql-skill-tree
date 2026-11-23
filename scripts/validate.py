@@ -20,8 +20,12 @@
   (`.github/ISSUE_TEMPLATE/*.md`) во frontmatter есть `name` и `about`;
 * диаграммы ```mermaid: известный тип; у flowchart — направление, имена узлов
   латиницей (не `end`), подписи узлов и связей в кавычках, subgraph закрыт end;
+* свёрнутые блоки `<details>`: теги на своих строках и парные, сразу за
+  `<details>` — строка `<summary>…</summary>`, после неё и перед `</details>` —
+  пустая строка (без неё GitHub не разбирает markdown внутри блока);
 * скрипты `*.sh` проходят `bash -n`;
-* в файлах (и в `LICENSE`, и в самом этом скрипте) нет путей к личным папкам
+* в файлах (и в обеих лицензиях — `LICENSE` и `LICENSE-CC-BY-NC-SA-4.0.md`,
+  и в самом этом скрипте) нет путей к личным папкам
   компьютера и адресов почты вне доменов для примеров;
 * файл .md больше 500 КБ — предупреждение: GitHub такой показывает с трудом.
 
@@ -764,6 +768,54 @@ def check_mermaid(p: Path, text: str) -> int:
     return count
 
 
+DETAILS_OPEN = re.compile(r"^[ \t]*<details(?:[ \t][^>]*)?>[ \t]*$", re.I)
+DETAILS_CLOSE = re.compile(r"^[ \t]*</details>[ \t]*$", re.I)
+SUMMARY_LINE = re.compile(r"^[ \t]*<summary>.+</summary>[ \t]*$", re.I)
+
+
+def check_details(p: Path, text: str) -> int:
+    """Свёрнутые блоки <details>; возвращает их число. Теги в блоках кода
+    и в коде в строке не в счёт."""
+    raw = text.split("\n")
+    lines = mask_fences(text)
+    where = rel(p)
+    stack: list[int] = []
+    count = 0
+    for i, line in enumerate(lines):
+        bare = re.sub(r"`[^`\n]*`", "", line)
+        has_open = re.search(r"<details\b", bare, re.I)
+        has_close = re.search(r"</details>", bare, re.I)
+        if not has_open and not has_close:
+            if re.search(r"<summary\b", bare, re.I) and not (
+                    i > 0 and DETAILS_OPEN.match(lines[i - 1])):
+                errors.append("%s:%d: <summary> не сразу за <details>" % (where, i + 1))
+            continue
+        if (has_open and not DETAILS_OPEN.match(line)) or \
+                (has_close and not DETAILS_CLOSE.match(line)):
+            errors.append("%s:%d: тег <details> не на своей строке" % (where, i + 1))
+            continue
+        if has_open:
+            count += 1
+            stack.append(i)
+            nxt = lines[i + 1] if i + 1 < len(lines) else ""
+            if not SUMMARY_LINE.match(nxt):
+                errors.append("%s:%d: за <details> нет строки <summary>…</summary>"
+                              % (where, i + 1))
+            elif i + 2 < len(raw) and raw[i + 2].strip():
+                errors.append("%s:%d: после <summary> нет пустой строки — GitHub не разберёт "
+                              "markdown внутри блока" % (where, i + 2))
+            continue
+        if not stack:
+            errors.append("%s:%d: </details> без <details>" % (where, i + 1))
+            continue
+        stack.pop()
+        if i == 0 or raw[i - 1].strip():
+            errors.append("%s:%d: перед </details> нет пустой строки" % (where, i + 1))
+    for i in stack:
+        errors.append("%s:%d: <details> не закрыт" % (where, i + 1))
+    return count
+
+
 def check_issue_template(p: Path, text: str) -> None:
     data = frontmatter(p, text)
     if data is None:
@@ -816,7 +868,7 @@ def check_bash(scripts: list[Path]) -> None:
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    md_files = links = diagrams = 0
+    md_files = links = diagrams = folds = 0
     scripts: list[Path] = []
     for p in files():
         name = p.name
@@ -853,6 +905,7 @@ def main() -> int:
                 frontmatter(p, text)
             links += check_links(p, text)
             diagrams += check_mermaid(p, text)
+            folds += check_details(p, text)
     check_tutor()
     check_bash(scripts)
     for w in warnings:
@@ -860,8 +913,8 @@ def main() -> int:
     for e in errors:
         print("ошибка: %s" % e)
     print("файлов .md: %d, относительных ссылок и картинок: %d, диаграмм mermaid: %d, "
-          "скриптов bash: %d; ошибок: %d, предупреждений: %d"
-          % (md_files, links, diagrams, len(scripts), len(errors), len(warnings)))
+          "свёрнутых блоков: %d, скриптов bash: %d; ошибок: %d, предупреждений: %d"
+          % (md_files, links, diagrams, folds, len(scripts), len(errors), len(warnings)))
     return 1 if errors else 0
 
 

@@ -2,9 +2,10 @@
 # (в том числе core.autocrlf=true, как в Windows по умолчанию).
 * text=auto
 
-# Текст книги и файлы репозитория — с LF.
+# Текст книги и файлы репозитория — с LF; обе лицензии — тоже.
 *.md text eol=lf
 LICENSE text eol=lf
+LICENSE-CC-BY-NC-SA-4.0.md text eol=lf
 *.py text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
