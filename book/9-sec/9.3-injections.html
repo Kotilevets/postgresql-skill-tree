@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.3 Защита от инъекций: подготовленные выражения — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="9.2-rls.html">← 9.2 Row-Level Security</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.3.html">Решения задач</a> <a class="next" href="9.4-pgcrypto.html">9.4 Криптография →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2430">Тикет MER-2430</a></li>
+<li><a href="#931-%D1%83%D1%8F%D0%B7%D0%B2%D0%B8%D0%BC%D0%B0%D1%8F-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D1%8F">9.3.1 Уязвимая функция</a></li>
+<li><a href="#932-%D1%87%D1%82%D0%BE-%D0%B8%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE-%D0%BB%D0%BE%D0%BC%D0%B0%D0%B5%D1%82%D1%81%D1%8F">9.3.2 Что именно ломается</a></li>
+<li><a href="#933-%D0%B4%D0%B5%D0%BB%D0%BE-%D0%BD%D0%B5-%D0%B2-%D1%81%D0%BB%D0%BE%D0%B2%D0%B0%D1%85-%D0%B0-%D0%B2-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D0%B5">9.3.3 Дело не в словах, а в структуре</a></li>
+<li><a href="#934-%D1%82%D0%B0-%D0%B6%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8">9.3.4 Та же правка внутри функции</a></li>
+<li><a href="#935-%D1%82%D0%BE%D1%82-%D1%81%D0%B0%D0%BC%D1%8B%D0%B9-%D0%BE%D0%B1%D1%80%D0%B0%D0%B9%D0%B5%D0%BD">9.3.5 Тот самый О'Брайен</a></li>
+<li><a href="#936-%D1%81%D0%BF%D0%B0%D1%81%D0%B0%D1%8E%D1%82-%D0%BB%D0%B8-%D1%80%D0%BE%D0%BB%D0%B8-%D0%B8-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8">9.3.6 Спасают ли роли и политики</a></li>
+<li><a href="#937-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%B0-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BC-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B4%D0%B0%D1%88%D1%8C-%D0%B8%D0%BC%D1%8F">9.3.7 Граница приёма: параметром не передашь имя</a></li>
+<li><a href="#938-%D0%BA%D0%BE%D0%B3%D0%B4%D0%B0-%D0%B8%D0%BC%D1%8F-%D0%B2%D1%81%D1%91-%D1%82%D0%B0%D0%BA%D0%B8-%D0%BF%D1%80%D0%B8%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D1%81%D0%BD%D0%B0%D1%80%D1%83%D0%B6%D0%B8">9.3.8 Когда имя всё-таки приходит снаружи</a></li>
+<li><a href="#939-%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B0%D0%BB%D0%BE">9.3.9 Экранирования мало</a></li>
+<li><a href="#9310-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.3.10 Разбор ошибок</a></li>
+<li><a href="#9311-%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%83%D0%B4%D0%B0-%D0%BF%D1%80%D0%B8%D1%85%D0%BE%D0%B4%D0%B8%D1%82">9.3.11 Что откуда приходит</a></li>
+<li><a href="#9312-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.3.12 Уборка</a></li>
+<li><a href="#9313-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.3.13 Проверьте себя</a></li>
+<li><a href="#9314-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">9.3.14 Задачи</a></li>
+<li><a href="#9315-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">9.3.15 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="93-защита-от-инъекций-подготовленные-выражения">9.3 Защита от инъекций: подготовленные выражения</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 9 · Безопасность → <strong>9.3</strong><br>
+<strong>Требует:</strong> <a href="9.2-rls.html">9.2</a>, <a href="../7-dev/7.2-functions-triggers.html">7.2</a><br>
+<strong>Открывает:</strong> <a href="9.4-pgcrypto.html">9.4</a> Криптография<br>
+<strong>Навыки узла:</strong> <code>PREPARE</code> · <code>EXECUTE</code> · <code>DEALLOCATE</code> · параметры <code>$1</code> ·
+метакоманды psql <code>\bind</code>, <code>\parse</code>, <code>\bind_named</code> и <code>\close_prepared</code> ·
+<code>EXECUTE … USING</code> · <code>format</code> с <code>%I</code> и <code>%L</code> · белый список идентификаторов</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2430">Тикет MER-2430</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2430
+ОТ:         Служба информационной безопасности
+КОМУ:       Инженер по безопасности
+ПРИОРИТЕТ:  критический
+
+Два обращения за неделю, и они об одном и том же.
+
+1. Поддержка не может найти клиента по фамилии О'Брайен.
+   Форма поиска отвечает ошибкой синтаксиса. Клиент в базе
+   есть, мы проверили.
+
+2. Наш подрядчик по аудиту прислал отчёт: форма поиска
+   клиентов по городу возвращает всю таблицу, если в поле
+   города написать определённым образом.
+
+Разработчики говорят, что это разные проблемы: первая —
+баг, вторая — уязвимость. Мне нужно понять, так ли это,
+и что делать с обеими.</code></pre>
+<p>Разработчики ошибаются: это одна проблема. И то и другое — следствие того,
+что текст запроса <strong>склеивается</strong> из данных, пришедших снаружи.</p>
+<p>Два прошлых узла раздавали права: роли, политики изоляции строк. Всё это
+защищает от приложения, которое просит лишнего. Здесь речь о другом — о
+приложении, которое просит ровно то, что ему разрешено, но текст запроса при
+этом пишет не разработчик, а тот, кто заполняет форму.</p>
+<h2 id="931-уязвимая-функция">9.3.1 Уязвимая функция</h2>
+<p>Вот как выглядит поиск клиентов по городу в том виде, в каком его написали:</p>
+<pre><code class="language-sql">CREATE FUNCTION clients_by_city(p_city text)
+RETURNS TABLE (client_id integer, display_name text, city text)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    q text;
+BEGIN
+    q := 'SELECT client_id, display_name, city FROM clients '
+      || 'WHERE city = ''' || p_city || ''' ORDER BY client_id';
+    RETURN QUERY EXECUTE q;
+END;
+$$;</code></pre>
+<p>Здесь три новых приёма PL/pgSQL. <code>RETURNS TABLE (…)</code> объявляет, что функция
+возвращает не одно значение, а набор строк с такими колонками, — поэтому её,
+как <code>generate_series</code> из узла <a class="xref" href="../3-write/3.1-dml.html">3.1</a>, вызывают во <code>FROM</code>.
+<code>EXECUTE строка</code> выполняет текст запроса, собранный на ходу, а <code>RETURN QUERY</code>
+отдаёт его строки как результат функции. Это не тот <code>EXECUTE</code>, что в разделе
+<a class="xref" href="#933-%D0%B4%D0%B5%D0%BB%D0%BE-%D0%BD%D0%B5-%D0%B2-%D1%81%D0%BB%D0%BE%D0%B2%D0%B0%D1%85-%D0%B0-%D0%B2-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D0%B5">9.3.3</a> выполняет подготовленное выражение: слово одно, команды разные. И колонки
+результата — переменные функции. В запросе, написанном прямо в теле,
+одноимённые колонки таблицы столкнулись бы с ними ошибкой <code>42702</code>, как
+в <a class="xref" href="../7-dev/7.2-functions-triggers.html#723-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B-%D0%BD%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-p_-%D0%B0-%D0%BF%D0%B5%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-v_">7.2.3</a>; текст, выполняемый через <code>EXECUTE</code>, переменных функции не видит,
+поэтому здесь столкновения нет.</p>
+<p>Функция собирает текст запроса и выполняет его. На обычном вводе всё
+в порядке:</p>
+<pre><code class="language-sql">SELECT client_id, display_name, city
+FROM clients_by_city('Москва')
+ORDER BY client_id
+LIMIT 4;</code></pre>
+<pre><code class="language-text">+-----------+---------------+--------+
+| client_id | display_name  |  city  |
++-----------+---------------+--------+
+|         1 | Анна Смирнова | Москва |
+|         4 | Глеб Марков   | Москва |
+|         6 | Егор Павлов   | Москва |
+|         9 | Ксения Рыбак  | Москва |
++-----------+---------------+--------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "найдено клиентов" FROM clients_by_city('Москва');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|              119 |
++------------------+</code></pre>
+<p>Нашлось 119 москвичей. Функция работает, тесты проходят, задача закрыта.</p>
+<h2 id="932-что-именно-ломается">9.3.2 Что именно ломается</h2>
+<p>Теперь то, о чём написал аудитор:</p>
+<pre><code class="language-sql">SELECT count(*) AS "найдено клиентов"
+FROM clients_by_city('Москва'' OR ''1''=''1');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|              300 |
++------------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "всего в таблице" FROM clients;</code></pre>
+<pre><code class="language-text">+-----------------+
+| всего в таблице |
++-----------------+
+|             300 |
++-----------------+</code></pre>
+<p>Функция вернула <strong>всех</strong> клиентов. Условие <code>WHERE</code> перестало ограничивать
+выборку.</p>
+<p>Чтобы понять почему, напечатаем ту самую строку, которую функция собрала
+и отдала серверу:</p>
+<pre><code class="language-sql">SELECT 'WHERE city = ''' || 'Москва'' OR ''1''=''1' || ''''
+       AS "условие после склейки";</code></pre>
+<pre><code class="language-text">+----------------------------------+
+|      условие после склейки       |
++----------------------------------+
+| WHERE city = 'Москва' OR '1'='1' |
++----------------------------------+</code></pre>
+<p>Разберём по шагам, потому что здесь вся суть главы.</p>
+<ol>
+<li>Функция открыла литерал: <code>WHERE city = '</code>.</li>
+<li>Первый апостроф присланного значения <strong>закрыл</strong> этот литерал — с точки
+зрения сервера значение кончилось на слове «Москва».</li>
+<li>Остаток <code>OR '1'='1</code> оказался уже вне литерала и прочитался как
+продолжение запроса.</li>
+<li>Апостроф, который функция дописала в конце «чтобы закрыть литерал»,
+закрыл литерал <code>'1'</code>.</li>
+</ol>
+<p>Получился синтаксически безупречный запрос — просто не тот, который имел
+в виду разработчик. Сервер не сделал ничего неправильного: он не мог знать,
+где кончается запрос и начинаются данные, потому что <strong>эта граница
+существовала только в голове разработчика</strong>, а в тексте её не было.</p>
+<h2 id="933-дело-не-в-словах-а-в-структуре">9.3.3 Дело не в словах, а в структуре</h2>
+<p>Первое, что приходит в голову, — запретить апострофы и слово <code>OR</code>. Это
+тупиковый путь, и вот почему: проблема не в содержании значения, а в том,
+что значение вообще попадает в текст запроса.</p>
+<p>Передадим ровно тот же ввод <strong>параметром</strong>:</p>
+<pre><code class="language-sql">PREPARE clients_of_city (text) AS
+    SELECT count(*) AS "найдено клиентов" FROM clients WHERE city = $1;</code></pre>
+<pre><code class="language-sql">EXECUTE clients_of_city('Москва');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|              119 |
++------------------+</code></pre>
+<pre><code class="language-sql">EXECUTE clients_of_city('Москва'' OR ''1''=''1');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|                0 |
++------------------+</code></pre>
+<pre><code class="language-sql">DEALLOCATE clients_of_city;</code></pre>
+<p>Ноль строк. Не отказ, не ошибка — просто в таблице нет клиента, у которого
+город называется <code>Москва' OR '1'='1</code>. Значение осталось значением.</p>
+<p>Механизм такой. <code>PREPARE</code> разбирает запрос <strong>до того</strong>, как увидит хоть одно
+значение: строит дерево запроса и размечает в нём места параметров.
+Когда приходит <code>EXECUTE</code>, структура уже готова, и значение физически
+некуда встроить, кроме отведённого ему места. Что бы в нём
+ни было написано — это остаётся данными.</p>
+<p><code>DEALLOCATE</code> в конце обязателен: имя подготовленного выражения живёт
+в сеансе, и повторный <code>PREPARE</code> с тем же именем будет ошибкой.</p>
+<p>Ту же механику использует драйвер приложения, когда вы пишете запрос с <code>?</code> или
+<code>$1</code> и передаёте значения отдельным списком, — с одной оговоркой. В <code>EXECUTE</code>
+выше значение ещё записано в тексте команды литералом, с удвоенными апострофами
+по правилам SQL. Драйвер, который передаёт параметры серверу, не пишет его в
+текст вовсе: текст запроса уходит серверу одним сообщением протокола, значения —
+другим. Так умеет и psql: <code>\bind</code> задаёт значения следующему запросу, а <code>;</code>
+отдельной строкой отправляет его (на строке <code>\bind</code> она стала бы частью
+значения). <code>\bind</code> есть в psql с 16-й версии, а <code>\parse</code>, <code>\bind_named</code> и
+<code>\close_prepared</code> из примера ниже — с 18-й: psql более ранней версии ответит на
+них <code>invalid command</code>, даже если сервер — PostgreSQL 18 (как подключиться
+клиентом из контейнера, сказано в предисловии, раздел «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F-psql-%D1%83%D0%B7%D0%B5%D0%BB-93">Версия psql</a>»). Склейку
+строки в коде приложения, f-строкой на Python, и её исправление параметрами
+драйвера показывает раздел <a class="xref" href="../7-dev/7.6-app-sql.html#762-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B-%D0%B0-%D0%BD%D0%B5-%D1%81%D0%BA%D0%BB%D0%B5%D0%B9%D0%BA%D0%B0">7.6.2</a> — узел <a class="xref" href="../7-dev/7.6-app-sql.html">7.6</a> части «Разработка приложений»;
+драйвер psycopg пишет место значения как <code>%s</code>.</p>
+<pre><code class="language-text">meridian=# SELECT count(*) AS "найдено клиентов", $1 AS "что получил сервер"
+meridian-# FROM clients WHERE city = $1 \bind 'Москва'' OR ''1''=''1'
+meridian-# ;
++------------------+--------------------+
+| найдено клиентов | что получил сервер |
++------------------+--------------------+
+|                0 | Москва' OR '1'='1  |
++------------------+--------------------+</code></pre>
+<p>Удвоенные апострофы в аргументе <code>\bind</code> — синтаксис самого psql для апострофа
+внутри кавычек, а не экранирование SQL. psql снимает их, и сервер получает
+строку такой, какой её набрал аудитор (вторая колонка), — значением <code>$1</code>,
+а не частью запроса. Отсюда и ноль найденных клиентов.</p>
+<p>Именованное выражение psql тоже готовит сообщениями протокола, как драйвер:
+у <code>PREPARE</code>, <code>EXECUTE</code> и <code>DEALLOCATE</code> есть двойники <code>\parse</code>, <code>\bind_named</code>
+и <code>\close_prepared</code>. <code>\parse имя</code> в конце запроса отправляет его на разбор под
+этим именем и ничего не выполняет, <code>\bind_named</code> задаёт значения готовому
+выражению, <code>\close_prepared</code> освобождает его. Выполнить выражение велит, как
+и после <code>\bind</code>, точка с запятой отдельной строкой; вместо неё можно поставить
+в конце той же строки метакоманду <code>\g</code>: она отправляет запрос, как <code>;</code>,
+но частью значения не становится.</p>
+<pre><code class="language-text">meridian=# SELECT count(*) AS "найдено клиентов"
+meridian-# FROM clients WHERE city = $1 \parse clients_of_city
+
+meridian=# \bind_named clients_of_city 'Москва' \g
++------------------+
+| найдено клиентов |
++------------------+
+|              119 |
++------------------+
+
+meridian=# SELECT name, from_sql, parameter_types FROM pg_prepared_statements;
++-----------------+----------+-----------------+
+|      name       | from_sql | parameter_types |
++-----------------+----------+-----------------+
+| clients_of_city | f        | {text}          |
++-----------------+----------+-----------------+
+
+meridian=# \close_prepared clients_of_city
+
+meridian=# \close_prepared clients_of_city
+
+meridian=# DEALLOCATE clients_of_city;
+ERROR:  26000: prepared statement "clients_of_city" does not exist</code></pre>
+<p>Системное представление <code>pg_prepared_statements</code> перечисляет подготовленные
+выражения сеанса. Разобранное протоколом стоит в нём, как и созданное
+командой <code>PREPARE</code>, но колонка <code>from_sql</code> у него <code>f</code>: пришло оно не командой
+SQL. Так же выглядят именованные выражения, которые готовит драйвер. Тип
+параметра <code>\parse</code> не называл — сервер вывел <code>text</code> сам, из сравнения
+с колонкой <code>city</code>.</p>
+<p><code>DEALLOCATE</code> выражения уже не находит, а второй <code>\close_prepared</code> прошёл без
+ошибки: закрытие несуществующего имени сервер ошибкой не считает. Поэтому
+опечатка в имени пройдёт без отказа, и выражение тихо доживёт до конца сеанса.</p>
+<h2 id="934-та-же-правка-внутри-функции">9.3.4 Та же правка внутри функции</h2>
+<p>Динамический запрос не обязан быть уязвимым. Перепишем функцию, изменив
+ровно одно:</p>
+<pre><code class="language-sql">CREATE FUNCTION clients_by_city_safe(p_city text)
+RETURNS TABLE (client_id integer, display_name text, city text)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN QUERY EXECUTE
+        'SELECT client_id, display_name, city FROM clients '
+     || 'WHERE city = $1 ORDER BY client_id'
+     USING p_city;
+END;
+$$;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "найдено клиентов" FROM clients_by_city_safe('Москва');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|              119 |
++------------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "найдено клиентов"
+FROM clients_by_city_safe('Москва'' OR ''1''=''1');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|                0 |
++------------------+</code></pre>
+<p>Запрос остался динамическим — он по-прежнему собирается из кусков строки.
+Изменилось одно: вместо склеенного значения в тексте стоит <code>$1</code>, а само
+значение передано через <code>USING</code>.</p>
+<p>Отсюда вывод, который стоит запомнить точнее расхожего: безопасность даёт
+не «статический SQL», а то, что <strong>значение не становится частью текста</strong>.</p>
+<h2 id="935-тот-самый-обрайен">9.3.5 Тот самый О'Брайен</h2>
+<p>Вернёмся к первой жалобе тикета. Заведём клиента с апострофом в фамилии —
+никакого злого умысла, обычная ирландская фамилия:</p>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, phone, city, tier, registered_at)
+VALUES ('MER-C-4101', 'Шон О''Брайен', 'sean.obrien@meridian.example',
+        '+7 926 000-41-01', 'Москва', 'plus', TIMESTAMPTZ '2026-03-14 10:20:00+03');</code></pre>
+<pre><code class="language-sql">CREATE FUNCTION clients_by_name(p_name text)
+RETURNS TABLE (client_id integer, display_name text, city text)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    q text;
+BEGIN
+    q := 'SELECT client_id, display_name, city FROM clients '
+      || 'WHERE display_name = ''' || p_name || ''' ORDER BY client_id';
+    RETURN QUERY EXECUTE q;
+END;
+$$;</code></pre>
+<p>Обычная фамилия ищется:</p>
+<pre><code class="language-sql">SELECT client_id, display_name, city
+FROM clients_by_name('Анна Смирнова')
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+--------+
+| client_id | display_name  |  city  |
++-----------+---------------+--------+
+|         1 | Анна Смирнова | Москва |
++-----------+---------------+--------+</code></pre>
+<p>А фамилия из тикета — нет:</p>
+<pre><code class="language-sql">SELECT client_id, display_name, city
+FROM clients_by_name('Шон О''Брайен')
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error at or near "Брайен"</code></pre>
+<p><strong>Это та же самая уязвимость</strong>, просто с безобидным содержимым. Апостроф
+в фамилии закрыл литерал ровно так же, как закрыл его подобранный ввод
+аудитора; разница лишь в том, что дальше шёл не работающий SQL, а остаток
+фамилии — и запрос не выполнился, а сломался.</p>
+<p>Через параметр фамилия ищется без оговорок:</p>
+<pre><code class="language-sql">PREPARE client_of_name (text) AS
+    SELECT client_id, display_name, city FROM clients
+    WHERE display_name = $1 ORDER BY client_id;</code></pre>
+<pre><code class="language-sql">EXECUTE client_of_name('Шон О''Брайен');</code></pre>
+<pre><code class="language-text">+-----------+--------------+--------+
+| client_id | display_name |  city  |
++-----------+--------------+--------+
+|       301 | Шон О'Брайен | Москва |
++-----------+--------------+--------+</code></pre>
+<pre><code class="language-sql">DEALLOCATE client_of_name;</code></pre>
+<p>Ответ службе безопасности готов: <strong>баг и уязвимость здесь — одно и то же</strong>.
+Починка одна, и она чинит оба обращения сразу.</p>
+<h2 id="936-спасают-ли-роли-и-политики">9.3.6 Спасают ли роли и политики</h2>
+<p>Естественный вопрос после двух предыдущих узлов: может, изоляция строк
+из 9.2 закроет и это? Проверим.</p>
+<pre><code class="language-sql">CREATE ROLE mer_support LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_support;
+GRANT SELECT ON clients TO mer_support;
+GRANT EXECUTE ON FUNCTION clients_by_city(text) TO mer_support;
+
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+CREATE POLICY clients_moscow ON clients
+    FOR SELECT TO mer_support
+    USING (city = 'Москва');</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "видит клиентов" FROM clients;</code></pre>
+<pre><code class="language-text">+----------------+
+| видит клиентов |
++----------------+
+|            120 |
++----------------+</code></pre>
+<p>Политика работает: поддержке видны только москвичи — 119 прежних
+и добавленный О'Брайен. Теперь тот же приём, что в <a class="xref" href="#932-%D1%87%D1%82%D0%BE-%D0%B8%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE-%D0%BB%D0%BE%D0%BC%D0%B0%D0%B5%D1%82%D1%81%D1%8F">9.3.2</a>:</p>
+<pre><code class="language-sql">SELECT count(*) AS "найдено клиентов"
+FROM clients_by_city('Тверь'' OR ''1''=''1');</code></pre>
+<pre><code class="language-text">+------------------+
+| найдено клиентов |
++------------------+
+|              120 |
++------------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Смотрите внимательно. Запрошен город Тверь, которого в базе нет; правильный
+ответ — ноль. Получено 120: <strong>условие перестало ограничивать выборку, инъекция
+удалась</strong>. Но политика изоляции строк всё равно урезала результат до того, что
+этой роли разрешено видеть. Урезала потому, что функция по умолчанию выполняется
+с правами того, кто её вызвал: собранный ею запрос — такой же запрос
+<code>mer_support</code>. Этот слой сняла бы функция с правами владельца (SECURITY DEFINER,
+узел <a class="xref" href="9.6-audit-triggers.html">9.6</a>). А <code>GRANT EXECUTE</code> выше — для наглядности: право вызывать новую
+функцию сервер выдаёт всем, к этому вернётся тот же узел <a class="xref" href="9.6-audit-triggers.html">9.6</a>.</p>
+<p>Вывод для службы безопасности точный: права и политики <strong>не предотвращают
+инъекцию, а ограничивают её последствия</strong>. Это ровно то, ради чего строят
+защиту слоями: уязвимость в приложении не должна означать доступ ко всей
+базе. Но чинить надо приложение — слои лишь выигрывают время.</p>
+<pre><code class="language-sql">DROP POLICY clients_moscow ON clients;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;</code></pre>
+<h2 id="937-граница-приёма-параметром-не-передашь-имя">9.3.7 Граница приёма: параметром не передашь имя</h2>
+<p>Параметры закрывают значения — и только их. Имя таблицы или колонки
+параметром не передаётся:</p>
+<pre><code class="language-sql">PREPARE bad_table (text) AS SELECT count(*) FROM $1;</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error at or near "$1"</code></pre>
+<p>Ошибка ожидаемая: сервер разбирает структуру до подстановки значений,
+а имя таблицы — часть структуры.</p>
+<p>Куда опаснее второй случай, потому что он <strong>не</strong> падает. Список заказов хаба
+форма показывает страницами по десять строк, а колонку сортировки выбирает
+пользователь:</p>
+<pre><code class="language-sql">PREPARE orders_sorted (text) AS
+    SELECT order_id, status FROM orders
+    WHERE hub_id = 2 ORDER BY $1, order_id
+    LIMIT 10;</code></pre>
+<pre><code class="language-sql">EXECUTE orders_sorted('status');</code></pre>
+<pre><code class="language-text">+----------+------------+
+| order_id |   status   |
++----------+------------+
+|        2 | cancelled  |
+|       11 | delivered  |
+|       20 | delivered  |
+|       29 | delivered  |
+|       38 | delivered  |
+|       47 | in_transit |
+|       56 | assembling |
+|       75 | returned   |
+|       80 | delivered  |
+|       93 | delivered  |
++----------+------------+</code></pre>
+<pre><code class="language-sql">DEALLOCATE orders_sorted;</code></pre>
+<p>Запрос принят, ошибки нет — и сортировки по статусу тоже нет: строки идут
+по <code>order_id</code>. Параметр на месте колонки сортировки стал обычной текстовой
+константой, одинаковой для всех строк, и сортировать по ней бессмысленно.</p>
+<p>Это худший вид поломки: тихая. Приложение годами «сортирует» по выбранному
+пользователем полю, а на деле не сортирует вовсе.</p>
+<h2 id="938-когда-имя-всё-таки-приходит-снаружи">9.3.8 Когда имя всё-таки приходит снаружи</h2>
+<p>Сортировка по выбранному полю — законное требование. Раз параметром его
+не закрыть, имя придётся вставлять в текст — и делать это правильно.
+Для этого есть <code>format</code> со специальными обозначениями:</p>
+<pre><code class="language-sql">SELECT format('ORDER BY %I', 'total_amount') AS "как идентификатор",
+       format('WHERE city = %L', 'Москва')   AS "как значение";</code></pre>
+<pre><code class="language-text">+-------------------------+------------------------+
+|    как идентификатор    |      как значение      |
++-------------------------+------------------------+
+| ORDER BY total_amount   | WHERE city = 'Москва'  |
++-------------------------+------------------------+</code></pre>
+<p><code>%I</code> подставляет <strong>идентификатор</strong> — имя таблицы, колонки, схемы. <code>%L</code> —
+<strong>литерал</strong>, то есть значение, и сам расставляет кавычки. Разница
+в одной букве, и путать их нельзя: <code>%L</code> вокруг имени колонки превратит
+имя в строку, а <code>%I</code> вокруг значения — значение в несуществующее имя.</p>
+<p>Под <code>%I</code> и <code>%L</code> стоят обычные функции: <code>%I</code> — это <code>quote_ident</code>,
+<code>%L</code> — <code>quote_nullable</code>; <code>format</code> лишь вызывает их за вас, и ими можно
+пользоваться напрямую при ручной склейке. Есть и <code>quote_literal</code> — тот же
+<code>%L</code>, но с другим поведением на <code>NULL</code>, о чём в разборе ошибок.</p>
+<p>Главное свойство <code>%I</code> видно, если подать ему нечто с кавычками. Печатаем
+результат сборки, ничего не выполняя:</p>
+<pre><code class="language-sql">SELECT format('ORDER BY %I', 'total_amount" FROM employees --') AS "что собралось";</code></pre>
+<pre><code class="language-text">+---------------------------------------------+
+|                что собралось                |
++---------------------------------------------+
+| ORDER BY "total_amount"" FROM employees --" |
++---------------------------------------------+</code></pre>
+<p>Всё, что пришло, обёрнуто в кавычки целиком, а внутренняя кавычка удвоена.
+Получилось имя колонки — странное, длинное, несуществующее, но именно имя.
+Дописать к запросу что-либо оно не может.</p>
+<h2 id="939-экранирования-мало">9.3.9 Экранирования мало</h2>
+<p>И тут же — граница самого <code>format</code>. Он гарантирует, что подставленное
+останется <strong>одним идентификатором</strong>. Он не гарантирует, что это тот
+идентификатор, который вы имели в виду.</p>
+<p>Сам по себе <code>%I</code> построит запрос к любой колонке, которую назовут, —
+например <code>ORDER BY promo_code</code>, — и сервер выполнит его без возражений:
+имя корректное. Значит, решать, какие имена допустимы, должна сама
+функция — до сборки запроса. Ниже проверка стоит первой строкой:</p>
+<pre><code class="language-sql">CREATE FUNCTION orders_sorted_by(p_col text)
+RETURNS TABLE (order_id integer, status order_status)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_col NOT IN ('order_id', 'placed_at', 'total_amount') THEN
+        RAISE EXCEPTION 'недопустимая колонка сортировки: %', p_col
+            USING ERRCODE = '22023';
+    END IF;
+    RETURN QUERY EXECUTE
+        format('SELECT order_id, status FROM orders WHERE hub_id = 2 '
+               'ORDER BY %I, order_id', p_col);
+END;
+$$;</code></pre>
+<p>Порядок выдачи функции покажут слова <code>WITH ORDINALITY</code> после её вызова: они
+добавляют к строкам колонку с номером строки в выдаче, с единицы, — здесь она
+названа <code>n</code>. Сумм заказов функция не возвращает, их даёт соединение с <code>orders</code>:</p>
+<pre><code class="language-sql">SELECT t.n, t.order_id, t.status, o.total_amount
+FROM orders_sorted_by('total_amount') WITH ORDINALITY AS t(order_id, status, n)
+     JOIN orders AS o USING (order_id)
+ORDER BY t.n LIMIT 3;</code></pre>
+<pre><code class="language-text">+---+----------+-----------+--------------+
+| n | order_id |  status   | total_amount |
++---+----------+-----------+--------------+
+| 1 |      123 | delivered |      4230.00 |
+| 2 |      135 | delivered |      4700.00 |
+| 3 |      141 | delivered |      4700.00 |
++---+----------+-----------+--------------+</code></pre>
+<p>Первыми пришли самые дешёвые заказы хаба 2, а при равной сумме решил второй
+ключ, <code>order_id</code>: сортировка настоящая. В тексте, который собирает функция,
+в отличие от <a class="xref" href="#937-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%B0-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BC-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B4%D0%B0%D1%88%D1%8C-%D0%B8%D0%BC%D1%8F">9.3.7</a> стоит имя колонки, а не константа:</p>
+<pre><code class="language-sql">SELECT format('SELECT order_id, status FROM orders WHERE hub_id = 2 '
+              'ORDER BY %I, order_id', 'total_amount') AS "что выполнит функция";</code></pre>
+<pre><code class="language-text">+--------------------------------------------------------------------------------------+
+|                                 что выполнит функция                                 |
++--------------------------------------------------------------------------------------+
+| SELECT order_id, status FROM orders WHERE hub_id = 2 ORDER BY total_amount, order_id |
++--------------------------------------------------------------------------------------+</code></pre>
+<pre><code class="language-sql">SELECT order_id FROM orders_sorted_by('promo_code');</code></pre>
+<pre><code class="language-text">ERROR:  22023: недопустимая колонка сортировки: promo_code</code></pre>
+<p>Проверка стоит <strong>до</strong> сборки запроса и пропускает только три заранее
+названные колонки. Это и есть правильный приём: не «экранировать
+что угодно», а <strong>разрешить перечисленное</strong>. Список разрешённого пишется
+один раз и не зависит от изобретательности того, кто заполняет форму.</p>
+<p>По коду <code>22023</code> приложение отличит отказ проверки от синтаксической ошибки
+<code>42601</code>, которая в этой главе — признак сломанного запроса.</p>
+<h2 id="9310-разбор-ошибок">9.3.10 Разбор ошибок</h2>
+<p><strong>Повторный <code>PREPARE</code> с тем же именем.</strong></p>
+<pre><code class="language-sql">PREPARE probe_stmt (text) AS SELECT count(*) FROM clients WHERE city = $1;</code></pre>
+<p>Первая команда подготовила выражение. Та же команда ещё раз:</p>
+<pre><code class="language-sql">PREPARE probe_stmt (text) AS SELECT count(*) FROM clients WHERE city = $1;</code></pre>
+<pre><code class="language-text">ERROR:  42P05: prepared statement "probe_stmt" already exists</code></pre>
+<p>Имя живёт в сеансе, а не в базе. Приложение, которое готовит выражения
+на каждом запросе и не освобождает их, рано или поздно получит эту ошибку.</p>
+<p><strong>Неверное число параметров.</strong></p>
+<pre><code class="language-sql">EXECUTE probe_stmt;</code></pre>
+<pre><code class="language-text">ERROR:  42601: wrong number of parameters for prepared statement "probe_stmt"
+DETAIL:  Expected 1 parameters but got 0.</code></pre>
+<p>Слишком мало и слишком много дают <strong>один и тот же</strong> код <code>42601</code>;
+различает их только строка <code>DETAIL</code>.</p>
+<pre><code class="language-sql">DEALLOCATE probe_stmt;</code></pre>
+<p><strong>Выполнение того, чего нет.</strong></p>
+<pre><code class="language-sql">EXECUTE probe_stmt('Москва');</code></pre>
+<pre><code class="language-text">ERROR:  26000: prepared statement "probe_stmt" does not exist</code></pre>
+<p><strong><code>%I</code> от <code>NULL</code>.</strong></p>
+<pre><code class="language-sql">SELECT format('SELECT * FROM %I', NULL);</code></pre>
+<pre><code class="language-text">ERROR:  22004: null values cannot be formatted as an SQL identifier</code></pre>
+<p>А вот <code>%L</code> от <code>NULL</code> ошибки не даёт и подставляет настоящий <code>NULL</code>:</p>
+<pre><code class="language-sql">SELECT format('WHERE city = %L', NULL) AS "что собралось",
+       quote_ident(NULL::text) IS NULL AS "quote_ident молчит",
+       quote_literal(NULL::text) IS NULL AS "quote_literal даёт NULL",
+       quote_nullable(NULL::text) AS "quote_nullable";</code></pre>
+<pre><code class="language-text">+-------------------+--------------------+-------------------------+----------------+
+|   что собралось   | quote_ident молчит | quote_literal даёт NULL | quote_nullable |
++-------------------+--------------------+-------------------------+----------------+
+| WHERE city = NULL | t                  | t                       | NULL           |
++-------------------+--------------------+-------------------------+----------------+</code></pre>
+<p>Три разных поведения на одном и том же <code>NULL</code>, и их стоит различать.
+<code>%I</code> падает сразу и называет причину. <code>quote_ident</code> без ошибки возвращает
+<code>NULL</code> — и если результат приклеить к строке, вся строка станет <code>NULL</code>;
+<code>EXECUTE</code> такой строки упадёт с ошибкой <code>22004: query string argument of EXECUTE is null</code>, причём текст ошибки ничего не скажет о том, какая
+именно часть склейки была пустой. То же и с <code>quote_literal</code>.</p>
+<p><code>%L</code> и <code>quote_nullable</code> не падают, но лекарством от этого не становятся.
+Первая колонка результата собрала <code>WHERE city = NULL</code>, а такое сравнение
+не истинно ни для одной строки (узел <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>): запрос выполнится и без ошибки вернёт
+пустоту. Громкую ошибку <code>22004</code> сменила тихая поломка — худший вид поломки
+из <a class="xref" href="#937-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%B0-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BC-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B4%D0%B0%D1%88%D1%8C-%D0%B8%D0%BC%D1%8F">9.3.7</a>. Городов без значения в «Меридиане» нет, а телефонов — есть, и на
+них это видно по числам:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM clients WHERE phone = NULL) AS "phone = NULL",
+       (SELECT count(*) FROM clients WHERE phone IS NULL) AS "phone IS NULL",
+       (SELECT count(*) FROM clients
+        WHERE phone IS NOT DISTINCT FROM NULL) AS "IS NOT DISTINCT FROM NULL";</code></pre>
+<pre><code class="language-text">+--------------+---------------+---------------------------+
+| phone = NULL | phone IS NULL | IS NOT DISTINCT FROM NULL |
++--------------+---------------+---------------------------+
+|            0 |             7 |                         7 |
++--------------+---------------+---------------------------+</code></pre>
+<p>У семи клиентов телефона нет, а сравнение с <code>NULL</code> не нашло ни одного.
+Параметр тут не спасает: <code>phone = $1</code> с <code>NULL</code> в <code>$1</code> — то же сравнение с тем
+же пустым ответом. Поэтому <code>NULL</code>, пришедший из формы, решают до сборки
+запроса, как колонку сортировки в <a class="xref" href="#939-%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B0%D0%BB%D0%BE">9.3.9</a>. Либо его отвергают явной ошибкой:
+пустое поле поиска почти всегда ошибка ввода, и приложение должно об этом
+узнать. Либо, если «без телефона» и есть вопрос пользователя, пишут
+сравнение, которое <code>NULL</code> понимает, — <code>IS NOT DISTINCT FROM %L</code> (узел <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a>).
+Литерал <code>NULL</code>, который дают <code>%L</code> и <code>quote_nullable</code>, на своём месте там,
+где он сам и есть смысл: в значениях <code>INSERT</code>, в <code>SET колонка = %L</code>,
+в аргументе функции.</p>
+<h2 id="9311-что-откуда-приходит">9.3.11 Что откуда приходит</h2>
+<p>Итог главы удобно держать в голове таблицей:</p>
+<table>
+<thead>
+<tr><th>Что приходит снаружи</th><th>Чем защищаться</th></tr>
+</thead>
+<tbody>
+<tr><td>Значение</td><td>параметр <code>$1</code>, <code>EXECUTE … USING</code>, <code>%L</code></td></tr>
+<tr><td>Пустое значение (<code>NULL</code>)</td><td>решить до сборки: отвергнуть или <code>IS NOT DISTINCT FROM</code></td></tr>
+<tr><td>Имя колонки или таблицы</td><td>белый список, затем <code>%I</code></td></tr>
+<tr><td>Структура запроса</td><td>не собирать из ввода вовсе</td></tr>
+</tbody>
+</table>
+<p>Первая строка закрывает подавляющее большинство случаев и стоит одной
+правки. Вторая напоминает, что защищённый запрос ещё не значит верный:
+<code>NULL</code> проходит сквозь любую защиту и тихо обнуляет сравнение. Третья
+требует думать. Четвёртая — единственный безопасный ответ на просьбу «пусть
+пользователь сам задаёт условие».</p>
+<h2 id="9312-уборка">9.3.12 Уборка</h2>
+<p>Клиент «Шон О'Брайен» из раздела <a class="xref" href="#935-%D1%82%D0%BE%D1%82-%D1%81%D0%B0%D0%BC%D1%8B%D0%B9-%D0%BE%D0%B1%D1%80%D0%B0%D0%B9%D0%B5%D0%BD">9.3.5</a> был нужен только уроку. Удаляем его
+по внешнему номеру и ставим счётчик <code>client_id</code> обратно на наибольший номер,
+оставшийся в таблице, — там он стоял до вставки: удаление строки выданный
+номер не возвращает. Обе команды можно повторить без вреда.</p>
+<pre><code class="language-sql">DELETE FROM clients WHERE external_ref = 'MER-C-4101';
+SELECT setval('clients_client_id_seq', (SELECT max(client_id) FROM clients));</code></pre>
+<pre><code class="language-text">+--------+
+| setval |
++--------+
+|    300 |
++--------+</code></pre>
+<pre><code class="language-sql">DROP FUNCTION IF EXISTS clients_by_city(text);
+DROP FUNCTION IF EXISTS clients_by_city_safe(text);
+DROP FUNCTION IF EXISTS clients_by_name(text);
+DROP FUNCTION IF EXISTS orders_sorted_by(text);
+DROP OWNED BY mer_support;
+DROP ROLE IF EXISTS mer_support;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "учебных ролей осталось"
+FROM pg_roles WHERE rolname = 'mer_support';</code></pre>
+<pre><code class="language-text">+------------------------+
+| учебных ролей осталось |
++------------------------+
+|                      0 |
++------------------------+</code></pre>
+<h2 id="9313-проверьте-себя">9.3.13 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/9.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Форма сортировки собирает <code>ORDER BY</code> функцией <code>format</code>.
+Какая из двух собранных строк отсортирует заказы по дате оформления?
+Повторит ли вторая тихую поломку раздела <a class="xref" href="#937-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%B0-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BC-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B4%D0%B0%D1%88%D1%8C-%D0%B8%D0%BC%D1%8F">9.3.7</a>, где параметр на месте колонки
+сортировки молча не сортировал?</p>
+<pre><code class="language-sql">SELECT format('SELECT order_id FROM orders ORDER BY %I', 'placed_at') AS "через %I",
+       format('SELECT order_id FROM orders ORDER BY %L', 'placed_at') AS "через %L";</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Разработчик ищет заказы без промокода: пустое поле формы
+приходит как <code>NULL</code>, и <code>%L</code> честно подставляет его в условие. Запрос ниже
+показывает, что собралось, сколько заказов найдёт такое условие и сколько их
+без промокода на самом деле. В чём ошибка?</p>
+<pre><code class="language-sql">SELECT format('WHERE promo_code = %L', NULL) AS "что собралось",
+       (SELECT count(*) FROM orders WHERE promo_code = NULL) AS "найдёт",
+       (SELECT count(*) FROM orders WHERE promo_code IS NULL) AS "без промокода";</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Ввод аудитора склеен с условием двумя способами: апострофами
+вручную, как в функции раздела <a class="xref" href="#931-%D1%83%D1%8F%D0%B7%D0%B2%D0%B8%D0%BC%D0%B0%D1%8F-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D1%8F">9.3.1</a>, и функцией <code>quote_literal</code>. Что получит
+сервер в каждом случае и найдёт ли второе условие хоть одного клиента?</p>
+<pre><code class="language-sql">SELECT 'WHERE city = ''' || 'Москва'' OR ''1''=''1' || '''' AS "склейка",
+       'WHERE city = ' || quote_literal('Москва'' OR ''1''=''1') AS "quote_literal";</code></pre>
+<p><a href="../../solutions/9.3.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="9314-задачи">9.3.14 Задачи</h2>
+<ol>
+<li>Напишите уязвимую функцию поиска заказов по промокоду
+(<code>orders.promo_code</code>) и подберите ввод, при котором она вернёт
+все 439 заказов. Затем почините её одной правкой и убедитесь,
+что тот же ввод даёт ноль строк.</li>
+<li>Объясните, почему запрет апострофов во входных данных — плохая защита.
+Приведите пример законного ввода, который такой запрет сломает.</li>
+<li>Повторите опыт <a class="xref" href="#937-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%B0-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BC-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B4%D0%B0%D1%88%D1%8C-%D0%B8%D0%BC%D1%8F">9.3.7</a>: убедитесь, что <code>ORDER BY $1</code> не сортирует.
+Как такую ошибку заметить в приложении?</li>
+<li>Постройте функцию, сортирующую клиентов по выбранной колонке,
+с белым списком из трёх имён. Проверьте оба исхода.</li>
+<li>Что вернёт <code>format('%I', '')</code>? Проверьте и объясните.</li>
+<li>Найдите в <code>pg_prepared_statements</code> подготовленные выражения своего
+сеанса — созданные командой <code>PREPARE</code> и метакомандой <code>\parse</code>. Чем они
+различаются в списке и попадает ли в него запрос, отправленный через
+<code>\bind</code>? Освободите одно выражение командой <code>\close_prepared</code> и проверьте
+список ещё раз; что будет, если ошибиться в имени? Почему после отключения
+список пуст?</li>
+<li>Ответьте службе безопасности из тикета письменно: одна это проблема
+или две, какая правка чинит обе и что делать с формой поиска, где
+пользователь выбирает колонку сортировки. Проверьте ответ на функциях
+задач 1, 2 и 4.</li>
+</ol>
+<h2 id="9315-коротко">9.3.15 Коротко</h2>
+<ul>
+<li>Значение, приклеенное к тексту запроса, может закрыть литерал и дописать
+условие: границы между запросом и данными в такой строке нет
+(раздел <a class="xref" href="#932-%D1%87%D1%82%D0%BE-%D0%B8%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE-%D0%BB%D0%BE%D0%BC%D0%B0%D0%B5%D1%82%D1%81%D1%8F">9.3.2</a>).</li>
+<li>Параметр <code>$1</code> разобран раньше, чем сервер увидит значение, и значение
+остаётся данными: <code>PREPARE</code> и <code>EXECUTE</code>, а в функции — <code>EXECUTE … USING</code>
+(разделы <a class="xref" href="#933-%D0%B4%D0%B5%D0%BB%D0%BE-%D0%BD%D0%B5-%D0%B2-%D1%81%D0%BB%D0%BE%D0%B2%D0%B0%D1%85-%D0%B0-%D0%B2-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D0%B5">9.3.3</a> и <a class="xref" href="#934-%D1%82%D0%B0-%D0%B6%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8">9.3.4</a>).</li>
+<li>Апостроф в фамилии и подобранный ввод — одна уязвимость, и одна правка
+параметром чинит обе жалобы (раздел <a class="xref" href="#935-%D1%82%D0%BE%D1%82-%D1%81%D0%B0%D0%BC%D1%8B%D0%B9-%D0%BE%D0%B1%D1%80%D0%B0%D0%B9%D0%B5%D0%BD">9.3.5</a>).</li>
+<li>Права и политики изоляции строк инъекцию не предотвращают, а только
+ограничивают её последствия (раздел <a class="xref" href="#936-%D1%81%D0%BF%D0%B0%D1%81%D0%B0%D1%8E%D1%82-%D0%BB%D0%B8-%D1%80%D0%BE%D0%BB%D0%B8-%D0%B8-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8">9.3.6</a>).</li>
+<li>Имя таблицы или колонки параметром не передаётся, а <code>ORDER BY $1</code>
+принимается молча и не сортирует (раздел <a class="xref" href="#937-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%B0-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BC-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B4%D0%B0%D1%88%D1%8C-%D0%B8%D0%BC%D1%8F">9.3.7</a>).</li>
+<li>Имя снаружи сверяют с белым списком до сборки запроса и только потом
+вставляют через <code>%I</code>; значение подставляет <code>%L</code> (разделы <a class="xref" href="#938-%D0%BA%D0%BE%D0%B3%D0%B4%D0%B0-%D0%B8%D0%BC%D1%8F-%D0%B2%D1%81%D1%91-%D1%82%D0%B0%D0%BA%D0%B8-%D0%BF%D1%80%D0%B8%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D1%81%D0%BD%D0%B0%D1%80%D1%83%D0%B6%D0%B8">9.3.8</a> и <a class="xref" href="#939-%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B0%D0%BB%D0%BE">9.3.9</a>).</li>
+<li><code>NULL</code> из формы решают до сборки: сравнение с ним не истинно ни для одной
+строки, и защищённый запрос молча вернёт пустоту (раздел <a class="xref" href="#9310-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.3.10</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Роли, политики и параметры решают, кто обращается к базе, какие строки ему видны
+и как составлен запрос. Но телефоны, почту и биометрию нельзя показывать даже
+тому, кому доступ разрешён: их хранят в нечитаемом виде. Следующий узел — <strong>9.4
+Криптография: pgcrypto и маскирование персональных данных</strong> — о том, как это
+устроено и чем хеширование отличается от шифрования.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="9.2-rls.html">← 9.2 Row-Level Security</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.3.html">Решения задач</a> <a class="next" href="9.4-pgcrypto.html">9.4 Криптография →</a></nav>
+</body>
+</html>

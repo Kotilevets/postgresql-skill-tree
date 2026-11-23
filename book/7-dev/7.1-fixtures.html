@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.1 Фикстуры, сброс стенда и проверки ссылочной целостности — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../6-data/6.7-etl.html">← 6.7 Конвейер ETL</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/7.1.html">Решения задач</a> <a class="next" href="7.2-functions-triggers.html">7.2 Функции и триггеры →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2258">Тикет MER-2258</a></li>
+<li><a href="#711-%D1%82%D1%80%D0%B8-%D1%81%D0%B2%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B3%D0%BE-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.1 Три свойства годного стенда</a></li>
+<li><a href="#712-%D1%87%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D0%BD%D0%B0%D0%B1%D0%BE%D1%80-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%BE%D0%B9">7.1.2 Что делает набор данных фикстурой</a></li>
+<li><a href="#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3 Нагрузочная фикстура</a></li>
+<li><a href="#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4 Сброс стенда</a></li>
+<li><a href="#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5 Снимок эталона и возврат к нему</a></li>
+<li><a href="#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6 Проверки целостности</a></li>
+<li><a href="#717-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.1.7 Разбор ошибок</a></li>
+<li><a href="#718-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.1.8 Уборка</a></li>
+<li><a href="#719-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.1.9 Проверьте себя</a></li>
+<li><a href="#7110-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">7.1.10 Задачи</a></li>
+<li><a href="#7111-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">7.1.11 Коротко</a></li>
+<li><a href="#%D0%B2%D0%B5%D1%85%D0%B0-qa-%D0%B8%D0%BD%D0%B6%D0%B5%D0%BD%D0%B5%D1%80">Веха: QA-инженер</a></li>
+</ol>
+</details>
+<main>
+<h1 id="71-фикстуры-сброс-стенда-и-проверки-ссылочной-целостности">7.1 Фикстуры, сброс стенда и проверки ссылочной целостности</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 7 · Разработка приложений → <strong>7.1</strong> · веха «QA-инженер»<br>
+<strong>Требует:</strong> <a href="../4-tx/4.1-transactions.html">4.1</a>, <a href="../2-sql/2.3-subqueries-cte.html">2.3</a><br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> детерминированные фикстуры · объём и повторяемость набора ·
+суммы с копейками · <code>TRUNCATE ... RESTART IDENTITY</code> · <code>CASCADE</code> · снимок
+эталона и возврат к нему · запросы-проверки целостности</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2258">Тикет MER-2258</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2258
+ОТ:         Руководитель QA
+КОМУ:       QA-инженер
+ПРИОРИТЕТ:  высокий
+
+Автотесты на стенде «Меридиан-QA» падают через раз. Один и тот же
+тест вчера проходил, сегодня падает, после перезапуска проходит.
+
+Разбирались полдня. Оказалось: данные на стенде накапливаются
+с ноября, идентификаторы разъехались, а часть заказов ссылается
+на клиентов, которых удалили руками.
+
+Нужно: способ привести стенд в известное состояние за минуту
+и набор проверок, которые скажут, что состояние действительно
+известное.</code></pre>
+<p>Тест, который падает через раз, хуже отсутствующего: он не находит ошибки,
+но отнимает время и приучает команду игнорировать красный цвет. В девяти
+случаях из десяти причина не в коде, а в данных — стенд не воспроизводим.</p>
+<p>Этот узел — про то, как сделать состояние базы управляемым.</p>
+<h2 id="711-три-свойства-годного-стенда">7.1.1 Три свойства годного стенда</h2>
+<p><strong>Воспроизводимость.</strong> Одни и те же шаги дают одни и те же данные. Значит,
+в фикстурах не место «сегодняшней дате» и случайным числам: завтра тест,
+сравнивающий результат с эталоном, развалится сам собой. Закрепить <code>random()</code>
+можно (<code>setseed</code>, раздел <a class="xref" href="../3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>), но и тогда числа ложатся на те же строки,
+только пока сервер перебирает строки в том же порядке. Арифметика от номера
+строки от порядка не зависит.</p>
+<p><strong>Известное начальное состояние.</strong> Тест не должен зависеть от того, что оставил
+после себя предыдущий тест. Либо каждый сам за собой убирает, либо стенд
+сбрасывается целиком перед прогоном.</p>
+<p><strong>Дешёвый сброс.</strong> Если приведение стенда в порядок занимает двадцать минут,
+им не будут пользоваться. Секунды — будут. У отдельного теста сброс бывает
+и вовсе бесплатным: всё, что он изменил, уходит вместе с откатом транзакции
+(узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>). Стенд целиком так не вернёшь — для этого и нужны инструменты
+этой главы.</p>
+<p>Дальше — инструменты для каждого из трёх.</p>
+<h2 id="712-что-делает-набор-данных-фикстурой">7.1.2 Что делает набор данных фикстурой</h2>
+<p>Источник строк, которых в базе нет, даёт <code>generate_series</code>; эту функцию
+и приём «арифметика от номера строки вместо <code>random()</code>» вводит узел <a class="xref" href="../3-write/3.1-dml.html">3.1</a>.
+Здесь приём становится способом строить стенд, и к нему добавляются три
+вопроса, на которые фикстура обязана отвечать.</p>
+<p><strong>Сколько строк.</strong> Объём — параметр теста, а не побочный результат: границы
+ряда задают его явно, и превратить пятьсот строк в пятьсот тысяч стоит одной
+правки числа. Нагрузочный тест на трёх строках не находит ничего, кроме
+опечаток.</p>
+<p><strong>Куда попадут значения.</strong> Номер строки надо отобразить на диапазон, который
+в базе существует. Все заказы для этого не годятся: их сотни, и число
+растёт, так что формула «по числу заказов» устаревала бы с каждым новым
+заказом, а поправленная давала бы уже другую фикстуру. Возьмём отрезок,
+который не сдвинется, — заказы с номерами от 1 до 60: номера выдаются
+по возрастанию, и новые заказы встают после них. Значит, формула обязана
+давать номера от 1 до 60:</p>
+<pre><code class="language-sql">SELECT n, (n * 7) % 60 + 1 AS order_id
+FROM generate_series(1, 5) AS g(n);</code></pre>
+<pre><code class="language-text">+---+----------+
+| n | order_id |
++---+----------+
+| 1 |        8 |
+| 2 |       15 |
+| 3 |       22 |
+| 4 |       29 |
+| 5 |       36 |
++---+----------+</code></pre>
+<p>Второй столбец здесь важнее первого. Множитель 7 разводит подряд идущие <code>n</code>
+на семь заказов друг от друга, а то, что 7 и 60 взаимно просты, гарантирует
+большее: за 60 шагов формула обойдёт все шестьдесят заказов отрезка ровно
+по разу.
+С множителем 6 она крутилась бы по десяти заказам. И разбегаются номера
+одинаково при каждом запуске.</p>
+<p><strong>Повторится ли набор.</strong> Это свойство проверяют, а не предполагают: фикстуру
+собирают заново и сверяют сводку по ней с прошлой. Тест, сравнивающий результат
+с эталоном, держится именно на этом — и сводка ниже нужна не для красоты,
+а как раз для такой сверки.</p>
+<h2 id="713-нагрузочная-фикстура">7.1.3 Нагрузочная фикстура</h2>
+<p>Соберём стенд для теста производительности: пятьсот заказов, которые не жалко.
+Класть их в рабочие таблицы нельзя — заведём отдельную схему.</p>
+<pre><code class="language-sql">CREATE SCHEMA qa;
+
+CREATE TABLE qa.load_orders (
+    load_id    integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    client_id  integer       NOT NULL REFERENCES clients (client_id),
+    hub_id     integer       NOT NULL REFERENCES hubs (hub_id),
+    amount     numeric(12,2) NOT NULL CHECK (amount &gt; 0),
+    placed_at  timestamptz   NOT NULL
+);</code></pre>
+<p>Обратите внимание: у тестовой таблицы <strong>те же ограничения, что у рабочей</strong>.
+Фикстура без ограничений примет мусор, тест на ней пройдёт, а на продакшене
+тот же код упадёт на первом же <code>INSERT</code>. Стенд, который мягче продакшена,
+проверяет не то.</p>
+<p>Теперь наполнение. Значения не выдумываем, а берём из настоящих заказов —
+<code>generate_series</code> только задаёт, какой заказ взять.</p>
+<pre><code class="language-sql">INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+SELECT o.client_id, o.hub_id, o.total_amount, o.placed_at
+FROM generate_series(1, 500) AS g(n)
+JOIN orders AS o ON o.order_id = (g.n * 7) % 60 + 1;</code></pre>
+<p>Суммы, даты и клиенты <strong>взяты из настоящих данных</strong>, и это не лень, а метод:
+придуманные значения обычно слишком аккуратны, и тестовые суммы вида 1000, 2000,
+3000 не найдут ошибку округления. Но настоящие — ещё не значит нужные: ошибка
+округления живёт в копейках, а есть ли копейки среди заказов отрезка, решил
+случай. Функция <code>trunc</code> отбрасывает у числа дробную часть, и у суммы с копейками
+она даёт другое число. Проверим:</p>
+<pre><code class="language-sql">SELECT count(*) AS with_kopecks
+FROM qa.load_orders
+WHERE amount &lt;&gt; trunc(amount);</code></pre>
+<pre><code class="language-text">+--------------+
+| with_kopecks |
++--------------+
+|            0 |
++--------------+</code></pre>
+<p>Ни одной: все суммы отрезка — целые рубли. Суммы с копейками добавляют
+в фикстуру нарочно — запросом, который находит их среди настоящих данных:</p>
+<pre><code class="language-sql">INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+SELECT o.client_id, o.hub_id, o.total_amount, o.placed_at
+FROM orders AS o
+WHERE o.total_amount &lt;&gt; trunc(o.total_amount)
+ORDER BY o.order_id
+RETURNING load_id, client_id, amount;</code></pre>
+<pre><code class="language-text">+---------+-----------+----------+
+| load_id | client_id |  amount  |
++---------+-----------+----------+
+|     501 |       121 | 32887.50 |
+|     502 |       127 | 19537.50 |
+|     503 |       133 | 32887.50 |
+|     504 |       157 | 32887.50 |
+|     505 |       163 | 19537.50 |
++---------+-----------+----------+</code></pre>
+<p>Сводка по фикстуре целиком:</p>
+<pre><code class="language-sql">SELECT count(*) AS rows, count(DISTINCT client_id) AS clients,
+       min(amount) AS min_amt, max(amount) AS max_amt,
+       min(placed_at) AS first_at, max(placed_at) AS last_at
+FROM qa.load_orders;</code></pre>
+<pre><code class="language-text">+------+---------+----------+------------+------------------------+------------------------+
+| rows | clients | min_amt  |  max_amt   |        first_at        |        last_at         |
++------+---------+----------+------------+------------------------+------------------------+
+|  505 |      29 | 12300.00 | 1038500.00 | 2026-01-09 01:00:00+00 | 2026-08-20 18:00:00+00 |
++------+---------+----------+------------+------------------------+------------------------+</code></pre>
+<p>Пятьсот строк из шестидесяти заказов отрезка — каждый попал в фикстуру
+примерно восемь раз, — и пять сумм с копейками сверху, со своими клиентами.</p>
+<p>Разброс по хабам тоже сохранился:</p>
+<pre><code class="language-sql">SELECT hub_id, count(*) AS rows, sum(amount) AS amount
+FROM qa.load_orders
+GROUP BY hub_id
+ORDER BY hub_id
+LIMIT 4;</code></pre>
+<pre><code class="language-text">+--------+------+-------------+
+| hub_id | rows |   amount    |
++--------+------+-------------+
+|      1 |   50 |  9920100.00 |
+|      2 |   58 | 32048770.00 |
+|      3 |   60 | 22962045.00 |
+|      4 |   59 | 11033507.50 |
++--------+------+-------------+</code></pre>
+<p>Строк по хабам почти поровну, а суммы различаются втрое — перекос пришёл
+из настоящих данных вместе с ними. Для нагрузочного теста это ценно: равномерная
+фикстура не покажет, что один хаб греет базу сильнее остальных.</p>
+<p>Из настоящих заказов фикстура взяла номера клиентов, суммы и моменты, но
+не имена, почту и телефоны: описание таблицы <code>clients</code> прямо предупреждает,
+что в ней персональные данные. Копия продакшена целиком на стенде QA — уже
+утечка; такие колонки везут на стенд замаскированными (узел <a class="xref" href="../9-sec/9.4-pgcrypto.html">9.4</a> части
+«Безопасность»).</p>
+<p>Эта фикстура и есть эталон, к которому стенд будут возвращать. Пока её никто
+не тронул, снимем с неё копию — что с ней делать, покажет раздел <a class="xref" href="#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>:</p>
+<pre><code class="language-sql">CREATE TABLE qa.load_orders_ref AS SELECT * FROM qa.load_orders;</code></pre>
+<h2 id="714-сброс-стенда">7.1.4 Сброс стенда</h2>
+<p>Между прогонами таблицу надо очистить. Есть два способа, и разница между ними
+для QA принципиальна.</p>
+<p><code>DELETE FROM qa.load_orders</code> удаляет строки по одной, проверяя каждую;
+на пятистах строках это незаметно, на пяти миллионах — минуты. <code>TRUNCATE</code>
+не смотрит на строки вовсе: он заводит таблице новый пустой файл, а старый
+удаляет только при фиксации. Поэтому команда и мгновенная, и откатываемая.
+Отсюда правило: точечная уборка — <code>DELETE ... WHERE</code>, полный сброс —
+<code>TRUNCATE</code>.</p>
+<p>У <code>TRUNCATE</code> есть оговорка, ради которой всё и затевалось:</p>
+<pre><code class="language-sql">TRUNCATE qa.load_orders RESTART IDENTITY;
+
+INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+SELECT o.client_id, o.hub_id, o.total_amount, o.placed_at
+FROM generate_series(1, 3) AS g(n)
+JOIN orders AS o ON o.order_id = g.n
+RETURNING load_id, client_id, amount;</code></pre>
+<pre><code class="language-text">+---------+-----------+-----------+
+| load_id | client_id |  amount   |
++---------+-----------+-----------+
+|       1 |        14 | 339200.00 |
+|       2 |         3 | 247805.00 |
+|       3 |        16 | 197200.00 |
++---------+-----------+-----------+</code></pre>
+<p>Нумерация началась заново с единицы. Без <code>RESTART IDENTITY</code> счётчик продолжил
+бы с 506, и тест, который ожидает <code>load_id = 1</code>, упал бы — именно этот эффект
+в тикете назвали «идентификаторы разъехались». Последовательность живёт отдельно
+от строк (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>), <code>TRUNCATE</code> её не трогает, пока не попросишь.</p>
+<p>Впрочем, такой тест написан хрупко. Строку тест ищет по естественному ключу —
+тому, что отличает её в предметной области (почта клиента, артикул модуля,
+серийный номер дрона), — а не по номеру, который выдал счётчик.
+<code>RESTART IDENTITY</code> нужен не тестам, а повторяемости набора: собранная заново
+фикстура совпадает с прошлой строка в строку, вместе с номерами строк.</p>
+<p>Второй режим нужен, когда таблицу держат внешние ключи. Команда ниже опустошила
+бы <code>orders</code>, <code>order_items</code>, <code>deliveries</code> и <code>payments</code>, а они понадобятся в
+разделах <a class="xref" href="#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a> и <a class="xref" href="#717-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.1.7</a> — без них не воспроизвести ни расхождение по заказу 7, ни
+ошибку при удалении клиента. Поэтому она выполняется внутри транзакции, которая
+тут же откатывается: <code>BEGIN</code>, <code>TRUNCATE</code>, <code>ROLLBACK</code> стоят в самом блоке (узел
+<a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>). В PostgreSQL <code>TRUNCATE</code> транзакционен — сервер успевает сказать всё, что
+собирался, а таблицы после отката остаются на месте. Это и есть безопасный
+способ показать опасную команду: не «поверьте на слово» и не отдельная копия
+базы, а откат.</p>
+<pre><code class="language-sql">BEGIN;
+
+TRUNCATE orders CASCADE;
+
+ROLLBACK;</code></pre>
+<pre><code class="language-text">NOTICE:  00000: truncate cascades to table "order_items"
+NOTICE:  00000: truncate cascades to table "deliveries"
+NOTICE:  00000: truncate cascades to table "payments"</code></pre>
+<p>Сервер сам перечисляет, что унёс за собой. Прочитайте этот список <strong>прежде</strong>,
+чем нажимать: <code>CASCADE</code> не спрашивает подтверждения, а вне транзакции
+откатывать уже нечего — фиксация происходит сразу. Поэтому копируйте блок
+целиком, с <code>BEGIN</code> и <code>ROLLBACK</code>: одна строка <code>TRUNCATE</code> из его середины сотрёт
+все четыре таблицы по-настоящему. После отката заказы на месте:</p>
+<pre><code class="language-sql">SELECT count(*) AS orders FROM orders;</code></pre>
+<pre><code class="language-text">+--------+
+| orders |
++--------+
+|    439 |
++--------+</code></pre>
+<p>В скрипте сброса стенда <code>CASCADE</code> — нормальный инструмент, в консоли над
+продакшеном — нет.</p>
+<h2 id="715-снимок-эталона-и-возврат-к-нему">7.1.5 Снимок эталона и возврат к нему</h2>
+<p>Сброс возвращает пустоту, а нужно вернуть эталон. Снимок <code>qa.load_orders_ref</code>
+снят в конце раздела <a class="xref" href="#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a>, а стенд с тех пор испорчен: раздел <a class="xref" href="#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a> оставил
+в <code>load_orders</code> три строки. Вернём строки из снимка — сначала так, как это
+обычно пишут с первого раза:</p>
+<pre><code class="language-sql">BEGIN;
+TRUNCATE qa.load_orders;
+INSERT INTO qa.load_orders OVERRIDING SYSTEM VALUE
+SELECT * FROM qa.load_orders_ref;
+COMMIT;</code></pre>
+<p><code>TRUNCATE</code> здесь без <code>RESTART IDENTITY</code>: номера строк приходят из снимка,
+а не от счётчика. Чужой номер колонка <code>GENERATED ALWAYS</code> принимает только
+с пометкой <code>OVERRIDING SYSTEM VALUE</code>, без неё сервер вставку отвергает
+(узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>, раздел <a class="xref" href="../3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>). Строки на месте, но первый же тест после такого
+возврата падает:</p>
+<pre><code class="language-sql">INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+VALUES (1, 1, 1000.50, TIMESTAMPTZ '2026-08-25 12:00:00+00');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "load_orders_pkey"
+DETAIL:  Key (load_id)=(4) already exists.</code></pre>
+<p>Счётчик остался там, где его оставил раздел <a class="xref" href="#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>, — на трёх: строки пришли
+из снимка со своими номерами, и счётчик о них не знает. Поэтому возврат — это
+три команды в одной транзакции:</p>
+<pre><code class="language-sql">BEGIN;
+TRUNCATE qa.load_orders;
+INSERT INTO qa.load_orders OVERRIDING SYSTEM VALUE
+SELECT * FROM qa.load_orders_ref;
+SELECT setval('qa.load_orders_load_id_seq', max(load_id)) AS last_id
+FROM qa.load_orders;
+COMMIT;</code></pre>
+<pre><code class="language-text">+---------+
+| last_id |
++---------+
+|     505 |
++---------+</code></pre>
+<p><code>setval</code> ставит счётчик на наибольший номер в таблице — так счётчики возвращает
+уборка узла <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a> (раздел <a class="xref" href="../4-tx/4.1-transactions.html#418-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">4.1.8</a>); имя счётчика собрано по образцу
+<code>таблица_колонка_seq</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>, раздел <a class="xref" href="../3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>). Транзакция здесь не для красоты:
+если вставка упадёт, откатится и <code>TRUNCATE</code>, и стенд не останется пустым посреди
+прогона (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>). Такой блок и кладут в скрипт сброса. <code>RESTART IDENTITY</code>
+нужен, когда фикстуру собирают формулой заново (раздел <a class="xref" href="#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>),
+<code>OVERRIDING SYSTEM VALUE</code> и <code>setval</code> — когда её возвращают из снимка.</p>
+<p>Сводка из раздела <a class="xref" href="#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a> для сверки слабовата: подменённую сумму в середине
+таблицы она не заметит. Сверяют строку в строку — разностью в обе стороны
+(<code>EXCEPT</code>, узел <a class="xref" href="../2-sql/2.1-full-cross-union.html">2.1</a>), которая находит и лишнее, и недостающее; <code>ALL</code> считает
+и повторы:</p>
+<pre><code class="language-sql">(SELECT * FROM qa.load_orders EXCEPT ALL SELECT * FROM qa.load_orders_ref)
+UNION ALL
+(SELECT * FROM qa.load_orders_ref EXCEPT ALL SELECT * FROM qa.load_orders);</code></pre>
+<pre><code class="language-text">+---------+-----------+--------+--------+-----------+
+| load_id | client_id | hub_id | amount | placed_at |
++---------+-----------+--------+--------+-----------+
++---------+-----------+--------+--------+-----------+</code></pre>
+<p>Пусто: таблица совпадает со снимком строка в строку.</p>
+<p>Так возвращают таблицу, пока тесты подключены к базе. Стенд целиком между
+прогонами возвращают копией базы — тем же приёмом, каким вы возвращаете
+<code>meridian</code> к шаблону <code>meridian_tpl</code> (узел <a class="xref" href="../3-write/3.1-dml.html">3.1</a>, раздел <a class="xref" href="../3-write/3.1-dml.html#311-%D0%BF%D0%B5%D1%81%D0%BE%D1%87%D0%BD%D0%B8%D1%86%D0%B0-%D0%B8-%D0%BA%D0%B0%D0%BA-%D0%B5%D1%91-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C">3.1.1</a>, и раздел
+предисловия «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C-%D0%B1%D0%B0%D0%B7%D1%83-%D0%BA-%D0%B8%D1%81%D1%85%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%83%D0%B7%D0%BB%D1%8B-31-32-71-81-85">Как вернуть базу к исходной</a>»): базу стенда удаляют и создают
+заново копией эталонной базы, <code>CREATE DATABASE … TEMPLATE</code>. Оговорок две.
+Копию сервер снимает, только пока к эталонной базе никто не подключён, иначе
+отвечает отказом <code>55006</code> — его текст приведён в том же разделе предисловия.
+И настройки, заданные самой базе (<code>ALTER DATABASE … SET</code>), копия не уносит:
+их повторяют на ней отдельно.</p>
+<p>Сам снимок снят через <code>CREATE TABLE ... AS SELECT</code>, и у этой команды есть
+ловушка, на которой обжигаются все: она копирует <strong>имена колонок, типы
+и данные. И больше ничего</strong>. Покажем на <code>clients</code>:</p>
+<pre><code class="language-sql">CREATE TABLE qa.clients_snapshot AS SELECT * FROM clients;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS constraints_snapshot
+FROM information_schema.table_constraints
+WHERE table_schema = 'qa' AND table_name = 'clients_snapshot';</code></pre>
+<pre><code class="language-text">+----------------------+
+| constraints_snapshot |
++----------------------+
+|                    0 |
++----------------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS constraints_original
+FROM information_schema.table_constraints
+WHERE table_schema = 'public' AND table_name = 'clients';</code></pre>
+<pre><code class="language-text">+----------------------+
+| constraints_original |
++----------------------+
+|                   12 |
++----------------------+</code></pre>
+<p>Двенадцать против нуля; из двенадцати восемь — объявления <code>NOT NULL</code>, которые
+<code>information_schema</code> по стандарту SQL показывает как <code>CHECK</code>. Потеряны и
+значения по умолчанию: снимок принимает что угодно. Как хранилище строк он
+годится — поэтому строки из него возвращают в настоящую таблицу, а не
+подменяют её снимком; как замена таблице — никогда. Нужна копия структуры —
+таблицу создают через <code>LIKE</code> и наполняют отдельным <code>INSERT ... SELECT</code>:</p>
+<pre><code class="language-sql">CREATE TABLE qa.clients_copy (LIKE clients INCLUDING ALL);</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS constraints_copy
+FROM information_schema.table_constraints
+WHERE table_schema = 'qa' AND table_name = 'clients_copy';</code></pre>
+<pre><code class="language-text">+------------------+
+| constraints_copy |
++------------------+
+|               12 |
++------------------+</code></pre>
+<p>Двенадцать — столько же, сколько у оригинала. Одно исключение: внешние ключи
+<code>LIKE</code> не копирует ни в каком режиме. Для <code>clients</code> это незаметно, потому что
+у неё нет внешних ключей; у таблицы, которая ссылается на другие, копия
+получит на столько ограничений меньше, сколько у оригинала ключей. Их
+добавляют на копию отдельно через <code>ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>), иначе копия примет сирот.</p>
+<p>Кстати, <code>information_schema</code> в этих запросах — не наша схема, а описание базы,
+которое база ведёт сама. Запрашивают его обычным <code>SELECT</code>, и это готовый ответ
+на вопрос «а что вообще сейчас на стенде».</p>
+<h2 id="716-проверки-целостности">7.1.6 Проверки целостности</h2>
+<p>Сброс и наполнение — половина работы. Вторая половина — убедиться, что стенд
+действительно в известном состоянии. Три запроса, которые стоит держать
+в скрипте прогона; <strong>каждый обязан вернуть ноль строк</strong>.</p>
+<p><strong>Сироты — строки, ссылающиеся в пустоту.</strong></p>
+<pre><code class="language-sql">SELECT o.order_id, o.client_id
+FROM orders AS o
+LEFT JOIN clients AS c ON c.client_id = o.client_id
+WHERE c.client_id IS NULL;</code></pre>
+<pre><code class="language-text">+----------+-----------+
+| order_id | client_id |
++----------+-----------+
++----------+-----------+</code></pre>
+<p>Приём знаком по узлу <a class="xref" href="../1-core/1.6-joins.html">1.6</a>: внешнее соединение плюс <code>IS NULL</code> показывает то,
+чему не нашлось пары. На нашей базе сирот нет — внешние ключи не дают им
+появиться. Но проверка всё равно нужна: ключ могли создать как <code>NOT VALID</code>
+или выключить пометкой <code>NOT ENFORCED</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>, раздел <a class="xref" href="../3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>), и это может
+сделать владелец таблицы, не суперпользователь; данные могли приехать импортом
+в обход ограничений, а таблицу могли пересоздать без ключей — ровно как снимок
+из прошлого раздела.</p>
+<p><strong>Дубликаты там, где их быть не должно.</strong></p>
+<pre><code class="language-sql">SELECT c.email, count(*) AS n
+FROM clients AS c
+GROUP BY c.email
+HAVING count(*) &gt; 1;</code></pre>
+<pre><code class="language-text">+-------+---+
+| email | n |
++-------+---+
++-------+---+</code></pre>
+<p><strong>Нарушенный инвариант — согласованность связанных чисел.</strong></p>
+<p>Сумма заказа обязана равняться сумме его позиций. Такое правило нельзя выразить
+ограничением <code>CHECK</code>: оно про две таблицы сразу. Значит, его проверяют запросом.
+Тем же запросом, суженным до одного заказа, в разделе <a class="xref" href="../4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a> проверялось
+решение тикета о транзакциях: заказ там вставлен с итогом, равным сумме его
+позиции.</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+GROUP BY o.order_id, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(i.qty * i.unit_price);</code></pre>
+<pre><code class="language-text">+----------+--------------+-----------+
+| order_id | total_amount | items_sum |
++----------+--------------+-----------+
++----------+--------------+-----------+</code></pre>
+<p>Ноль строк — инвариант держится. Проверим, что проверка работает: испортим
+один заказ так, как это делает ошибка в коде — обновили итог, забыли позиции.</p>
+<pre><code class="language-sql">UPDATE orders SET total_amount = total_amount + 100 WHERE order_id = 7;
+
+SELECT o.order_id, o.total_amount, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+GROUP BY o.order_id, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(i.qty * i.unit_price);</code></pre>
+<pre><code class="language-text">+----------+--------------+-----------+
+| order_id | total_amount | items_sum |
++----------+--------------+-----------+
+|        7 |    274450.00 | 274350.00 |
++----------+--------------+-----------+</code></pre>
+<p>Расхождение — сто рублей на одном заказе из 439. Ни один
+функциональный тест этого не заметил бы: заказ создаётся, открывается,
+отображается. Находит такое только проверка инварианта, и потому она стоит
+обеих остальных вместе взятых.</p>
+<p>Правило простое: <strong>на каждое бизнес-правило, которое не выражается
+ограничением, заводится запрос-проверка</strong>, и он гоняется после каждого прогона.</p>
+<p>Порчу заказа 7 глава не откатывает: на ней стоят задачи 4 и 5. Итог заказа
+возвращает к исходным 274350.00 раздел «Уборка» в конце разбора задач —
+выполните его, даже если задачи пропустили.</p>
+<h2 id="717-разбор-ошибок">7.1.7 Разбор ошибок</h2>
+<p><strong>Очистка таблицы, на которую ссылаются.</strong></p>
+<pre><code class="language-sql">TRUNCATE clients;</code></pre>
+<pre><code class="language-text">ERROR:  0A000: cannot truncate a table referenced in a foreign key constraint
+DETAIL:  Table "orders" references "clients".
+HINT:  Truncate table "orders" at the same time, or use TRUNCATE ... CASCADE.</code></pre>
+<p><code>TRUNCATE</code> работает мимо построчных проверок, поэтому сервер не может ни
+проверить ссылки, ни каскадно их починить — он просто отказывается. Подсказка
+предлагает два выхода: перечислить в той же команде все таблицы, которые
+ссылаются на очищаемую, или разрешить каскад явно. Первый путь длиннее, чем
+кажется. Сервер называет ссылающиеся таблицы по одной, и
+<code>TRUNCATE clients, orders</code> упадёт с тем же <code>0A000</code>: на <code>clients</code> ссылаются ещё
+<code>subscriptions</code>, <code>events</code>, <code>biometric_scans</code> и наша <code>qa.load_orders</code>, а на
+<code>orders</code> — <code>order_items</code>, <code>deliveries</code> и <code>payments</code>.</p>
+<p><strong>Удаление строки, на которую ссылаются.</strong></p>
+<pre><code class="language-sql">DELETE FROM clients WHERE client_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  23001: update or delete on table "clients" violates RESTRICT setting of foreign key constraint "orders_client_id_fkey" on table "orders"
+DETAIL:  Key (client_id)=(1) is referenced from table "orders".</code></pre>
+<p>Так сироты из тикета появиться не могли: там, где ключ настроен как
+<code>RESTRICT</code>, удалить родителя нельзя вовсе. Беда
+случается на таблицах, у которых ключа не оказалось (раздел <a class="xref" href="#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>).</p>
+<p>Не путайте с <code>23503</code>: какой код вернёт удаление родителя, зависит от режима
+ключа, а различать случаи надёжнее по <code>DETAIL</code> (разделы <a class="xref" href="../3-write/3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a> и <a class="xref" href="../3-write/3.4-constraints.html#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>). У ключа
+с <code>NO ACTION</code> там будет «is still referenced from». Тестовая таблица с теми же
+ключами, что у рабочей, отвечает тем же <code>23503</code> на клиента, которого нет:</p>
+<pre><code class="language-sql">INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+VALUES (999, 1, 1000, TIMESTAMPTZ '2026-01-01 09:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23503: insert or update on table "load_orders" violates foreign key constraint "load_orders_client_id_fkey"
+DETAIL:  Key (client_id)=(999) is not present in table "clients".</code></pre>
+<h2 id="718-уборка">7.1.8 Уборка</h2>
+<p>Копии <code>clients</code> из раздела <a class="xref" href="#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a> были нужны только затем, чтобы показать,
+что теряет <code>CREATE TABLE ... AS SELECT</code>; задачам они не понадобятся, и их
+можно убрать. <code>IF EXISTS</code> делает уборку безопасной при повторе: второй запуск
+не упадёт на уже удалённой таблице.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS qa.clients_snapshot;
+DROP TABLE IF EXISTS qa.clients_copy;</code></pre>
+<p>Что осталось на стенде, скажет тот же <code>information_schema</code>:</p>
+<pre><code class="language-sql">SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'qa'
+ORDER BY table_name;</code></pre>
+<pre><code class="language-text">+-----------------+
+|   table_name    |
++-----------------+
+| load_orders     |
+| load_orders_ref |
++-----------------+</code></pre>
+<p>Схема <code>qa</code>, нагрузочная <code>qa.load_orders</code> и её снимок <code>qa.load_orders_ref</code>
+остаются: задачи 1 и 6 кладут в схему свои таблицы, а задача 8 портит
+<code>load_orders</code> и возвращает её к снимку. Их вместе с итогом заказа 7 (раздел
+<a class="xref" href="#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>) убирает раздел «Уборка» в конце разбора задач — выполните его, даже
+если задачи пропустили.</p>
+<h2 id="719-проверьте-себя">7.1.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/7.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> В разделе <a class="xref" href="#712-%D1%87%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D0%BD%D0%B0%D0%B1%D0%BE%D1%80-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%BE%D0%B9">7.1.2</a> формула обходила все заказы отрезка, каждый
+по разу. Сколько разных номеров заказов наберёт за 60 шагов формула
+с множителем 9: все или меньше?</p>
+<pre><code class="language-sql">SELECT count(DISTINCT (n * 9) % 60 + 1) AS orders_hit
+FROM generate_series(1, 60) AS g(n);</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/7.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Проверку дубликатов из раздела <a class="xref" href="#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a> перенесли на телефоны
+клиентов, а телефон у клиента необязателен. Найдите ошибку: что вернёт эта
+проверка на исправном стенде и как её поправить, чтобы она говорила только
+о настоящих повторах?</p>
+<pre><code class="language-sql">SELECT c.phone, count(*) AS n
+FROM clients AS c
+GROUP BY c.phone
+HAVING count(*) &gt; 1;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/7.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a> фикстура получила те же ограничения, что
+у рабочей таблицы. Сверьте по каталогу, как ключи, ссылающиеся на <code>clients</code>,
+ведут себя при удалении клиента: одинаков ли режим у <code>orders</code> и у
+<code>qa.load_orders</code>? Какой код получит удаление клиента, на которого ссылается
+только фикстура, и какое правило узла <a class="xref" href="../3-write/3.4-constraints.html">3.4</a> это решает? Представление
+<code>information_schema.referential_constraints</code> — строка на каждый внешний ключ
+базы, а его колонка <code>delete_rule</code> — что ключ делает при удалении строки,
+на которую ссылается.</p>
+<pre><code class="language-sql">SELECT constraint_schema, constraint_name, delete_rule
+FROM information_schema.referential_constraints
+WHERE unique_constraint_name = 'clients_pkey'
+ORDER BY constraint_schema, constraint_name;</code></pre>
+<p><a href="../../solutions/7.1.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="7110-задачи">7.1.10 Задачи</h2>
+<ol>
+<li>Создайте в схеме <code>qa</code> таблицу-фикстуру для телеметрии дронов и наполните её
+тысячей строк через <code>generate_series</code>, разбросав дроны детерминированной
+формулой.</li>
+<li>Сбросьте фикстуру телеметрии из задачи 1 <code>TRUNCATE ... RESTART IDENTITY</code>
+и убедитесь, что нумерация пошла с единицы.</li>
+<li>Напишите проверку «нет доставок без заказа» и убедитесь, что она возвращает
+ноль строк.</li>
+<li>Напишите проверку: у каждого заказа, по которому списаны деньги, сумма
+списанных платежей (<code>payments.status = 'captured'</code>) равна сумме заказа.
+Найдите расхождения, если они есть. Контроль: 1 строка.</li>
+<li>Испортите данные так, чтобы сработала проверка из задачи 4, — например,
+измените через <code>UPDATE</code> сумму одного платежа по оплаченному заказу, —
+и убедитесь, что она это ловит. Проверка, которую ни разу не видели красной,
+ничего не гарантирует. Отдельно объясните, почему проверку из задачи 3
+на этой базе испортить не удастся, пока на <code>deliveries</code> стоит внешний ключ.</li>
+<li>Снимите копию таблицы <code>drones</code> через <code>CREATE TABLE ... AS SELECT</code>, а затем
+через <code>CREATE TABLE ... (LIKE drones INCLUDING ALL)</code>. Сравните число
+ограничений у обеих копий с числом ограничений у самой <code>drones</code>. Какого
+ограничения не хватает копии через <code>LIKE</code> и почему?</li>
+<li>Выясните одним запросом по <code>information_schema</code>, у каких таблиц
+«Меридиана» вообще нет внешних ключей. Что это означает для проверок
+целостности на стенде?</li>
+<li>Тест «отмена заказов хаба» удаляет из фикстуры <code>qa.load_orders</code> все строки
+хаба 1 и добавляет одну свою. Повторите эту порчу, посчитайте одним запросом
+расхождения таблицы со снимком <code>qa.load_orders_ref</code> из раздела <a class="xref" href="#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a>
+(колонка <code>differs</code>), верните таблицу к снимку одной транзакцией и покажите,
+что расхождений не осталось, а следующая вставка не упадёт на ключе.
+Контроль: <code>differs</code> = 51.</li>
+</ol>
+<h2 id="7111-коротко">7.1.11 Коротко</h2>
+<ul>
+<li>Фикстуру строят арифметикой от номера строки: <code>(n * 7) % 60 + 1</code> даёт те же
+номера при каждом запуске, а взаимно простые множитель и длина отрезка
+обходят его весь (раздел <a class="xref" href="#712-%D1%87%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D0%BD%D0%B0%D0%B1%D0%BE%D1%80-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%BE%D0%B9">7.1.2</a>).</li>
+<li>У тестовой таблицы те же ограничения, что у рабочей, значения берутся
+из настоящих строк, а суммы с копейками добавляют нарочно: стенд мягче
+продакшена проверяет не то (раздел <a class="xref" href="#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a>).</li>
+<li>Полный сброс — <code>TRUNCATE</code>: с <code>RESTART IDENTITY</code> нумерация начнётся заново,
+а <code>CASCADE</code> без подтверждения очистит и ссылающиеся таблицы, поэтому
+его пробуют только внутри транзакции и откатывают (раздел <a class="xref" href="#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>).</li>
+<li>Эталон возвращают одной транзакцией: <code>TRUNCATE</code>, вставка
+с <code>OVERRIDING SYSTEM VALUE</code> и <code>setval</code> на наибольший номер (раздел <a class="xref" href="#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>).</li>
+<li>Копия через <code>AS SELECT</code> уносит только колонки, типы и строки; <code>LIKE</code>
+с <code>INCLUDING ALL</code> переносит ограничения, кроме внешних ключей (раздел <a class="xref" href="#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>).</li>
+<li>Стенд проверяют запросами с пустым ответом (сироты — <code>LEFT JOIN</code> с <code>IS NULL</code>,
+дубликаты — <code>HAVING count(*) &gt; 1</code>) и испытывают каждый порчей (раздел <a class="xref" href="#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>).</li>
+<li><code>TRUNCATE</code> таблицы, на которую ссылаются, без <code>CASCADE</code> сервер отвергает,
+а код отказа при удалении родителя зависит от режима ключа: у <code>RESTRICT</code>
+это <code>23001</code> (раздел <a class="xref" href="#717-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.1.7</a>).</li>
+</ul>
+<h2 id="веха-qa-инженер">Веха: QA-инженер</h2>
+<p>Этим узлом заканчивается маршрут QA-инженера (список узлов — в оглавлении,
+раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>»). Вы готовы к SQL-части этой работы: фикстуры,
+сброс стенда, проверки ссылочной целостности. В вашем распоряжении:</p>
+<ul>
+<li><strong>воспроизводимые фикстуры</strong> в отдельной схеме — объём, настоящие значения
+и суммы с копейками, арифметика от номера строки вместо случайных значений;</li>
+<li><strong>сброс и возврат к эталону</strong> — <code>TRUNCATE</code>, снимок и возврат одной
+транзакцией, а стенд целиком — копией базы (раздел <a class="xref" href="#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>);</li>
+<li><strong>проверки целостности</strong> запросами и системный каталог как источник правды.</li>
+</ul>
+<p>В книге для этой роли есть ещё узлы вне маршрута. Что видят две сессии,
+которые меняют одни и те же строки, и почему тест, зелёный на одном
+пользователе, краснеет на ста, — это узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a> части «Транзакции и индексы».
+Журнал изменений и страж перехода на триггерах — то, что стенд обязан
+проверять вместе с данными, — см. узел <a class="xref" href="7.3-triggers-practice.html">7.3</a>. Повторы, очереди и тайм-ауты
+под одновременной нагрузкой — см. узел <a class="xref" href="7.4-robust-crud.html">7.4</a>. Как программа на Python говорит
+с базой — параметры, транзакции, ошибки и повторы из кода, — см. узел <a class="xref" href="7.6-app-sql.html">7.6</a>;
+тест, который проверяет код сервиса и не оставляет следа в базе, — транзакция
+с откатом из программы, — см. узел <a class="xref" href="7.7-app-pool.html">7.7</a>, следующий за ним. Как устроена
+схема, которую наполняет стенд, — сущности, связи, нормальные формы и описания
+таблиц, — разбирает узел <a class="xref" href="../3-write/3.6-schema-design.html">3.6</a> части «Изменение данных и структура».</p>
+<p>Во что каждый из них обходится вместе с предпосылками, сказано в оглавлении,
+раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>».</p>
+<p>Вне книги роли нужны: фреймворк тестов и CI.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../6-data/6.7-etl.html">← 6.7 Конвейер ETL</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/7.1.html">Решения задач</a> <a class="next" href="7.2-functions-triggers.html">7.2 Функции и триггеры →</a></nav>
+</body>
+</html>

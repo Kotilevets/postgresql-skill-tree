@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Глоссарий — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="index.html">Содержание</a></nav>
+<main>
+<h1 id="глоссарий">Глоссарий</h1>
+<p>Термин, короткое определение и узел, в котором он вводится. Конструкции языка —
+всё, что вводят узлы дерева навыков, опорные понятия — слова, которыми главы
+объясняют устройство базы. Всего статей: <strong>171</strong>.
+В конце — указатель функций и команд <code>psql</code>: где каждое имя впервые
+встречается в коде глав (тело функции между <code>$$</code> не в счёт).</p>
+<h2 id="конструкции-языка">Конструкции языка</h2>
+<p>Всё, что вводит дерево навыков: где конструкция появляется и что она делает.</p>
+<table>
+<thead>
+<tr><th>термин</th><th>что это</th><th>узел</th><th>глава</th></tr>
+</thead>
+<tbody>
+<tr><td>ALTER TABLE</td><td>Изменение живой таблицы: добавить и удалить колонку, переименовать её, сменить тип, навесить ограничение.</td><td>3.3</td><td><a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a></td></tr>
+<tr><td>AND / OR / NOT</td><td><code>AND</code> требует выполнения обоих условий, <code>OR</code> — хотя бы одного, <code>NOT</code> переворачивает условие; <code>AND</code> срабатывает раньше <code>OR</code>.</td><td>1.2</td><td><a href="book/1-core/1.2-where.html">Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a></td></tr>
+<tr><td>ANY / ALL с подзапросом</td><td>Сравнение значения со всеми строками подзапроса: <code>&gt; ALL</code> — больше каждого, <code>&gt; ANY</code> — больше хотя бы одного.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>BETWEEN</td><td>Проверка попадания в диапазон вместе с обеими границами: <code>BETWEEN a AND b</code>.</td><td>1.2</td><td><a href="book/1-core/1.2-where.html">Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a></td></tr>
+<tr><td>CASE</td><td>Ветвление внутри выражения: возвращает значение и потому стоит везде, где допустимо значение. Без <code>ELSE</code> невыполненный <code>CASE</code> даёт <code>NULL</code>.</td><td>2.2</td><td><a href="book/2-sql/2.2-case-coalesce.html">Условия в выражениях: CASE, COALESCE</a></td></tr>
+<tr><td>COALESCE / NULLIF / GREATEST / LEAST</td><td><code>COALESCE</code> возвращает первое непустое значение из списка; рядом с ним ходят <code>NULLIF</code>, <code>GREATEST</code> и <code>LEAST</code>.</td><td>2.2</td><td><a href="book/2-sql/2.2-case-coalesce.html">Условия в выражениях: CASE, COALESCE</a></td></tr>
+<tr><td>COMMENT ON: описание объектов схемы</td><td><code>COMMENT ON TABLE … IS '…'</code> и <code>COMMENT ON COLUMN</code> хранят описание объекта в самой базе, рядом со схемой; читают его функции <code>obj_description</code> и <code>col_description</code>, а <code>IS NULL</code> описание стирает.</td><td>3.6</td><td><a href="book/3-write/3.6-schema-design.html">Проектирование схемы: сущности, связи, нормальные формы</a></td></tr>
+<tr><td>COPY</td><td><code>COPY</code> грузит и выгружает данные потоком, не разбирая каждую строку как отдельную команду.</td><td>6.5</td><td><a href="book/6-data/6.5-batch-load.html">Загрузка данных: COPY, UPSERT и обновление витрин</a></td></tr>
+<tr><td>count(DISTINCT …)</td><td>Число различных непустых значений: <code>count(DISTINCT client_id)</code> считает каждого клиента один раз, сколько бы у него ни было заказов.</td><td>1.4</td><td><a href="book/1-core/1.4-aggregates.html">Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a></td></tr>
+<tr><td>CREATE TABLE</td><td>Создание таблицы: список колонок с типами.</td><td>3.3</td><td><a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a></td></tr>
+<tr><td>CREATE TABLE AS SELECT</td><td><code>CREATE TABLE ... AS SELECT</code> — таблица, структура и данные которой взяты из результата запроса.</td><td>3.3</td><td><a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a></td></tr>
+<tr><td>CROSS JOIN / NATURAL JOIN</td><td><code>CROSS JOIN</code> соединяет каждую строку с каждой, условия <code>ON</code> у него нет. <code>NATURAL JOIN</code> — соединение по совпадающим именам колонок — книга не применяет: колонка, добавленная в одну из таблиц, молча меняет условие.</td><td>2.1</td><td><a href="book/2-sql/2.1-full-cross-union.html">FULL и CROSS JOIN, UNION</a></td></tr>
+<tr><td>DELETE</td><td>Удаление строк по условию.</td><td>3.1</td><td><a href="book/3-write/3.1-dml.html">Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></td></tr>
+<tr><td>DISTINCT</td><td>Оставляет в ответе только различные значения.</td><td>1.3</td><td><a href="book/1-core/1.3-like-null.html">Шаблоны LIKE, строковые функции, DISTINCT и NULL</a></td></tr>
+<tr><td>DISTINCT ON</td><td>Оставляет первую строку каждой группы в порядке <code>ORDER BY</code> — например последний замер по каждому дрону.</td><td>5.2</td><td><a href="book/5-bi/5.2-ranks.html">Ранги и смещения: ROW_NUMBER, RANK, LAG, LEAD</a></td></tr>
+<tr><td>DROP TABLE</td><td>Удаление таблицы вместе с содержимым; <code>IF EXISTS</code> избавляет от ошибки, когда таблицы нет.</td><td>3.3</td><td><a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a></td></tr>
+<tr><td>EXISTS</td><td>Проверка «есть ли хоть одна такая строка». Что именно выбирает подзапрос, значения не имеет.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>EXPLAIN ANALYZE и разбор реального плана</td><td>Выполняет запрос и печатает факт рядом с оценкой: время, число строк, <code>loops</code>. Команду изменения данных он тоже выполняет, поэтому её разбирают в транзакции с откатом.</td><td>4.3</td><td><a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></td></tr>
+<tr><td>EXPLAIN и планы выполнения</td><td>Показывает план выполнения, не выполняя запрос: <code>Seq Scan</code>, <code>Index Scan</code>, <code>Bitmap Scan</code>.</td><td>4.3</td><td><a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></td></tr>
+<tr><td>FILTER (WHERE ...)</td><td>Условная агрегация начисто: <code>count(*) FILTER (WHERE ...)</code> вместо <code>sum(CASE WHEN ... THEN 1 ELSE 0 END)</code>.</td><td>5.4</td><td><a href="book/5-bi/5.4-funnels-cohorts.html">Воронки, когорты, LTV и CAC</a></td></tr>
+<tr><td>generate_series</td><td>Функция, возвращающая не одно значение, а таблицу строк, — источник данных для фикстур.</td><td>3.1</td><td><a href="book/3-write/3.1-dml.html">Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></td></tr>
+<tr><td>GROUP BY</td><td>Объединяет строки с одинаковым значением колонки в группы; агрегат считается внутри каждой группы отдельно.</td><td>1.5</td><td><a href="book/1-core/1.5-group-by.html">Группировка данных: GROUP BY, HAVING</a></td></tr>
+<tr><td>GROUPING SETS / ROLLUP / CUBE</td><td><code>GROUPING SETS</code>, <code>ROLLUP</code> и <code>CUBE</code> считают несколько разрезов группировки одним запросом.</td><td>5.4</td><td><a href="book/5-bi/5.4-funnels-cohorts.html">Воронки, когорты, LTV и CAC</a></td></tr>
+<tr><td>HAVING</td><td>Отбор по результату агрегата. В <code>WHERE</code> этого сделать нельзя: он работает до группировки.</td><td>1.5</td><td><a href="book/1-core/1.5-group-by.html">Группировка данных: GROUP BY, HAVING</a></td></tr>
+<tr><td>IDENTITY / serial</td><td><code>GENERATED ... AS IDENTITY</code> (и старый <code>serial</code>) заполняет колонку числами из последовательности.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>IN со списком значений</td><td>Сравнение со списком значений вместо длинной цепочки <code>OR</code>.</td><td>1.2</td><td><a href="book/1-core/1.2-where.html">Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a></td></tr>
+<tr><td>INSERT</td><td>Добавление строк: перечислением значений или результатом запроса (<code>INSERT ... SELECT</code>).</td><td>3.1</td><td><a href="book/3-write/3.1-dml.html">Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></td></tr>
+<tr><td>IS NULL / IS NOT NULL</td><td><code>NULL</code> — отсутствие значения. Сравнивать с ним через <code>=</code> бессмысленно: проверяют только <code>IS NULL</code> и <code>IS NOT NULL</code>.</td><td>1.3</td><td><a href="book/1-core/1.3-like-null.html">Шаблоны LIKE, строковые функции, DISTINCT и NULL</a></td></tr>
+<tr><td>JSON и JSONB</td><td>Документ в одном значении. <code>-&gt;</code> возвращает <code>jsonb</code>, <code>-&gt;&gt;</code> — текст; поле, которого нет, даёт <code>NULL</code>, а не ошибку. Тип <code>json</code> хранит текст документа как есть, <code>jsonb</code> — разобранным; поиск <code>@&gt;</code> есть только у <code>jsonb</code>.</td><td>6.2</td><td><a href="book/6-data/6.2-jsonb-arrays.html">JSONB, массивы и UNNEST</a></td></tr>
+<tr><td>JSON_TABLE: документ в строки и колонки</td><td>Конструкция SQL/JSON в <code>FROM</code>: раскладывает документ в строки по пути <code>jsonpath</code> и в колонки с заданными типами; <code>NESTED PATH</code> разворачивает вложенный массив, <code>FOR ORDINALITY</code> нумерует его элементы.</td><td>6.3</td><td><a href="book/6-data/6.3-lateral-json-table.html">LATERAL и JSON_TABLE: документ в строки</a></td></tr>
+<tr><td>LATERAL</td><td>Подзапрос в <code>FROM</code>, которому разрешено смотреть влево — на колонки того, что перечислено до него.</td><td>6.3</td><td><a href="book/6-data/6.3-lateral-json-table.html">LATERAL и JSON_TABLE: документ в строки</a></td></tr>
+<tr><td>LIKE / ILIKE</td><td>Сравнение с шаблоном, где <code>%</code> — любая последовательность символов, <code>_</code> — один символ; <code>ILIKE</code> не различает регистр.</td><td>1.3</td><td><a href="book/1-core/1.3-like-null.html">Шаблоны LIKE, строковые функции, DISTINCT и NULL</a></td></tr>
+<tr><td>LIMIT / OFFSET</td><td><code>LIMIT</code> ограничивает число строк в ответе, <code>OFFSET</code> пропускает строки от начала.</td><td>1.1</td><td><a href="book/1-core/1.1-order-limit.html">Порядок и порции выдачи: AS, ORDER BY, LIMIT</a></td></tr>
+<tr><td>MERGE</td><td><code>MERGE INTO … USING … ON …</code> — сверка источника с таблицей: ветки <code>WHEN MATCHED</code> и <code>WHEN NOT MATCHED</code> обновляют, вставляют или удаляют; <code>merge_action()</code> в <code>RETURNING</code> называет действие.</td><td>3.2</td><td><a href="book/3-write/3.2-upsert-merge.html">Вставить или обновить: UPSERT и MERGE</a></td></tr>
+<tr><td>NOT NULL и DEFAULT</td><td><code>NOT NULL</code> запрещает пустое значение, <code>DEFAULT</code> подставляет своё, когда значение не указано.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>NULLS FIRST / NULLS LAST</td><td>Место пустых значений в сортировке: по умолчанию они в конце при <code>ASC</code> и в начале при <code>DESC</code>; <code>NULLS LAST</code> и <code>NULLS FIRST</code> задают его явно.</td><td>1.1</td><td><a href="book/1-core/1.1-order-limit.html">Порядок и порции выдачи: AS, ORDER BY, LIMIT</a></td></tr>
+<tr><td>ON CONFLICT (UPSERT)</td><td><code>INSERT ... ON CONFLICT</code> — вставить или обновить. Повторная загрузка того же файла не создаёт дублей.</td><td>3.2</td><td><a href="book/3-write/3.2-upsert-merge.html">Вставить или обновить: UPSERT и MERGE</a></td></tr>
+<tr><td>ORDER BY</td><td>Порядок строк в ответе. Без него сервер вправе вернуть строки как ему удобно.</td><td>1.1</td><td><a href="book/1-core/1.1-order-limit.html">Порядок и порции выдачи: AS, ORDER BY, LIMIT</a></td></tr>
+<tr><td>PRIMARY KEY / FOREIGN KEY / UNIQUE / CHECK</td><td><code>PRIMARY KEY</code> однозначно определяет строку, <code>FOREIGN KEY</code> требует, чтобы значение существовало в другой таблице, <code>UNIQUE</code> запрещает повторы, <code>CHECK</code> проверяет произвольное условие.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>RETURNING</td><td>Возвращает строки, затронутые <code>INSERT</code>, <code>UPDATE</code> или <code>DELETE</code>, — например идентификатор, который выдал сервер.</td><td>3.1</td><td><a href="book/3-write/3.1-dml.html">Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></td></tr>
+<tr><td>RIGHT / FULL JOIN</td><td><code>RIGHT JOIN</code> сохраняет все строки правой таблицы, <code>FULL JOIN</code> — обеих; у строки без пары на месте колонок другой таблицы стоит <code>NULL</code>.</td><td>2.1</td><td><a href="book/2-sql/2.1-full-cross-union.html">FULL и CROSS JOIN, UNION</a></td></tr>
+<tr><td>Row-Level Security (политики изоляции строк)</td><td>Правило вида «строка видна, если…», включённое на таблице: <code>USING</code> управляет чтением, <code>WITH CHECK</code> — записью.</td><td>9.2</td><td><a href="book/9-sec/9.2-rls.html">Row-Level Security: политики изоляции строк</a></td></tr>
+<tr><td>SECURITY DEFINER</td><td>Функция выполняется с правами владельца, а не вызывающего; закреплённый <code>search_path</code> для неё обязателен.</td><td>9.6</td><td><a href="book/9-sec/9.6-audit-triggers.html">Аудит триггерами и SECURITY DEFINER</a></td></tr>
+<tr><td>SELECT</td><td>Команда выборки: <code>SELECT</code> перечисляет колонки, <code>FROM</code> называет таблицу, из которой они берутся.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>TRUNCATE</td><td>Быстрая очистка таблицы целиком: не построчное удаление, а сброс файла.</td><td>3.3</td><td><a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a></td></tr>
+<tr><td>UNION / INTERSECT / EXCEPT</td><td><code>UNION</code> складывает строки двух запросов и убирает повторы (<code>UNION ALL</code> их оставляет), <code>INTERSECT</code> оставляет общие строки, <code>EXCEPT</code> — строки первого запроса, которых нет во втором; число колонок обязано совпадать, а типы — быть совместимыми: <code>integer</code> и <code>numeric</code> сервер приведёт к общему типу сам.</td><td>2.1</td><td><a href="book/2-sql/2.1-full-cross-union.html">FULL и CROSS JOIN, UNION</a></td></tr>
+<tr><td>UPDATE</td><td>Изменение строк. <code>WHERE</code> в нём необязателен — без условия меняется вся таблица.</td><td>3.1</td><td><a href="book/3-write/3.1-dml.html">Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></td></tr>
+<tr><td>VACUUM / ANALYZE</td><td><code>VACUUM</code> возвращает место таблице (не диску) и отмечает страницы в карте видимости, <code>ANALYZE</code> пересчитывает статистику для планировщика.</td><td>8.2</td><td><a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a></td></tr>
+<tr><td>WHERE</td><td>Условие отбора строк: сервер проверяет его для каждой строки и оставляет те, где оно истинно.</td><td>1.2</td><td><a href="book/1-core/1.2-where.html">Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a></td></tr>
+<tr><td>агрегатные функции</td><td><code>COUNT</code>, <code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code> сворачивают множество строк в одно значение и пропускают <code>NULL</code>.</td><td>1.4</td><td><a href="book/1-core/1.4-aggregates.html">Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a></td></tr>
+<tr><td>арифметика в запросе</td><td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code> в выражениях запроса: считаются для каждой строки, давая новую колонку ответа, которой нет в таблице.</td><td>1.4</td><td><a href="book/1-core/1.4-aggregates.html">Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a></td></tr>
+<tr><td>аудит (pgaudit)</td><td>Аудит на стороне сервера: пишет в журнал сервера чтение, запись и изменение структуры — в том числе то, что откатилось.</td><td>9.5</td><td><a href="book/9-sec/9.5-pgaudit.html">Журнал аудита сервера: pgaudit</a></td></tr>
+<tr><td>блокировки</td><td>Блокировка строки возникает сама при её изменении; <code>SELECT ... FOR UPDATE</code> берёт её заранее, ещё при чтении.</td><td>4.2</td><td><a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a></td></tr>
+<tr><td>внешнее соединение LEFT JOIN</td><td><code>LEFT JOIN</code> сохраняет все строки левой таблицы: у строки без пары на месте колонок второй таблицы стоит <code>NULL</code>.</td><td>1.6</td><td><a href="book/1-core/1.6-joins.html">Соединение таблиц: INNER JOIN, LEFT JOIN</a></td></tr>
+<tr><td>вычисляемые колонки (GENERATED ALWAYS AS … STORED / VIRTUAL)</td><td>Вычисляемая колонка <code>GENERATED ALWAYS AS (выражение)</code>: значение считает сервер. <code>VIRTUAL</code> (по умолчанию с PostgreSQL 18) — при чтении, <code>STORED</code> — при записи.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>диагностика сессий и блокировок</td><td><code>pg_stat_activity</code>: состояние сессий, ожидания и горизонт очистки; <code>pg_cancel_backend</code> отменяет запрос, <code>pg_terminate_backend</code> снимает сессию.</td><td>8.3</td><td><a href="book/8-admin/8.3-diagnostics.html">Диагностика: pg_stat_activity и зависшие сессии</a></td></tr>
+<tr><td>домены</td><td>Домен — тип на основе существующего с добавленным ограничением.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>идея ключа: первичный и внешний ключ</td><td>Первичный ключ — колонка (или набор колонок), значение которой у каждой строки своё и однозначно её называет; внешний ключ — колонка, которая повторяет значение первичного ключа другой таблицы и так связывает их строки.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>индексы</td><td>Отдельная структура со значениями колонки в отсортированном виде и ссылками на строки: ускоряет чтение и удорожает запись.</td><td>4.3</td><td><a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></td></tr>
+<tr><td>криптография (pgcrypto)</td><td>Расширение с односторонним хешированием (<code>crypt</code>, <code>gen_salt</code>) и обратимым шифрованием (<code>pgp_sym_encrypt</code>).</td><td>9.4</td><td><a href="book/9-sec/9.4-pgcrypto.html">Криптография: pgcrypto и маскирование персональных данных</a></td></tr>
+<tr><td>массивы</td><td>Несколько значений одного типа в одном значении; <code>unnest</code> разворачивает массив обратно в строки.</td><td>6.2</td><td><a href="book/6-data/6.2-jsonb-arrays.html">JSONB, массивы и UNNEST</a></td></tr>
+<tr><td>материализованные представления</td><td>Материализованное представление считает запрос один раз и хранит результат на диске; свежесть возвращает <code>REFRESH</code>.</td><td>3.5</td><td><a href="book/3-write/3.5-views.html">Представления: обычные, материализованные, обновляемые</a></td></tr>
+<tr><td>обобщённые табличные выражения (CTE, WITH)</td><td><code>WITH</code> даёт подзапросу имя и выносит его перед основным запросом — многошаговый расчёт читается сверху вниз.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>оконные функции (OVER, PARTITION BY)</td><td>Агрегат, посчитанный без потери строк: <code>OVER ()</code> считает по всей выборке, <code>PARTITION BY</code> — внутри каждой секции окна.</td><td>5.1</td><td><a href="book/5-bi/5.1-windows.html">Оконные функции: OVER, PARTITION BY</a></td></tr>
+<tr><td>операторы сравнения</td><td><code>=</code>, <code>&lt;&gt;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&gt;=</code> — основа почти любого условия отбора.</td><td>1.2</td><td><a href="book/1-core/1.2-where.html">Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a></td></tr>
+<tr><td>перечислимые типы (ENUM)</td><td>Собственный тип со списком допустимых значений: статус только из перечня.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>подготовленные выражения (PREPARE / EXECUTE)</td><td><code>PREPARE</code> и <code>EXECUTE</code>: структура запроса разбирается один раз, значения приходят параметрами и не могут стать кодом.</td><td>9.3</td><td><a href="book/9-sec/9.3-injections.html">Защита от инъекций: подготовленные выражения</a></td></tr>
+<tr><td>подзапрос в IN</td><td>Подзапрос на месте списка значений в <code>IN</code>: признак отбора вычисляется, а не перечисляется руками.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>подзапросы</td><td>Запрос внутри запроса: скалярный возвращает одно значение, в <code>FROM</code> — производную таблицу, коррелированный считается заново для каждой строки.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>полнотекстовый поиск</td><td>Поиск по словам, а не по подстроке: <code>to_tsvector</code> приводит текст к основам слов, <code>plainto_tsquery</code> — строку запроса, а оператор <code>@@</code> сверяет их.</td><td>6.4</td><td><a href="book/6-data/6.4-text-search.html">Поиск по тексту: регулярные выражения и полнотекстовый поиск</a></td></tr>
+<tr><td>последовательности</td><td>Последовательность — счётчик, выдающий следующее число; откат транзакции выданное число не возвращает.</td><td>3.4</td><td><a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></td></tr>
+<tr><td>представления</td><td>Представление хранит текст запроса, а не данные: обращение выполняет запрос заново, поэтому в витрине всегда свежие числа.</td><td>3.5</td><td><a href="book/3-write/3.5-views.html">Представления: обычные, материализованные, обновляемые</a></td></tr>
+<tr><td>приведение типов</td><td>Приведение значения к другому типу: <code>значение::тип</code> или <code>CAST(значение AS тип)</code>. Деление двух целых даёт целое, и приведение одного из них к <code>numeric</code> сохраняет дробную часть.</td><td>1.4</td><td><a href="book/1-core/1.4-aggregates.html">Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a></td></tr>
+<tr><td>псевдонимы (AS)</td><td>Имя, под которым колонка или таблица выводится в ответе; задаётся словом <code>AS</code>.</td><td>1.1</td><td><a href="book/1-core/1.1-order-limit.html">Порядок и порции выдачи: AS, ORDER BY, LIMIT</a></td></tr>
+<tr><td>пул соединений</td><td>Прослойка между приложением и сервером (например, PgBouncer), которая держит небольшой набор настоящих соединений и выдаёт их приложениям по очереди. Нужна потому, что соединение — это процесс со своей памятью, и число их ограничено <code>max_connections</code>.</td><td>8.6</td><td><a href="book/8-admin/8.6-deadlocks-connections.html">Взаимоблокировки, соединения и пул</a></td></tr>
+<tr><td>работа с датами и временем</td><td><code>date_trunc</code> округляет момент вниз до начала периода, <code>EXTRACT</code> достаёт из него число, <code>age</code> считает разницу, <code>to_char</code> форматирует.</td><td>2.4</td><td><a href="book/2-sql/2.4-dates.html">Даты и время: DATE_TRUNC, AGE, INTERVAL</a></td></tr>
+<tr><td>рамки окна (ROWS / RANGE BETWEEN)</td><td>Сколько строк окна видит функция: <code>ROWS</code>, <code>RANGE</code> или <code>GROUPS BETWEEN</code>. При <code>ORDER BY</code> рамка по умолчанию (<code>RANGE</code>) — от начала окна до текущей строки, а при повторах в порядке окна — до последней равной ей.</td><td>5.3</td><td><a href="book/5-bi/5.3-frames.html">Рамка окна: ROWS, RANGE, GROUPS</a></td></tr>
+<tr><td>ранжирующие и смещающие функции (ROW_NUMBER, RANK, LAG, LEAD)</td><td><code>row_number</code>, <code>rank</code> и <code>dense_rank</code> нумеруют строки внутри окна, <code>lag</code> и <code>lead</code> берут значение соседней строки.</td><td>5.2</td><td><a href="book/5-bi/5.2-ranks.html">Ранги и смещения: ROW_NUMBER, RANK, LAG, LEAD</a></td></tr>
+<tr><td>расширенная статистика (CREATE STATISTICS)</td><td><code>CREATE STATISTICS</code> заказывает расширенную статистику — по связи колонок и по выражению без индекса; собирает её <code>ANALYZE</code>.</td><td>8.1</td><td><a href="book/8-admin/8.1-explain-analyze.html">Глубокий разбор плана: EXPLAIN ANALYZE</a></td></tr>
+<tr><td>регулярные выражения в SQL</td><td>Сопоставление текста с регулярным выражением: операторы <code>~</code> и <code>~*</code>, функция <code>regexp_match</code> с захватом групп.</td><td>6.4</td><td><a href="book/6-data/6.4-text-search.html">Поиск по тексту: регулярные выражения и полнотекстовый поиск</a></td></tr>
+<tr><td>резервное копирование</td><td>Побайтовая копия каталога (<code>pg_basebackup</code>) и логическая выгрузка (<code>pg_dump</code> / <code>pg_restore</code>).</td><td>8.4</td><td><a href="book/8-admin/8.4-replication-backup.html">Репликация и резервное копирование</a></td></tr>
+<tr><td>рекурсивные CTE</td><td><code>WITH RECURSIVE</code> — обобщённое табличное выражение, которому разрешено ссылаться на себя: якорная часть плюс рекурсивный шаг.</td><td>6.1</td><td><a href="book/6-data/6.1-recursive.html">Иерархии: WITH RECURSIVE</a></td></tr>
+<tr><td>репликация</td><td>Передача журнала предзаписи на второй сервер: реплика повторяет первичный сервер и доступна только на чтение.</td><td>8.4</td><td><a href="book/8-admin/8.4-replication-backup.html">Репликация и резервное копирование</a></td></tr>
+<tr><td>роли и права</td><td>Роль — единственная сущность вместо «пользователей» и «групп». <code>GRANT</code> выдаёт права на схему и на объект, <code>REVOKE</code> отбирает.</td><td>9.1</td><td><a href="book/9-sec/9.1-dcl.html">Управление доступом: CREATE ROLE, GRANT, REVOKE</a></td></tr>
+<tr><td>секционирование</td><td>Одна таблица, разрезанная на секции по диапазону, списку или хешу; строки раскладываются по секциям сами.</td><td>6.6</td><td><a href="book/6-data/6.6-partitioning.html">Секционирование таблиц: RANGE, LIST, HASH</a></td></tr>
+<tr><td>событийные триггеры: ON login</td><td><code>CREATE EVENT TRIGGER … ON login</code> (и на события DDL) — триггер не на строки таблицы, а на событие базы; функция возвращает <code>event_trigger</code>. Ошибка в ней запирает вход.</td><td>9.6</td><td><a href="book/9-sec/9.6-audit-triggers.html">Аудит триггерами и SECURITY DEFINER</a></td></tr>
+<tr><td>соединение таблицы с собой</td><td>Соединение таблицы с собой: так разворачивают ссылку на ту же таблицу — например, руководителя сотрудника.</td><td>2.1</td><td><a href="book/2-sql/2.1-full-cross-union.html">FULL и CROSS JOIN, UNION</a></td></tr>
+<tr><td>соединение через запятую в FROM</td><td>Наследие: таблицы перечислены в <code>FROM</code> через запятую, условие соединения уехало в <code>WHERE</code>. Это то же внутреннее соединение.</td><td>2.1</td><td><a href="book/2-sql/2.1-full-cross-union.html">FULL и CROSS JOIN, UNION</a></td></tr>
+<tr><td>соединения таблиц (JOIN)</td><td>Соединение таблиц по условию <code>ON</code>: строки одной таблицы дополняются колонками другой; строка без пары в результат не попадает.</td><td>1.6</td><td><a href="book/1-core/1.6-joins.html">Соединение таблиц: INNER JOIN, LEFT JOIN</a></td></tr>
+<tr><td>строковые функции</td><td><code>upper</code>, <code>lower</code>, <code>length</code>, <code>trim</code>, <code>concat</code> — применяются к каждой строке и возвращают новое значение, не меняя данные в таблице.</td><td>1.3</td><td><a href="book/1-core/1.3-like-null.html">Шаблоны LIKE, строковые функции, DISTINCT и NULL</a></td></tr>
+<tr><td>схемы и search_path</td><td>Схема — пространство имён внутри базы, папка для таблиц; <code>search_path</code> задаёт, где сервер ищет имена без явной схемы.</td><td>3.3</td><td><a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a></td></tr>
+<tr><td>типы данных</td><td>Тип значения колонки: <code>integer</code>, <code>numeric</code>, <code>text</code>, <code>boolean</code>, <code>date</code>, <code>timestamptz</code> и другие.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>типы индексов (GIN, GiST, BRIN, hash)</td><td>Кроме B-дерева есть <code>GIN</code>, <code>GiST</code>, <code>BRIN</code> и <code>hash</code> — под документы, диапазоны и большие журналы.</td><td>4.3</td><td><a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></td></tr>
+<tr><td>транзакции</td><td>Группа команд, которая выполняется целиком или не выполняется вовсе: <code>BEGIN</code>, <code>COMMIT</code>, <code>ROLLBACK</code>, <code>SAVEPOINT</code>. Транзакция идёт всегда, даже когда её не открывали.</td><td>4.1</td><td><a href="book/4-tx/4.1-transactions.html">Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></td></tr>
+<tr><td>триггеры</td><td>Функция, которую сервер вызывает сам при изменении данных: <code>BEFORE</code> ещё может поменять строку, <code>AFTER</code> — уже нет.</td><td>7.2</td><td><a href="book/7-dev/7.2-functions-triggers.html">Функции и триггеры: устройство</a></td></tr>
+<tr><td>тюнинг памяти</td><td><code>work_mem</code> и <code>shared_buffers</code> плюс подсказки планировщику <code>random_page_cost</code> и <code>effective_cache_size</code>.</td><td>8.5</td><td><a href="book/8-admin/8.5-dba-tuning.html">Память и планировщик: work_mem, shared_buffers, стоимости</a></td></tr>
+<tr><td>уровни изоляции</td><td>Что транзакция видит из чужих изменений: <code>READ COMMITTED</code>, <code>REPEATABLE READ</code>, <code>SERIALIZABLE</code>.</td><td>4.2</td><td><a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a></td></tr>
+<tr><td>функции и процедуры</td><td>Правило, записанное в базе один раз: <code>LANGUAGE sql</code> — пока тело один запрос, <code>plpgsql</code> — когда нужны переменные и ветвления. Процедуры (<code>CREATE PROCEDURE</code>, <code>CALL</code>) книга не показывает.</td><td>7.2</td><td><a href="book/7-dev/7.2-functions-triggers.html">Функции и триггеры: устройство</a></td></tr>
+<tr><td>числовые функции</td><td>Функции над числами — прежде всего <code>round</code>, задающая точность в отчётах.</td><td>1.4</td><td><a href="book/1-core/1.4-aggregates.html">Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a></td></tr>
+</tbody>
+</table>
+<h2 id="опорные-понятия">Опорные понятия</h2>
+<p>Слова, которыми книга объясняет механику базы. В дереве навыков их нет, но встречаются они постоянно.</p>
+<table>
+<thead>
+<tr><th>термин</th><th>что это</th><th>узел</th><th>глава</th></tr>
+</thead>
+<tbody>
+<tr><td>ACID</td><td>Четыре гарантии транзакции: атомарность, согласованность, изолированность, долговечность.</td><td>4.1</td><td><a href="book/4-tx/4.1-transactions.html">Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></td></tr>
+<tr><td><code>current_user</code> и <code>session_user</code></td><td><code>session_user</code> — роль, установившая соединение; <code>current_user</code> — роль, от чьего имени выполняется запрос. <code>SET ROLE</code> меняет только <code>current_user</code>, функция с правами владельца — тоже, на время вызова; <code>SET SESSION AUTHORIZATION</code> меняет обе — сеанс ведёт себя так, будто роль подключилась сама. Поле <code>%u</code> журнала сервера — роль подключения, а не действующая (узел <a class="xref" href="book/9-sec/9.5-pgaudit.html">9.5</a>).</td><td>9.1</td><td><a href="book/9-sec/9.1-dcl.html">Управление доступом: CREATE ROLE, GRANT, REVOKE</a></td></tr>
+<tr><td>ETL</td><td>Конвейер загрузки данных: извлечь из источника (extract), проверить и разложить (transform), загрузить в хранилище (load). В книге — ступени «сырьё → стейджинг → хранилище → витрина»: на каждом шве число строк слева равно числу справа, а цикл загрузки фиксируется или откатывается целиком.</td><td>6.7</td><td><a href="book/6-data/6.7-etl.html">Конвейер ETL: от журнала событий до витрины</a></td></tr>
+<tr><td>HOT-обновление</td><td>Обновление, при котором новая версия строки ложится на ту же страницу, а ни одна индексированная колонка не меняется: индексы сервер не трогает, а мёртвую версию вычищает сам, когда на странице кончается место. Место под такие обновления оставляет параметр таблицы <code>fillfactor</code>.</td><td>8.2</td><td><a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a></td></tr>
+<tr><td>Index Only Scan</td><td>Чтение одного индекса, без таблицы: все нужные колонки есть в индексе (в том числе положенные туда словом <code>INCLUDE</code>), а сервер знает, что строки на страницах таблицы видны любому сеансу. Строки, которых карта видимости не подтверждает, сервер всё же проверяет по таблице — это <code>Heap Fetches</code> плана (узел <a class="xref" href="book/8-admin/8.2-vacuum-bloat.html">8.2</a>).</td><td>4.3</td><td><a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></td></tr>
+<tr><td>LTV и CAC</td><td>Сколько денег клиент приносит за всё время и сколько стоило его привлечь; метрики работают только в паре.</td><td>5.4</td><td><a href="book/5-bi/5.4-funnels-cohorts.html">Воронки, когорты, LTV и CAC</a></td></tr>
+<tr><td>pg_hba.conf</td><td>Файл правил входа: каждая строка называет тип соединения, базу, роль, адрес клиента и способ входа (<code>trust</code>, <code>scram-sha-256</code>). Сервер берёт первое правило сверху, у которого всё совпало, и дальше не смотрит; новые строки действуют после перечитывания — <code>pg_reload_conf()</code>.</td><td>9.0</td><td><a href="book/9-sec/9.0-server-access.html">Вход на сервер: pg_hba.conf, пароли и TLS</a></td></tr>
+<tr><td>SCRAM (scram-sha-256)</td><td>Способ хешировать и проверять пароль, принятый в PostgreSQL 18 по умолчанию (<code>password_encryption</code>): сервер хранит хеш, а не пароль, и пароль по сети открытым текстом не идёт. Прежний способ <code>md5</code> устарел; по правилу <code>scram-sha-256</code> роль с md5-хешем не войдёт и с верным паролем.</td><td>9.0</td><td><a href="book/9-sec/9.0-server-access.html">Вход на сервер: pg_hba.conf, пароли и TLS</a></td></tr>
+<tr><td>SQL-инъекция</td><td>Данные, подставленные в текст запроса, меняют его структуру и выполняются как код.</td><td>9.3</td><td><a href="book/9-sec/9.3-injections.html">Защита от инъекций: подготовленные выражения</a></td></tr>
+<tr><td>TLS</td><td>Шифрование соединения клиента с сервером, чтобы запросы и их результаты не прочли по дороге; параметры сервера для него носят старое имя протокола — <code>ssl…</code>.</td><td>9.0</td><td><a href="book/9-sec/9.0-server-access.html">Вход на сервер: pg_hba.conf, пароли и TLS</a></td></tr>
+<tr><td>TPS</td><td>Транзакции в секунду: производная от счётчика фиксаций, а не мгновенное значение.</td><td>8.7</td><td><a href="book/8-admin/8.7-dba-monitoring.html">Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</a></td></tr>
+<tr><td>автоочистка</td><td>Фоновый процесс, который сам обходит таблицы, где накопились мёртвые строки, и выполняет очистку.</td><td>8.2</td><td><a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a></td></tr>
+<tr><td>автофиксация</td><td>Одиночная команда неявно оборачивается в собственную транзакцию и фиксируется сама.</td><td>4.1</td><td><a href="book/4-tx/4.1-transactions.html">Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></td></tr>
+<tr><td>аномалия (обновления, вставки, удаления)</td><td>Сбой таблицы, в строке которой лежат факты о разных сущностях: факт повторяется во многих строках и правится в каждой (обновление), не может появиться без чужой строки (вставка) и исчезает вместе с последней из них (удаление).</td><td>3.6</td><td><a href="book/3-write/3.6-schema-design.html">Проектирование схемы: сущности, связи, нормальные формы</a></td></tr>
+<tr><td>архив журнала</td><td>Отдельный каталог, лучше на другой машине, куда рабочий сервер складывает каждый заполненный сегмент журнала предзаписи; включают его параметры <code>archive_mode</code> и <code>archive_command</code>. Без архива восстановить базу на момент времени нечем.</td><td>8.9</td><td><a href="book/8-admin/8.9-point-in-time.html">Восстановление на момент времени: архив журнала и PITR</a></td></tr>
+<tr><td>взаимоблокировка</td><td>Каждая из двух транзакций держит то, чего ждёт другая; сервер снимает одну из них с кодом <code>40P01</code>.</td><td>4.2</td><td><a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a></td></tr>
+<tr><td>витрина данных</td><td>Представление (или таблица), которое готовит данные для отчётов и дашбордов.</td><td>3.5</td><td><a href="book/3-write/3.5-views.html">Представления: обычные, материализованные, обновляемые</a></td></tr>
+<tr><td>воронка конверсии</td><td>Сколько клиентов дошло до каждого этапа и между какими этапами теряется больше всего.</td><td>5.4</td><td><a href="book/5-bi/5.4-funnels-cohorts.html">Воронки, когорты, LTV и CAC</a></td></tr>
+<tr><td>восстановление на момент времени (PITR)</td><td>Приём, который возвращает базу на минуту до ошибки: побайтовую копию, снятую до ошибки, разворачивают и проигрывают поверх неё журнал из архива — не весь, а до заданной цели: момента времени или именованной точки.</td><td>8.9</td><td><a href="book/8-admin/8.9-point-in-time.html">Восстановление на момент времени: архив журнала и PITR</a></td></tr>
+<tr><td>временный файл</td><td>Файл на диске, куда сортировка или хеш уходят, когда им не хватает отведённой памяти — <code>work_mem</code>, у хеша с множителем <code>hash_mem_multiplier</code>; в плане — <code>Sort Method: external merge  Disk: …</code>. Работает, но медленнее памяти.</td><td>8.5</td><td><a href="book/8-admin/8.5-dba-tuning.html">Память и планировщик: work_mem, shared_buffers, стоимости</a></td></tr>
+<tr><td>горизонт очистки</td><td>Граница видимости: самая старая отметка среди держателей — сессий, реплик с обратной связью и подготовленных транзакций; горизонт держат и слоты с отметкой (<code>xmin</code> или <code>catalog_xmin</code>). Очистка не может убрать версию строки новее горизонта.</td><td>8.3</td><td><a href="book/8-admin/8.3-diagnostics.html">Диагностика: pg_stat_activity и зависшие сессии</a></td></tr>
+<tr><td>доля попаданий в кэш</td><td>Какая часть чтений страниц нашлась в <code>shared_buffers</code>; промах — ещё не чтение с диска: его может обслужить файловый кэш ОС. Считается по счётчикам <code>pg_statio_user_tables</code>.</td><td>8.7</td><td><a href="book/8-admin/8.7-dba-monitoring.html">Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</a></td></tr>
+<tr><td>драйвер</td><td>Библиотека, через которую программа говорит с сервером по протоколу PostgreSQL: передаёт значения параметрами, превращает ошибку сервера в исключение языка и по-своему открывает транзакции (psycopg — сам, первой же командой). В книге — psycopg 3 для Python.</td><td>7.6</td><td><a href="book/7-dev/7.6-app-sql.html">Драйвер: подключение, параметры, транзакции, ошибки и повторы</a></td></tr>
+<tr><td>журнал предзаписи (WAL)</td><td>Поток записей об изменениях, которые сервер сохраняет раньше самих страниц; из него делаются и репликация, и восстановление.</td><td>8.4</td><td><a href="book/8-admin/8.4-replication-backup.html">Репликация и резервное копирование</a></td></tr>
+<tr><td>идемпотентность</td><td>Повтор запроса не создаёт вторую сущность. В базе достигается ключом идемпотентности и <code>ON CONFLICT</code>.</td><td>7.4</td><td><a href="book/7-dev/7.4-robust-crud.html">Надёжная запись: повтор транзакций и гонки</a></td></tr>
+<tr><td>карта видимости</td><td>Отметки страниц, все версии строк на которых видны всем: по таким страницам запрос может не ходить в саму таблицу.</td><td>8.2</td><td><a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a></td></tr>
+<tr><td>ключ</td><td>Колонка, значение которой однозначно называет строку (первичный ключ) или ссылается на строку другой таблицы (внешний ключ).</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>когорта</td><td>Группа клиентов, объединённая моментом входа: их поведение сравнивают по месяцам жизни, а не по календарю.</td><td>5.4</td><td><a href="book/5-bi/5.4-funnels-cohorts.html">Воронки, когорты, LTV и CAC</a></td></tr>
+<tr><td>колонка</td><td>Одно свойство объектов таблицы: имя и тип, общие для всех её строк; иначе столбец, по-английски column.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>контрольная точка</td><td>Момент, когда сервер пишет на диск все изменённые в кэше страницы и отмечает в журнале место, с которого начнётся восстановление после сбоя; первое изменение страницы после точки ложится в журнал целиком.</td><td>8.5</td><td><a href="book/8-admin/8.5-dba-tuning.html">Память и планировщик: work_mem, shared_buffers, стоимости</a></td></tr>
+<tr><td>коррелированный подзапрос</td><td>Подзапрос, который ссылается на колонки внешнего запроса и потому считается заново для каждой его строки.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>маска</td><td>Показ части значения вместо самого значения — например последних цифр телефона.</td><td>9.4</td><td><a href="book/9-sec/9.4-pgcrypto.html">Криптография: pgcrypto и маскирование персональных данных</a></td></tr>
+<tr><td>метакоманда</td><td>Команда самого <code>psql</code>, а не SQL: начинается с обратной косой черты (<code>\dt</code>, <code>\d</code>) и не заканчивается точкой с запятой.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>миграция схемы</td><td>Изменение схемы, которое выкатывают вместе с кодом приложения. Миграцию выполняют транзакцией: упала середина — не применилось ничего; команды, которым транзакция запрещена (<code>CREATE INDEX CONCURRENTLY</code>), идут отдельным шагом в режиме автофиксации.</td><td>7.7</td><td><a href="book/7-dev/7.7-app-pool.html">Пул, тест без следа и миграции</a></td></tr>
+<tr><td>многоверсионность (MVCC)</td><td>Сервер хранит несколько версий одной строки, поэтому читающий не ждёт пишущего: на <code>READ COMMITTED</code> он видит версии, зафиксированные к началу его команды, а на <code>REPEATABLE READ</code> — к первому запросу транзакции.</td><td>4.2</td><td><a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a></td></tr>
+<tr><td>мёртвая строка</td><td>Старая версия строки, которую уже никто не видит. Место она занимает до очистки.</td><td>8.2</td><td><a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a></td></tr>
+<tr><td>нормальная форма</td><td>Проверочный вопрос к таблице против повторов: первая нормальная форма — в каждой ячейке одно значение; вторая — каждый неключевой факт зависит от всего ключа; третья — только от ключа, а не через другой неключевой факт. Каждая следующая включает предыдущую.</td><td>3.6</td><td><a href="book/3-write/3.6-schema-design.html">Проектирование схемы: сущности, связи, нормальные формы</a></td></tr>
+<tr><td>отношение (relation)</td><td>Таблица или то, что выглядит как таблица; этим словом их называют сообщения сервера («relation does not exist»).</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>отставание реплики</td><td>Сколько первичный сервер записал такого, чего реплика ещё не проиграла: в байтах журнала (разность позиций) и во времени (<code>replay_lag</code>). Байты — объём несделанной работы, время — возраст данных на реплике.</td><td>8.4</td><td><a href="book/8-admin/8.4-replication-backup.html">Репликация и резервное копирование</a></td></tr>
+<tr><td>перечисление (enum)</td><td>Собственный тип базы со списком допустимых слов: колонка такого типа принимает только их, и список сторожит сама база. Значения показывает метакоманда <code>\dT+</code>.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>периметр</td><td>Совокупность прав, политик и функций, которая закрывает данные со всех сторон; проверяется по каждому пути доступа отдельно.</td><td>9.7</td><td><a href="book/9-sec/9.7-rls-perimeter.html">Периметр доступа: RLS, маски и пути обхода</a></td></tr>
+<tr><td>перцентиль</td><td>Порог, ниже которого лежит заданная доля наблюдений: p95 и p99 описывают задержку честнее среднего.</td><td>7.5</td><td><a href="book/7-dev/7.5-dev-monitoring.html">Наблюдение за приложением: задержка p95/p99 и целостность</a></td></tr>
+<tr><td>плитка</td><td>Один показатель панели BI: крупное число, график или таблица. Плитка получает данные одним обращением к своей витрине, без склейки на стороне инструмента: одна плитка — одна витрина.</td><td>5.5</td><td><a href="book/5-bi/5.5-revenue-dashboard.html">Панель выручки и когорт: витрины для BI</a></td></tr>
+<tr><td>политика изоляции строк</td><td>Правило, приписанное к таблице: какие строки роль видит и какие вправе записать.</td><td>9.2</td><td><a href="book/9-sec/9.2-rls.html">Row-Level Security: политики изоляции строк</a></td></tr>
+<tr><td>потерянное обновление</td><td>Двое прочитали одно значение, оба записали своё — изменение первого исчезает, и ошибки при этом нет.</td><td>4.2</td><td><a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a></td></tr>
+<tr><td>прерванное состояние транзакции</td><td>После первой же ошибки транзакция отвергает все команды, пока не завершится (код <code>25P02</code>).</td><td>4.1</td><td><a href="book/4-tx/4.1-transactions.html">Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></td></tr>
+<tr><td>производная таблица</td><td>Подзапрос на месте таблицы в <code>FROM</code>; ему обязательно дают псевдоним.</td><td>2.3</td><td><a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a></td></tr>
+<tr><td>пустое значение</td><td>Особое значение «значения нет» — не ноль и не пробел; в SQL пишется <code>NULL</code>. Колонку, где оно запрещено, <code>\d</code> помечает в столбце <code>Nullable</code> словами <code>not null</code>.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>раздувание</td><td>Файл таблицы вырос за счёт мёртвых версий строк; <code>DELETE</code> его не уменьшает.</td><td>8.2</td><td><a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a></td></tr>
+<tr><td>рамка (вывод psql)</td><td>Таблица ответа в том виде, в каком её печатает <code>psql</code> с настройками книги (<code>--pset border=2</code>, <code>--pset footer=off</code>): заголовок, линии и строки, без строки с числом строк внизу. Не путать с рамкой окна (узел <a class="xref" href="book/5-bi/5.3-frames.html">5.3</a>).</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>реестр чувствительных колонок</td><td>Таблица <code>pii_columns</code>: какие колонки каких таблиц считаются чувствительными и к какой категории относятся; проверки панели берут периметр из неё, а не из головы проверяющего.</td><td>9.8</td><td><a href="book/9-sec/9.8-incident-panel.html">Панель инцидентов информационной безопасности</a></td></tr>
+<tr><td>рекомендательный замок</td><td>Замок (advisory lock) не на строку и не на таблицу, а на число, о смысле которого договорились сами программы: пока одна держит <code>pg_advisory_xact_lock(N)</code>, другая с тем же N ждёт конца её транзакции. Так два цикла загрузки не идут разом.</td><td>6.7</td><td><a href="book/6-data/6.7-etl.html">Конвейер ETL: от журнала событий до витрины</a></td></tr>
+<tr><td>роль</td><td>Единственная сущность доступа в PostgreSQL: и пользователь, и группа — это роль с набором атрибутов.</td><td>9.1</td><td><a href="book/9-sec/9.1-dcl.html">Управление доступом: CREATE ROLE, GRANT, REVOKE</a></td></tr>
+<tr><td>связь</td><td>Соответствие строк двух таблиц, записанное внешним ключом: один к одному, один ко многим, многие ко многим — через третью таблицу.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>сеанс (сессия)</td><td>Одно подключение клиента к серверу от входа до выхода, со своими настройками (часовой пояс, <code>SET</code>) и своей транзакцией; «сессия» в книге — то же самое, расшифровки <code>[A]</code>/<code>[B]</code> показывают два сеанса рядом.</td><td>2.4</td><td><a href="book/2-sql/2.4-dates.html">Даты и время: DATE_TRUNC, AGE, INTERVAL</a></td></tr>
+<tr><td>секция окна</td><td>Часть выборки, которую <code>PARTITION BY</code> в <code>OVER (…)</code> отделяет для оконной функции: функция считает внутри каждой секции отдельно, и рамка окна не выходит за её границу. Не путать с секцией таблицы.</td><td>5.1</td><td><a href="book/5-bi/5.1-windows.html">Оконные функции: OVER, PARTITION BY</a></td></tr>
+<tr><td>секция таблицы</td><td>Часть секционированной таблицы, хранящая строки в объявленных границах; нижняя граница входит в секцию, верхняя — нет. Не путать с секцией окна.</td><td>6.6</td><td><a href="book/6-data/6.6-partitioning.html">Секционирование таблиц: RANGE, LIST, HASH</a></td></tr>
+<tr><td>сервер и клиент</td><td>Сервер PostgreSQL хранит базы и выполняет запросы; клиент — например, <code>psql</code> — подключается к нему, передаёт команды и показывает ответы.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>слот репликации</td><td>Обещание первичного сервера хранить журнал, пока получатель — обычно реплика — его не заберёт. Забытый слот переполняет диск.</td><td>8.4</td><td><a href="book/8-admin/8.4-replication-backup.html">Репликация и резервное копирование</a></td></tr>
+<tr><td>снимок данных</td><td>Картина базы, с которой работает транзакция. На уровне <code>REPEATABLE READ</code> он один на всю транзакцию.</td><td>4.2</td><td><a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a></td></tr>
+<tr><td>снимок статистики</td><td>Копия сведений статистики — например, о процессах в <code>pg_stat_activity</code>, — которую сеанс снимает при первом обращении в транзакции и держит до её конца: внутри одной транзакции диагностика показывает прежнее. Сбросить копию можно <code>pg_stat_clear_snapshot()</code>. Не путать со снимком данных (узел <a class="xref" href="book/4-tx/4.2-locks-isolation.html">4.2</a>) и со снимком счётчиков — значениями, сохранёнными для разности (узел <a class="xref" href="book/8-admin/8.7-dba-monitoring.html">8.7</a>).</td><td>8.3</td><td><a href="book/8-admin/8.3-diagnostics.html">Диагностика: pg_stat_activity и зависшие сессии</a></td></tr>
+<tr><td>событие ожидания</td><td>Чего сеанс ждёт прямо сейчас — замка, диска, клиента: колонки <code>wait_event_type</code> и <code>wait_event</code> в <code>pg_stat_activity</code>, расшифровка — <code>pg_wait_events</code>.</td><td>8.3</td><td><a href="book/8-admin/8.3-diagnostics.html">Диагностика: pg_stat_activity и зависшие сессии</a></td></tr>
+<tr><td>соль</td><td>Случайная добавка к паролю перед хешированием: одинаковые пароли дают разные хеши.</td><td>9.4</td><td><a href="book/9-sec/9.4-pgcrypto.html">Криптография: pgcrypto и маскирование персональных данных</a></td></tr>
+<tr><td>способ соединения (Nested Loop, Hash Join, Merge Join)</td><td>Как план соединяет две таблицы. Вложенный цикл (<code>Nested Loop</code>) выполняет внутреннюю часть по разу на каждую строку внешней — хорош, когда внешних строк мало, а внутреннюю находит индекс; хеширование (<code>Hash Join</code>) строит в памяти хеш-таблицу по меньшей стороне и ищет в ней пару для каждой строки второй; слияние (<code>Merge Join</code>) идёт по двум сторонам, уже упорядоченным по ключу.</td><td>4.3</td><td><a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></td></tr>
+<tr><td>страж перехода</td><td>Триггер на смену статуса, который пропускает только разрешённый переход и на прочий отвечает ошибкой со своим кодом (<code>MER01</code>): отменённый заказ не становится доставленным.</td><td>7.3</td><td><a href="book/7-dev/7.3-triggers-practice.html">Триггеры в деле: журнал изменений, страж перехода, UPSERT</a></td></tr>
+<tr><td>строка таблицы</td><td>Один объект таблицы — хаб, заказ, клиент — набором значений по её колонкам; иначе запись, по-английски row. Не путать с текстовым значением.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>таблица</td><td>Именованный набор строк одного устройства: у всех строк таблицы одни и те же колонки.</td><td>1.0</td><td><a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a></td></tr>
+<tr><td>таблица связи</td><td>Таблица, каждая строка которой ссылается на строку двух других: так записывают связь «многие ко многим», например позиции <code>order_items</code> между заказами и модулями. После соединения с ней строка заказа повторяется по числу позиций.</td><td>1.6</td><td><a href="book/1-core/1.6-joins.html">Соединение таблиц: INNER JOIN, LEFT JOIN</a></td></tr>
+<tr><td>точка сохранения</td><td>Отметка внутри транзакции (<code>SAVEPOINT</code>), до которой можно откатиться, не отменяя транзакцию целиком.</td><td>4.1</td><td><a href="book/4-tx/4.1-transactions.html">Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></td></tr>
+<tr><td>трёхзначная логика</td><td>У условия три значения: истина, ложь и «неизвестно». Сравнение с <code>NULL</code> даёт «неизвестно», <code>NOT</code> его не переворачивает, а <code>WHERE</code> оставляет только строки, где условие истинно.</td><td>1.3</td><td><a href="book/1-core/1.3-like-null.html">Шаблоны LIKE, строковые функции, DISTINCT и NULL</a></td></tr>
+<tr><td>фикстура</td><td>Данные стенда, собранные так, что одни и те же шаги дают один и тот же результат: без <code>random()</code> и без «сегодняшней даты».</td><td>7.1</td><td><a href="book/7-dev/7.1-fixtures.html">Фикстуры, сброс стенда и проверки ссылочной целостности</a></td></tr>
+<tr><td>якорная часть</td><td>Первая половина рекурсивного запроса: строки, с которых начинается обход. Вторая половина — рекурсивный шаг.</td><td>6.1</td><td><a href="book/6-data/6.1-recursive.html">Иерархии: WITH RECURSIVE</a></td></tr>
+</tbody>
+</table>
+<h2 id="как-этим-пользоваться">Как этим пользоваться</h2>
+<p>Узел — точка входа: термин объясняется там, а всё, что ему предшествует,
+перечислено в строке «Требует» в шапке его главы. Коды ошибок вынесены
+в отдельный указатель — <a href="%D0%9A%D0%9E%D0%94%D0%AB-%D0%9E%D0%A8%D0%98%D0%91%D0%9E%D0%9A.html">КОДЫ-ОШИБОК.md</a>.</p>
+<h2 id="функции-и-команды-psql">Функции и команды psql</h2>
+<p>Функции PostgreSQL и команды <code>psql</code>, которые выполняет код глав, и узел,
+где имя встречается впервые по порядку чтения. Функций, которые книга
+объявляет сама, здесь нет. Пометка «Для любопытных» значит, что раньше
+основного хода имя показал такой подраздел. Функций: <strong>137</strong>, команд
+<code>psql</code>: <strong>14</strong>.</p>
+<h3 id="функции">Функции</h3>
+<table>
+<thead>
+<tr><th>имя</th><th>впервые</th><th>заметка</th></tr>
+</thead>
+<tbody>
+<tr><td><code>acldefault</code></td><td><a href="book/9-sec/9.8-incident-panel.html">9.8</a></td><td></td></tr>
+<tr><td><code>aclexplode</code></td><td><a href="book/9-sec/9.8-incident-panel.html">9.8</a></td><td></td></tr>
+<tr><td><code>age</code></td><td><a href="book/2-sql/2.4-dates.html">2.4</a></td><td></td></tr>
+<tr><td><code>array_agg</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>array_length</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>array_reverse</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>array_sort</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>array_to_string</code></td><td><a href="book/9-sec/9.8-incident-panel.html">9.8</a></td><td></td></tr>
+<tr><td><code>avg</code></td><td><a href="book/1-core/1.4-aggregates.html">1.4</a></td><td></td></tr>
+<tr><td><code>bool_and</code></td><td><a href="book/7-dev/7.3-triggers-practice.html">7.3</a></td><td></td></tr>
+<tr><td><code>cardinality</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>char_length</code></td><td><a href="book/3-write/3.6-schema-design.html">3.6</a></td><td></td></tr>
+<tr><td><code>clock_timestamp</code></td><td><a href="book/4-tx/4.2-locks-isolation.html">4.2</a></td><td></td></tr>
+<tr><td><code>coalesce</code></td><td><a href="book/2-sql/2.2-case-coalesce.html">2.2</a></td><td>конструкция языка, в каталоге функций её нет</td></tr>
+<tr><td><code>col_description</code></td><td><a href="book/3-write/3.6-schema-design.html">3.6</a></td><td></td></tr>
+<tr><td><code>convert_to</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>count</code></td><td><a href="book/1-core/1.4-aggregates.html">1.4</a></td><td></td></tr>
+<tr><td><code>crypt</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td>расширение <code>pgcrypto</code></td></tr>
+<tr><td><code>current_database</code></td><td><a href="book/7-dev/7.6-app-sql.html">7.6</a></td><td></td></tr>
+<tr><td><code>current_setting</code></td><td><a href="book/9-sec/9.2-rls.html">9.2</a></td><td></td></tr>
+<tr><td><code>current_user</code></td><td><a href="book/9-sec/9.0-server-access.html">9.0</a></td><td></td></tr>
+<tr><td><code>currval</code></td><td><a href="book/3-write/3.4-constraints.html">3.4</a></td><td></td></tr>
+<tr><td><code>date_trunc</code></td><td><a href="book/2-sql/2.4-dates.html">2.4</a></td><td></td></tr>
+<tr><td><code>dense_rank</code></td><td><a href="book/5-bi/5.2-ranks.html">5.2</a></td><td></td></tr>
+<tr><td><code>digest</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td>расширение <code>pgcrypto</code></td></tr>
+<tr><td><code>encode</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>extract</code></td><td><a href="book/2-sql/2.4-dates.html">2.4</a></td><td></td></tr>
+<tr><td><code>first_value</code></td><td><a href="book/5-bi/5.4-funnels-cohorts.html">5.4</a></td><td></td></tr>
+<tr><td><code>format</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>gen_salt</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td>расширение <code>pgcrypto</code></td></tr>
+<tr><td><code>generate_series</code></td><td><a href="book/3-write/3.1-dml.html">3.1</a></td><td></td></tr>
+<tr><td><code>greatest</code></td><td><a href="book/2-sql/2.2-case-coalesce.html">2.2</a></td><td>конструкция языка, в каталоге функций её нет</td></tr>
+<tr><td><code>has_any_column_privilege</code></td><td><a href="book/9-sec/9.8-incident-panel.html">9.8</a></td><td></td></tr>
+<tr><td><code>has_column_privilege</code></td><td><a href="book/9-sec/9.7-rls-perimeter.html">9.7</a></td><td></td></tr>
+<tr><td><code>has_database_privilege</code></td><td><a href="book/9-sec/9.1-dcl.html">9.1</a></td><td></td></tr>
+<tr><td><code>has_function_privilege</code></td><td><a href="book/9-sec/9.6-audit-triggers.html">9.6</a></td><td></td></tr>
+<tr><td><code>has_schema_privilege</code></td><td><a href="book/9-sec/9.6-audit-triggers.html">9.6</a></td><td></td></tr>
+<tr><td><code>has_table_privilege</code></td><td><a href="book/9-sec/9.1-dcl.html">9.1</a></td><td></td></tr>
+<tr><td><code>json_table</code></td><td><a href="book/6-data/6.3-lateral-json-table.html">6.3</a></td><td>конструкция языка, в каталоге функций её нет</td></tr>
+<tr><td><code>jsonb_agg</code></td><td><a href="book/6-data/6.7-etl.html">6.7</a></td><td></td></tr>
+<tr><td><code>jsonb_array_elements</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>jsonb_build_object</code></td><td><a href="book/6-data/6.7-etl.html">6.7</a></td><td></td></tr>
+<tr><td><code>jsonb_object_agg</code></td><td><a href="book/6-data/6.7-etl.html">6.7</a></td><td></td></tr>
+<tr><td><code>jsonb_object_keys</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>jsonb_pretty</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>jsonb_typeof</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>lag</code></td><td><a href="book/5-bi/5.2-ranks.html">5.2</a></td><td></td></tr>
+<tr><td><code>last_value</code></td><td><a href="book/5-bi/5.3-frames.html">5.3</a></td><td></td></tr>
+<tr><td><code>lead</code></td><td><a href="book/5-bi/5.2-ranks.html">5.2</a></td><td></td></tr>
+<tr><td><code>least</code></td><td><a href="book/2-sql/2.2-case-coalesce.html">2.2</a></td><td>конструкция языка, в каталоге функций её нет</td></tr>
+<tr><td><code>left</code></td><td><a href="book/8-admin/8.3-diagnostics.html">8.3</a></td><td></td></tr>
+<tr><td><code>length</code></td><td><a href="book/1-core/1.3-like-null.html">1.3</a></td><td></td></tr>
+<tr><td><code>lower</code></td><td><a href="book/4-tx/4.3-indexes-explain.html">4.3</a></td><td></td></tr>
+<tr><td><code>max</code></td><td><a href="book/1-core/1.4-aggregates.html">1.4</a></td><td></td></tr>
+<tr><td><code>merge_action</code></td><td><a href="book/3-write/3.2-upsert-merge.html">3.2</a></td><td>конструкция языка, в каталоге функций её нет</td></tr>
+<tr><td><code>min</code></td><td><a href="book/1-core/1.4-aggregates.html">1.4</a></td><td></td></tr>
+<tr><td><code>nextval</code></td><td><a href="book/3-write/3.4-constraints.html">3.4</a></td><td></td></tr>
+<tr><td><code>now</code></td><td><a href="book/2-sql/2.4-dates.html">2.4</a></td><td></td></tr>
+<tr><td><code>nullif</code></td><td><a href="book/2-sql/2.2-case-coalesce.html">2.2</a></td><td>конструкция языка, в каталоге функций её нет</td></tr>
+<tr><td><code>obj_description</code></td><td><a href="book/3-write/3.6-schema-design.html">3.6</a></td><td></td></tr>
+<tr><td><code>octet_length</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>percentile_cont</code></td><td><a href="book/5-bi/5.5-revenue-dashboard.html">5.5</a></td><td></td></tr>
+<tr><td><code>percentile_disc</code></td><td><a href="book/5-bi/5.5-revenue-dashboard.html">5.5</a></td><td></td></tr>
+<tr><td><code>pg_advisory_xact_lock</code></td><td><a href="book/6-data/6.7-etl.html">6.7</a></td><td></td></tr>
+<tr><td><code>pg_backend_pid</code></td><td><a href="book/7-dev/7.6-app-sql.html">7.6</a></td><td></td></tr>
+<tr><td><code>pg_blocking_pids</code></td><td><a href="book/8-admin/8.6-deadlocks-connections.html">8.6</a></td><td></td></tr>
+<tr><td><code>pg_buffercache_evict_relation</code></td><td><a href="book/8-admin/8.5-dba-tuning.html">8.5</a></td><td>расширение <code>pg_buffercache</code></td></tr>
+<tr><td><code>pg_cancel_backend</code></td><td><a href="book/8-admin/8.3-diagnostics.html">8.3</a></td><td></td></tr>
+<tr><td><code>pg_control_checkpoint</code></td><td><a href="book/8-admin/8.9-point-in-time.html">8.9</a></td><td></td></tr>
+<tr><td><code>pg_create_physical_replication_slot</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_create_restore_point</code></td><td><a href="book/8-admin/8.9-point-in-time.html">8.9</a></td><td></td></tr>
+<tr><td><code>pg_current_wal_lsn</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_database_size</code></td><td><a href="book/8-admin/8.8-dba-dashboard.html">8.8</a></td><td></td></tr>
+<tr><td><code>pg_describe_object</code></td><td><a href="book/9-sec/9.8-incident-panel.html">9.8</a></td><td></td></tr>
+<tr><td><code>pg_drop_replication_slot</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_get_acl</code></td><td><a href="book/9-sec/9.8-incident-panel.html">9.8</a></td><td></td></tr>
+<tr><td><code>pg_get_expr</code></td><td><a href="book/6-data/6.6-partitioning.html">6.6</a></td><td></td></tr>
+<tr><td><code>pg_get_serial_sequence</code></td><td><a href="book/7-dev/7.6-app-sql.html">7.6</a></td><td></td></tr>
+<tr><td><code>pg_get_userbyid</code></td><td><a href="book/9-sec/9.7-rls-perimeter.html">9.7</a></td><td></td></tr>
+<tr><td><code>pg_get_wal_summarizer_state</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_has_role</code></td><td><a href="book/9-sec/9.1-dcl.html">9.1</a></td><td></td></tr>
+<tr><td><code>pg_input_error_info</code></td><td><a href="book/6-data/6.7-etl.html">6.7</a></td><td></td></tr>
+<tr><td><code>pg_input_is_valid</code></td><td><a href="book/6-data/6.7-etl.html">6.7</a></td><td></td></tr>
+<tr><td><code>pg_is_in_recovery</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_options_to_table</code></td><td><a href="book/9-sec/9.7-rls-perimeter.html">9.7</a></td><td></td></tr>
+<tr><td><code>pg_partition_tree</code></td><td><a href="book/6-data/6.6-partitioning.html">6.6</a></td><td></td></tr>
+<tr><td><code>pg_promote</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_relation_filenode</code></td><td><a href="book/8-admin/8.5-dba-tuning.html">8.5</a></td><td></td></tr>
+<tr><td><code>pg_relation_size</code></td><td><a href="book/4-tx/4.3-indexes-explain.html">4.3</a></td><td></td></tr>
+<tr><td><code>pg_reload_conf</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_size_pretty</code></td><td><a href="book/4-tx/4.3-indexes-explain.html">4.3</a></td><td></td></tr>
+<tr><td><code>pg_sleep</code></td><td><a href="book/7-dev/7.4-robust-crud.html">7.4</a></td><td></td></tr>
+<tr><td><code>pg_stat_clear_snapshot</code></td><td><a href="book/8-admin/8.3-diagnostics.html">8.3</a></td><td></td></tr>
+<tr><td><code>pg_stat_force_next_flush</code></td><td><a href="book/8-admin/8.2-vacuum-bloat.html">8.2</a></td><td></td></tr>
+<tr><td><code>pg_stat_get_backend_io</code></td><td><a href="book/8-admin/8.7-dba-monitoring.html">8.7</a></td><td>только в «Для любопытных»</td></tr>
+<tr><td><code>pg_stat_get_backend_wal</code></td><td><a href="book/8-admin/8.5-dba-tuning.html">8.5</a></td><td></td></tr>
+<tr><td><code>pg_stat_reset_backend_stats</code></td><td><a href="book/8-admin/8.7-dba-monitoring.html">8.7</a></td><td></td></tr>
+<tr><td><code>pg_stat_reset_single_table_counters</code></td><td><a href="book/8-admin/8.7-dba-monitoring.html">8.7</a></td><td></td></tr>
+<tr><td><code>pg_stat_statements_reset</code></td><td><a href="book/8-admin/8.7-dba-monitoring.html">8.7</a></td><td>расширение <code>pg_stat_statements</code></td></tr>
+<tr><td><code>pg_terminate_backend</code></td><td><a href="book/8-admin/8.3-diagnostics.html">8.3</a></td><td></td></tr>
+<tr><td><code>pg_typeof</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>pg_wal_lsn_diff</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_wal_replay_pause</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pg_wal_replay_resume</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>pgp_sym_decrypt</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td>расширение <code>pgcrypto</code></td></tr>
+<tr><td><code>pgp_sym_encrypt</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td>расширение <code>pgcrypto</code></td></tr>
+<tr><td><code>pgstattuple</code></td><td><a href="book/8-admin/8.3-diagnostics.html">8.3</a></td><td>расширение <code>pgstattuple</code></td></tr>
+<tr><td><code>plainto_tsquery</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+<tr><td><code>position</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>quote_ident</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>quote_literal</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>quote_nullable</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>random</code></td><td><a href="book/3-write/3.1-dml.html">3.1</a></td><td>только в «Для любопытных»</td></tr>
+<tr><td><code>rank</code></td><td><a href="book/5-bi/5.2-ranks.html">5.2</a></td><td></td></tr>
+<tr><td><code>regexp_match</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+<tr><td><code>repeat</code></td><td><a href="book/8-admin/8.4-replication-backup.html">8.4</a></td><td></td></tr>
+<tr><td><code>right</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>round</code></td><td><a href="book/1-core/1.4-aggregates.html">1.4</a></td><td></td></tr>
+<tr><td><code>row_number</code></td><td><a href="book/5-bi/5.2-ranks.html">5.2</a></td><td></td></tr>
+<tr><td><code>session_user</code></td><td><a href="book/9-sec/9.1-dcl.html">9.1</a></td><td></td></tr>
+<tr><td><code>set_config</code></td><td><a href="book/9-sec/9.2-rls.html">9.2</a></td><td></td></tr>
+<tr><td><code>setseed</code></td><td><a href="book/3-write/3.1-dml.html">3.1</a></td><td>только в «Для любопытных»</td></tr>
+<tr><td><code>setval</code></td><td><a href="book/3-write/3.5-views.html">3.5</a></td><td></td></tr>
+<tr><td><code>setweight</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+<tr><td><code>string_agg</code></td><td><a href="book/3-write/3.6-schema-design.html">3.6</a></td><td></td></tr>
+<tr><td><code>substr</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>substring</code></td><td><a href="book/9-sec/9.4-pgcrypto.html">9.4</a></td><td></td></tr>
+<tr><td><code>sum</code></td><td><a href="book/1-core/1.4-aggregates.html">1.4</a></td><td></td></tr>
+<tr><td><code>to_char</code></td><td><a href="book/2-sql/2.4-dates.html">2.4</a></td><td></td></tr>
+<tr><td><code>to_tsquery</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+<tr><td><code>to_tsvector</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+<tr><td><code>trunc</code></td><td><a href="book/7-dev/7.1-fixtures.html">7.1</a></td><td></td></tr>
+<tr><td><code>ts_rank</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+<tr><td><code>unnest</code></td><td><a href="book/6-data/6.2-jsonb-arrays.html">6.2</a></td><td></td></tr>
+<tr><td><code>upper</code></td><td><a href="book/1-core/1.3-like-null.html">1.3</a></td><td></td></tr>
+<tr><td><code>uuidv7</code></td><td><a href="book/3-write/3.4-constraints.html">3.4</a></td><td>только в «Для любопытных»</td></tr>
+<tr><td><code>websearch_to_tsquery</code></td><td><a href="book/6-data/6.4-text-search.html">6.4</a></td><td></td></tr>
+</tbody>
+</table>
+<h3 id="команды-psql">Команды psql</h3>
+<table>
+<thead>
+<tr><th>имя</th><th>впервые</th><th>заметка</th></tr>
+</thead>
+<tbody>
+<tr><td><code>\!</code></td><td><a href="book/8-admin/8.7-dba-monitoring.html">8.7</a></td><td></td></tr>
+<tr><td><code>\bind</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>\bind_named</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>\c</code></td><td><a href="book/9-sec/9.6-audit-triggers.html">9.6</a></td><td></td></tr>
+<tr><td><code>\close_prepared</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>\copy</code></td><td><a href="book/6-data/6.5-batch-load.html">6.5</a></td><td></td></tr>
+<tr><td><code>\d</code></td><td><a href="book/1-core/1.0-data-model.html">1.0</a></td><td></td></tr>
+<tr><td><code>\d+</code></td><td><a href="book/3-write/3.4-constraints.html">3.4</a></td><td></td></tr>
+<tr><td><code>\dt</code></td><td><a href="book/1-core/1.0-data-model.html">1.0</a></td><td></td></tr>
+<tr><td><code>\dT+</code></td><td><a href="book/1-core/1.0-data-model.html">1.0</a></td><td></td></tr>
+<tr><td><code>\g</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>\parse</code></td><td><a href="book/9-sec/9.3-injections.html">9.3</a></td><td></td></tr>
+<tr><td><code>\pset</code></td><td><a href="book/1-core/1.3-like-null.html">1.3</a></td><td></td></tr>
+<tr><td><code>\timing</code></td><td><a href="book/4-tx/4.3-indexes-explain.html">4.3</a></td><td></td></tr>
+</tbody>
+</table>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="index.html">Содержание</a></nav>
+</body>
+</html>

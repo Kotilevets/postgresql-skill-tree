@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Коротко: маршрут «Администратор баз данных» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#10-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BD%D1%8B-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BA%D0%BB%D1%8E%D1%87-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">1.0 Как устроены данные: таблица, строка, ключ, первый запрос</a></li>
+<li><a href="#11-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B8-%D0%BF%D0%BE%D1%80%D1%86%D0%B8%D0%B8-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8-as-order-by-limit">1.1 Порядок и порции выдачи: AS, ORDER BY, LIMIT</a></li>
+<li><a href="#12-%D1%84%D0%B8%D0%BB%D1%8C%D1%82%D1%80%D1%8B-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B9-where-and-or-not-between-in">1.2 Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a></li>
+<li><a href="#13-%D1%88%D0%B0%D0%B1%D0%BB%D0%BE%D0%BD%D1%8B-like-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%BE%D0%B2%D1%8B%D0%B5-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-distinct-%D0%B8-null">1.3 Шаблоны LIKE, строковые функции, DISTINCT и NULL</a></li>
+<li><a href="#14-%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%82%D0%BD%D1%8B%D0%B5-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B8%D0%BF%D0%BE%D0%B2-count-sum-avg-min-max-cast">1.4 Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a></li>
+<li><a href="#15-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-group-by-having">1.5 Группировка данных: GROUP BY, HAVING</a></li>
+<li><a href="#16-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86-inner-join-left-join">1.6 Соединение таблиц: INNER JOIN, LEFT JOIN</a></li>
+<li><a href="#21-full-%D0%B8-cross-join-union">2.1 FULL и CROSS JOIN, UNION</a></li>
+<li><a href="#22-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D1%8F-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F%D1%85-case-coalesce">2.2 Условия в выражениях: CASE, COALESCE</a></li>
+<li><a href="#23-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D1%8B-%D0%B8-cte">2.3 Подзапросы и CTE</a></li>
+<li><a href="#24-%D0%B4%D0%B0%D1%82%D1%8B-%D0%B8-%D0%B2%D1%80%D0%B5%D0%BC%D1%8F-date_trunc-age-interval">2.4 Даты и время: DATE_TRUNC, AGE, INTERVAL</a></li>
+<li><a href="#31-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-insert-update-delete-returning">3.1 Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></li>
+<li><a href="#32-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C-upsert-%D0%B8-merge">3.2 Вставить или обновить: UPSERT и MERGE</a></li>
+<li><a href="#33-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D0%B0-create-alter-truncate">3.3 Структура: CREATE, ALTER, TRUNCATE</a></li>
+<li><a href="#34-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-primary-key-foreign-key-unique-check">3.4 Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></li>
+<li><a href="#41-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-begin-commit-rollback-savepoint">4.1 Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></li>
+<li><a href="#42-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B8-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8-for-update">4.2 Блокировки и уровни изоляции: FOR UPDATE</a></li>
+<li><a href="#43-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%B8-explain-b-tree-seq-scan-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-index-scan">4.3 Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></li>
+<li><a href="#51-%D0%BE%D0%BA%D0%BE%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-over-partition-by">5.1 Оконные функции: OVER, PARTITION BY</a></li>
+<li><a href="#52-%D1%80%D0%B0%D0%BD%D0%B3%D0%B8-%D0%B8-%D1%81%D0%BC%D0%B5%D1%89%D0%B5%D0%BD%D0%B8%D1%8F-row_number-rank-lag-lead">5.2 Ранги и смещения: ROW_NUMBER, RANK, LAG, LEAD</a></li>
+<li><a href="#62-jsonb-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B-%D0%B8-unnest">6.2 JSONB, массивы и UNNEST</a></li>
+<li><a href="#63-lateral-%D0%B8-json_table-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.3 LATERAL и JSON_TABLE: документ в строки</a></li>
+<li><a href="#66-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86-range-list-hash">6.6 Секционирование таблиц: RANGE, LIST, HASH</a></li>
+<li><a href="#81-%D0%B3%D0%BB%D1%83%D0%B1%D0%BE%D0%BA%D0%B8%D0%B9-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B0-explain-analyze">8.1 Глубокий разбор плана: EXPLAIN ANALYZE</a></li>
+<li><a href="#82-%D0%BE%D0%B1%D1%81%D0%BB%D1%83%D0%B6%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-vacuum-%D0%B8-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86">8.2 Обслуживание: VACUUM и раздувание таблиц</a></li>
+<li><a href="#83-%D0%B4%D0%B8%D0%B0%D0%B3%D0%BD%D0%BE%D1%81%D1%82%D0%B8%D0%BA%D0%B0-pg_stat_activity-%D0%B8-%D0%B7%D0%B0%D0%B2%D0%B8%D1%81%D1%88%D0%B8%D0%B5-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%B8">8.3 Диагностика: pg_stat_activity и зависшие сессии</a></li>
+<li><a href="#84-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%B8-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%BE%D0%B5-%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5">8.4 Репликация и резервное копирование</a></li>
+<li><a href="#85-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D1%8C-%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA-work_mem-shared_buffers-%D1%81%D1%82%D0%BE%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8">8.5 Память и планировщик: work_mem, shared_buffers, стоимости</a></li>
+<li><a href="#86-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%83%D0%BB">8.6 Взаимоблокировки, соединения и пул</a></li>
+<li><a href="#87-%D0%BC%D0%BE%D0%BD%D0%B8%D1%82%D0%BE%D1%80%D0%B8%D0%BD%D0%B3-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0-%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA%D0%B8-tps-%D0%BA%D1%8D%D1%88-%D0%B8-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7 Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</a></li>
+<li><a href="#88-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%B4%D0%B5%D0%B6%D1%83%D1%80%D0%BD%D0%BE%D0%B3%D0%BE-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D0%BE%D0%B6%D0%B8%D0%B4%D0%B0%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8">8.8 Панель дежурного: временные файлы, ожидания и блокировки</a></li>
+</ol>
+</details>
+<main>
+<h1 id="коротко-маршрут-администратор-баз-данных">Коротко: маршрут «Администратор баз данных»</h1>
+<p>Маршрут роли — её веха, узел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html">8.8</a>, и всё, что веха требует, в порядке чтения. Итоги узлов — разделы «Коротко» глав; ссылка под итогом ведёт в главу.</p>
+<h2 id="10-как-устроены-данные-таблица-строка-ключ-первый-запрос">1.0 Как устроены данные: таблица, строка, ключ, первый запрос</h2>
+<ul>
+<li>С базой работают двое: сервер PostgreSQL хранит данные и выполняет запросы,
+клиент <code>psql</code> передаёт ему команды, а метакоманды вроде <code>\dt</code> выполняет сам
+и без точки с запятой (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#101-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D0%B1%D0%B0%D0%B7%D0%B0-%D0%B8-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82">1.0.1</a>).</li>
+<li>Строка таблицы — один объект, колонка — свойство, ячейка — одно значение;
+пустое значение — «значения нет», а не ноль и не пробел (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#102-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B0">1.0.2</a>).</li>
+<li>Тип колонки — обещание базы: чужое значение сервер в неё не пустит, а пустым
+бывает только значение колонки без пометки в <code>Nullable</code> (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#103-%D1%82%D0%B8%D0%BF-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">1.0.3</a>).</li>
+<li>Первичный ключ однозначно называет строку; внешний ключ повторяет значение
+первичного ключа другой таблицы, а всё остальное о той строке хранит её
+таблица (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>).</li>
+<li>О связях судят по описанию <code>\d</code>, а не по данным: ссылки таблицы перечислены
+в <code>Foreign-key constraints</code>, ссылки на неё — в <code>Referenced by</code> (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>).</li>
+<li><code>SELECT</code> перечисляет колонки, <code>FROM</code> называет таблицу, точка с запятой
+завершает запрос; порядок колонок задаёт запрос, а <code>SELECT *</code> оставляют для
+исследования данных руками (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#106-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BD-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-select-%D0%B8-from">1.0.6</a>).</li>
+<li>Ошибку читают по коду и стрелке: <code>42P01</code> — такой таблицы нет, <code>42601</code> —
+запрос составлен не по правилам; стрелка часто стоит чуть позже места, где
+ошибку сделали (раздел <a class="xref" href="../book/1-core/1.0-data-model.html#107-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.0.7</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.0-data-model.html#1010-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.0.10 в главе</a></p>
+<h2 id="11-порядок-и-порции-выдачи-as-order-by-limit">1.1 Порядок и порции выдачи: AS, ORDER BY, LIMIT</h2>
+<ul>
+<li><code>AS</code> даёт колонке выдачи заголовок: <code>"Цена, ₽"</code> в двойных кавычках — имя,
+а в одинарных был бы просто текст; без кавычек заглавная латиница в имени
+станет строчной (раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#111-as-%D0%B8%D0%BC%D0%B5%D0%BD%D0%B0-%D0%B4%D0%BB%D1%8F-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8">1.1.1</a>).</li>
+<li>Слово <code>AS</code> не опускают: без него пропущенная запятая молча делает вторую
+колонку псевдонимом первой, а с ним промах виден сразу (раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#111-as-%D0%B8%D0%BC%D0%B5%D0%BD%D0%B0-%D0%B4%D0%BB%D1%8F-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8">1.1.1</a>).</li>
+<li>Без <code>ORDER BY</code> сервер отдаёт строки как ему удобно; <code>DESC</code> и <code>ASC</code> задают
+направление каждого ключа, а второй ключ упорядочивает строки с равным
+первым (раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#112-order-by-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8">1.1.2</a>).</li>
+<li>Пустые значения при <code>DESC</code> идут первыми, и наверху «самых больших» окажутся
+пропуски; <code>NULLS LAST</code> уводит их в конец (раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#112-order-by-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8">1.1.2</a>).</li>
+<li><code>LIMIT</code> ограничивает число строк, <code>OFFSET</code> пропускает строки от начала, и без
+<code>ORDER BY</code> такие «первые» строки произвольны: страница каталога — это всегда
+пара <code>ORDER BY</code> и <code>LIMIT</code> (раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#113-limit-%D0%B8-offset-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B0-%D0%BF%D0%BE%D1%80%D1%86%D0%B8%D1%8F%D0%BC%D0%B8">1.1.3</a>).</li>
+<li>В логическом порядке сортировка идёт после списка колонок, поэтому
+<code>ORDER BY</code> видит псевдонимы, а условия отбора, которые стоят раньше, — нет
+(разделы <a class="xref" href="../book/1-core/1.1-order-limit.html#112-order-by-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8">1.1.2</a> и <a class="xref" href="../book/1-core/1.1-order-limit.html#114-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">1.1.4</a>).</li>
+<li>Сообщение об ошибке читают целиком: код <code>42703</code>, строка <code>LINE</code> со стрелкой
+под местом ошибки и подсказка <code>HINT</code> с похожим именем (раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#115-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.1.5</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.1-order-limit.html#118-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.1.8 в главе</a></p>
+<h2 id="12-фильтры-условий-where-and-or-not-between-in">1.2 Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</h2>
+<ul>
+<li><code>WHERE</code> проверяет условие для каждой строки и оставляет только те, где оно
+истинно; отбор идёт раньше <code>SELECT</code>, поэтому псевдонима из списка колонок
+в условии ещё нет (разделы <a class="xref" href="../book/1-core/1.2-where.html#121-where-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">1.2.1</a> и <a class="xref" href="../book/1-core/1.2-where.html#129-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.2.9</a>).</li>
+<li><code>AND</code> требует обоих условий и может только сузить выдачу, <code>OR</code> — хотя бы
+одного и может только расширить её (разделы <a class="xref" href="../book/1-core/1.2-where.html#123-and-%D0%BE%D0%B1%D0%B0-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D1%8F-%D1%81%D1%80%D0%B0%D0%B7%D1%83">1.2.3</a> и <a class="xref" href="../book/1-core/1.2-where.html#124-or-%D0%B4%D0%BE%D1%81%D1%82%D0%B0%D1%82%D0%BE%D1%87%D0%BD%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B3%D0%BE">1.2.4</a>).</li>
+<li><code>AND</code> срабатывает раньше <code>OR</code>, а <code>NOT</code> — раньше обоих: если в условии есть
+и <code>AND</code>, и <code>OR</code>, скобки ставят всегда (разделы <a class="xref" href="../book/1-core/1.2-where.html#125-%D0%BF%D1%80%D0%B8%D0%BE%D1%80%D0%B8%D1%82%D0%B5%D1%82-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">1.2.5</a> и <a class="xref" href="../book/1-core/1.2-where.html#126-not-%D0%BE%D1%82%D1%80%D0%B8%D1%86%D0%B0%D0%BD%D0%B8%D0%B5">1.2.6</a>).</li>
+<li>Логическую колонку пишут в условии без сравнения: <code>NOT is_certified</code>
+(раздел <a class="xref" href="../book/1-core/1.2-where.html#126-not-%D0%BE%D1%82%D1%80%D0%B8%D1%86%D0%B0%D0%BD%D0%B8%D0%B5">1.2.6</a>).</li>
+<li><code>BETWEEN</code> включает обе границы, а меньшую границу пишут первой, иначе выдача
+окажется пустой без всякой ошибки (раздел <a class="xref" href="../book/1-core/1.2-where.html#127-between-%D0%B4%D0%B8%D0%B0%D0%BF%D0%B0%D0%B7%D0%BE%D0%BD">1.2.7</a>).</li>
+<li><code>IN</code> — короткая запись цепочки <code>OR</code> по одной колонке, и скобки в ней уже
+расставлены (разделы <a class="xref" href="../book/1-core/1.2-where.html#124-or-%D0%B4%D0%BE%D1%81%D1%82%D0%B0%D1%82%D0%BE%D1%87%D0%BD%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B3%D0%BE">1.2.4</a> и <a class="xref" href="../book/1-core/1.2-where.html#128-in-%D0%BF%D0%B5%D1%80%D0%B5%D1%87%D0%B5%D0%BD%D1%8C-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D0%B9">1.2.8</a>).</li>
+<li>Строку в одинарных кавычках сервер в сравнении приводит к типу колонки:
+слово, которое числом не становится, он отвергает кодом <code>22P02</code>
+(раздел <a class="xref" href="../book/1-core/1.2-where.html#129-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.2.9</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.2-where.html#1212-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.2.12 в главе</a></p>
+<h2 id="13-шаблоны-like-строковые-функции-distinct-и-null">1.3 Шаблоны LIKE, строковые функции, DISTINCT и NULL</h2>
+<ul>
+<li>В шаблоне <code>LIKE</code> процент — любое число символов, подчёркивание — ровно
+один, а само подчёркивание ищут через экран: <code>'%\_%'</code>; строку, которую
+вводит человек, ищут <code>ILIKE</code>, без учёта регистра (разделы <a class="xref" href="../book/1-core/1.3-like-null.html#131-like-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D1%88%D0%B0%D0%B1%D0%BB%D0%BE%D0%BD%D1%83">1.3.1</a> и <a class="xref" href="../book/1-core/1.3-like-null.html#132-ilike-%D1%80%D0%B5%D0%B3%D0%B8%D1%81%D1%82%D1%80-%D0%BD%D0%B5-%D0%B2%D0%B0%D0%B6%D0%B5%D0%BD">1.3.2</a>).</li>
+<li>Строковые функции, например <code>upper</code> и <code>length</code>, вычисляют новое значение
+для каждой строки, а оператор <code>||</code> склеивает тексты (раздел <a class="xref" href="../book/1-core/1.3-like-null.html#133-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%BE%D0%B2%D1%8B%D0%B5-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8">1.3.3</a>).</li>
+<li><code>DISTINCT</code> убирает повторы целых строк выдачи: со второй колонкой в списке
+уникальными станут пары значений (раздел <a class="xref" href="../book/1-core/1.3-like-null.html#134-distinct-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D0%BB%D0%B8%D1%87%D0%BD%D1%8B%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D1%8F">1.3.4</a>).</li>
+<li><code>NULL</code> — не ноль и не пустая строка, а отсутствие значения; пустоту находят
+<code>IS NULL</code> и <code>IS NOT NULL</code> (раздел <a class="xref" href="../book/1-core/1.3-like-null.html#135-%D0%BF%D1%83%D1%81%D1%82%D0%BE%D1%82%D0%B0-%D1%87%D1%82%D0%BE-%D1%82%D0%B0%D0%BA%D0%BE%D0%B5-null">1.3.5</a>).</li>
+<li>Трёхзначная логика: <code>NOT</code> неизвестного — неизвестно, <code>AND</code> с ложью — ложь,
+<code>OR</code> с истиной — истина, а <code>WHERE</code> пропускает только истину (раздел <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>).</li>
+<li>Сравнение с <code>NULL</code> даёт «неизвестно»; пустоту как обычное значение
+сравнивает <code>IS DISTINCT FROM</code> (раздел <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>).</li>
+<li>Пустота в списке <code>NOT IN</code> обнуляет выдачу целиком: увидев <code>NOT IN</code>,
+проверьте, не окажется ли в списке <code>NULL</code> (раздел <a class="xref" href="../book/1-core/1.3-like-null.html#137-null-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-in">1.3.7</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.3-like-null.html#1311-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.3.11 в главе</a></p>
+<h2 id="14-агрегатные-функции-и-приведение-типов-count-sum-avg-min-max-cast">1.4 Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</h2>
+<ul>
+<li>Агрегатная функция сворачивает строки в одно значение, и считает она
+только то, что оставил <code>WHERE</code>: сначала отбор, потом подсчёт (раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#141-count-%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%81%D1%82%D1%80%D0%BE%D0%BA">1.4.1</a>).</li>
+<li><code>count(*)</code> считает строки, <code>count(power_draw_wt)</code> — непустые значения,
+<code>count(DISTINCT client_id)</code> — различные непустые; разность первых двух —
+число пропусков (раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#141-count-%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%81%D1%82%D1%80%D0%BE%D0%BA">1.4.1</a>).</li>
+<li>Пустота в агрегатах не участвует. Если считать нечего, <code>sum</code>, <code>avg</code>, <code>min</code>
+и <code>max</code> возвращают пустоту, и только <code>count</code> даёт ноль (раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#142-sum-avg-min-max">1.4.2</a>).</li>
+<li>Агрегат принимает выражение: <code>sum(price * stock_qty)</code> сначала умножает
+в каждой строке, потом складывает. Произведение двух сумм ничего
+не означает (раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#143-%D0%B0%D1%80%D0%B8%D1%84%D0%BC%D0%B5%D1%82%D0%B8%D0%BA%D0%B0-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F%D1%85">1.4.3</a>).</li>
+<li>Деление целого на целое молча отбрасывает дробную часть. Дробным его
+делает приведение операнда до деления: <code>stock_qty::numeric / 2</code>
+(раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#144-%D0%B4%D0%B5%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%86%D0%B5%D0%BB%D1%8B%D1%85-%D1%87%D0%B8%D1%81%D0%B5%D0%BB-%D0%B8-%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B8%D0%BF%D0%BE%D0%B2">1.4.4</a>).</li>
+<li>Приведение <code>::</code> и <code>CAST</code> читает запись, а не смысл: текст, не похожий
+на число, сервер отвергнет кодом <code>22P02</code> (разделы <a class="xref" href="../book/1-core/1.4-aggregates.html#144-%D0%B4%D0%B5%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%86%D0%B5%D0%BB%D1%8B%D1%85-%D1%87%D0%B8%D1%81%D0%B5%D0%BB-%D0%B8-%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B8%D0%BF%D0%BE%D0%B2">1.4.4</a> и <a class="xref" href="../book/1-core/1.4-aggregates.html#145-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.4.5</a>).</li>
+<li>Агрегат в <code>WHERE</code> сервер не примет — кодом <code>42803</code>: условие проверяется
+построчно, когда агрегата ещё нет (раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#145-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.4.5</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.4-aggregates.html#148-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.4.8 в главе</a></p>
+<h2 id="15-группировка-данных-group-by-having">1.5 Группировка данных: GROUP BY, HAVING</h2>
+<ul>
+<li><code>GROUP BY</code> раскладывает строки по значению колонки, и агрегат считает
+внутри каждой группы: строк в ответе столько, сколько групп (раздел <a class="xref" href="../book/1-core/1.5-group-by.html#151-group-by-%D1%80%D0%B0%D0%B7%D0%B1%D0%B8%D1%82%D1%8C-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BD%D0%B0-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">1.5.1</a>).</li>
+<li>Колонка <code>SELECT</code> вне агрегата обязана стоять в <code>GROUP BY</code>: у группы нет
+единственного значения такой колонки, и сервер ответит <code>42803</code>
+(разделы <a class="xref" href="../book/1-core/1.5-group-by.html#151-group-by-%D1%80%D0%B0%D0%B7%D0%B1%D0%B8%D1%82%D1%8C-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BD%D0%B0-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">1.5.1</a> и <a class="xref" href="../book/1-core/1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a>).</li>
+<li>Пустое значение колонки группировки не теряется, а образует свою группу
+(раздел <a class="xref" href="../book/1-core/1.5-group-by.html#152-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83">1.5.2</a>).</li>
+<li>Группа по нескольким колонкам — каждое сочетание их значений, которое
+встретилось в данных, а не все возможные сочетания (раздел <a class="xref" href="../book/1-core/1.5-group-by.html#153-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8">1.5.3</a>).</li>
+<li><code>HAVING</code> отбирает уже посчитанные группы и принимает агрегат; в отборе
+строк агрегат даст <code>42803</code>: групп там ещё нет. Условие на отдельную строку
+ставят в отбор строк, до группировки (разделы <a class="xref" href="../book/1-core/1.5-group-by.html#154-having-%D0%BE%D1%82%D0%B1%D0%BE%D1%80-%D0%BF%D0%BE-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D1%83-%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%82%D0%B0">1.5.4</a> и <a class="xref" href="../book/1-core/1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a>).</li>
+<li>Логический порядок запроса — не тот, в каком он написан: таблица, отбор
+строк, группы, отбор групп, список колонок, сортировка. Поэтому псевдоним
+виден при сортировке, но не в отборе строк (раздел <a class="xref" href="../book/1-core/1.5-group-by.html#155-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">1.5.5</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.5-group-by.html#159-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.5.9 в главе</a></p>
+<h2 id="16-соединение-таблиц-inner-join-left-join">1.6 Соединение таблиц: INNER JOIN, LEFT JOIN</h2>
+<ul>
+<li><code>JOIN … ON</code> приставляет к строке строки другой таблицы, совпавшие
+по условию, а строка без пары пропадает молча (разделы <a class="xref" href="../book/1-core/1.6-joins.html#161-inner-join-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B8%D0%B5-%D0%B2-%D0%BE%D0%B1%D0%B5%D0%B8%D1%85-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D1%85">1.6.1</a> и <a class="xref" href="../book/1-core/1.6-joins.html#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a>).</li>
+<li><code>LEFT JOIN</code> сохраняет все строки левой таблицы, колонки правой у строки
+без пары пусты, а строка левой повторяется по числу совпадений
+(раздел <a class="xref" href="../book/1-core/1.6-joins.html#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>).</li>
+<li>Условие на правую таблицу при <code>LEFT JOIN</code> ставят в <code>ON</code>: в <code>WHERE</code> оно
+отбросит строки без пары; исключение — поиск строк без пары,
+<code>o.order_id IS NULL</code> (раздел <a class="xref" href="../book/1-core/1.6-joins.html#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>).</li>
+<li>После <code>LEFT JOIN</code> считают ключ правой таблицы, <code>count(o.order_id)</code>, а не
+<code>count(*)</code>: у строки без пары <code>count(*)</code> даст единицу (раздел <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>).</li>
+<li>Каждый следующий <code>JOIN</code> приставляет таблицу ко всему, что собрано слева;
+таблица связи <code>order_items</code> размножает строку заказа по числу позиций
+(раздел <a class="xref" href="../book/1-core/1.6-joins.html#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6</a>).</li>
+<li>После соединения с таблицей связи сумму берут по её колонкам,
+<code>sum(oi.qty * oi.unit_price)</code>, а клиентов считают
+<code>count(DISTINCT o.client_id)</code> (раздел <a class="xref" href="../book/1-core/1.6-joins.html#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6</a>).</li>
+<li>Группируют по ключу, название выводят рядом; колонку из обеих таблиц пишут
+с префиксом, иначе сервер ответит <code>42702</code> (разделы <a class="xref" href="../book/1-core/1.6-joins.html#162-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%B5">1.6.2</a> и <a class="xref" href="../book/1-core/1.6-joins.html#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7</a>).</li>
+</ul>
+<p><a href="../book/1-core/1.6-joins.html#1610-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 1.6.10 в главе</a></p>
+<h2 id="21-full-и-cross-join-union">2.1 FULL и CROSS JOIN, UNION</h2>
+<ul>
+<li><code>RIGHT JOIN</code> сохраняет все строки правой таблицы: это левое соединение
+узла <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a> с переставленными таблицами, и писать его незачем (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#211-right-join-%D0%B7%D0%B5%D1%80%D0%BA%D0%B0%D0%BB%D0%BE-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B3%D0%BE">2.1.1</a>).</li>
+<li><code>FULL JOIN</code> сохраняет строки обеих таблиц; с отбором <code>IS NULL</code> по каждой
+стороне остаются одни расхождения — так сверяют два источника (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#212-full-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%BE%D0%B1%D0%B5-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D1%8B">2.1.2</a>).</li>
+<li><code>CROSS JOIN</code> соединяет каждую строку с каждой, строк — произведение
+количеств: им строят полную сетку. Запятая без условия связи молча даёт
+то же самое (разделы <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#213-cross-join-%D0%B2%D1%81%D0%B5-%D1%81%D0%BE%D1%87%D0%B5%D1%82%D0%B0%D0%BD%D0%B8%D1%8F">2.1.3</a> и <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#214-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B7%D0%B0%D0%BF%D1%8F%D1%82%D1%83%D1%8E-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%B8%D0%B5">2.1.4</a>).</li>
+<li>Самосоединение берёт таблицу дважды под разными псевдонимами и показывает
+один уровень связи, например руководителя сотрудника (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#215-%D1%81%D0%B0%D0%BC%D0%BE%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D1%81-%D1%81%D0%B0%D0%BC%D0%BE%D0%B9-%D1%81%D0%BE%D0%B1%D0%BE%D0%B9">2.1.5</a>).</li>
+<li><code>UNION</code> склеивает строки двух запросов и убирает повторы, <code>UNION ALL</code>
+повторы оставляет и обходится дешевле (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#216-%D0%BE%D0%BF%D0%B5%D1%80%D0%B0%D1%86%D0%B8%D0%B8-%D0%BD%D0%B0%D0%B4-%D0%BC%D0%BD%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B0%D0%BC%D0%B8">2.1.6</a>).</li>
+<li><code>INTERSECT</code> оставляет строки, которые есть в обоих запросах, <code>EXCEPT</code> —
+строки первого запроса без строк второго, и от перестановки сторон
+<code>EXCEPT</code> меняет ответ (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#216-%D0%BE%D0%BF%D0%B5%D1%80%D0%B0%D1%86%D0%B8%D0%B8-%D0%BD%D0%B0%D0%B4-%D0%BC%D0%BD%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B0%D0%BC%D0%B8">2.1.6</a>).</li>
+<li>У сторон операции равное число колонок и совместимые типы, иначе <code>42601</code>
+или <code>42804</code>; <code>ORDER BY</code> пишут один раз, в конце (разделы <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#216-%D0%BE%D0%BF%D0%B5%D1%80%D0%B0%D1%86%D0%B8%D0%B8-%D0%BD%D0%B0%D0%B4-%D0%BC%D0%BD%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B0%D0%BC%D0%B8">2.1.6</a> и <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#217-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.1.7</a>).</li>
+</ul>
+<p><a href="../book/2-sql/2.1-full-cross-union.html#2110-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 2.1.10 в главе</a></p>
+<h2 id="22-условия-в-выражениях-case-coalesce">2.2 Условия в выражениях: CASE, COALESCE</h2>
+<ul>
+<li><code>CASE</code> — выражение: простая форма сравнивает значение после <code>CASE</code>
+с каждой веткой на равенство, форма с условиями проверяет условия сверху
+вниз, и побеждает первое истинное (разделы <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#221-case-%D0%B2%D0%B5%D1%82%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D0%B8">2.2.1</a> и <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#222-case-%D1%81-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D1%8F%D0%BC%D0%B8">2.2.2</a>).</li>
+<li>Строка, не попавшая ни в одну ветку, без <code>ELSE</code> получает пустоту — без
+ошибки и без предупреждения, поэтому <code>ELSE</code> пишут всегда (разделы <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#221-case-%D0%B2%D0%B5%D1%82%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D0%B8">2.2.1</a>
+и <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#223-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-case-%D0%B1%D0%B5%D0%B7-else">2.2.3</a>).</li>
+<li><code>CASE</code> внутри <code>sum</code>, выдающий единицу или ноль, превращает сумму группы
+в счётчик по условию и разворачивает строки в колонки сводки (раздел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#224-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%BD%D0%B0%D1%8F-%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%86%D0%B8%D1%8F-%D1%81%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0">2.2.4</a>).</li>
+<li><code>COALESCE</code> возвращает первый непустой аргумент, и подстановка обязана быть
+того же типа, что колонка; она годится для показа, а в расчёте среднего ноль
+вместо пустоты исказит результат (раздел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#225-coalesce-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D0%BD%D0%B5%D0%BF%D1%83%D1%81%D1%82%D0%BE%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">2.2.5</a>).</li>
+<li><code>NULLIF</code> превращает нулевой знаменатель в пустоту и спасает запрос
+от ошибки деления на ноль; <code>GREATEST</code> и <code>LEAST</code> выбирают значение среди
+колонок одной строки и пропускают пустые аргументы (раздел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#226-nullif-greatest-%D0%B8-least">2.2.6</a>).</li>
+<li>Ветки <code>CASE</code> и аргументы <code>COALESCE</code> приводятся к одному типу: литерал
+в кавычках подстраивается под известный тип, и слово вместо числа падает
+с <code>22P02</code>; лечит это приведение <code>::text</code> (раздел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#227-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.2.7</a>).</li>
+</ul>
+<p><a href="../book/2-sql/2.2-case-coalesce.html#2210-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 2.2.10 в главе</a></p>
+<h2 id="23-подзапросы-и-cte">2.3 Подзапросы и CTE</h2>
+<ul>
+<li>Скалярный подзапрос в скобках ведёт себя как одно значение: им сравнивают
+строку с итогом по таблице прямо в <code>WHERE</code>; вернёт больше одной строки —
+сервер ответит <code>21000</code> (разделы <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#231-%D1%81%D0%BA%D0%B0%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">2.3.1</a> и <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#239-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.3.9</a>).</li>
+<li><code>IN</code> с подзапросом отбирает по вычисленному списку, а <code>EXISTS</code> проверяет,
+есть ли хоть одна строка, и что выбирает его подзапрос, не важно (разделы
+<a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#232-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B2-in">2.3.2</a> и <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#233-exists-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5">2.3.3</a>).</li>
+<li>Коррелированный подзапрос ссылается на колонку внешнего запроса и по смыслу
+считается для каждой его строки; у строки без пары <code>count</code> даёт ноль,
+а <code>max</code> — пустоту (разделы <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#233-exists-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5">2.3.3</a> и <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#234-%D0%BA%D0%BE%D1%80%D1%80%D0%B5%D0%BB%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B2-select">2.3.4</a>).</li>
+<li><code>NOT IN</code> с подзапросом требует неравенства каждому значению списка, и одна
+пустота в нём делает выдачу пустой без всякой ошибки, поэтому отрицание
+пишут через <code>NOT EXISTS</code> (разделы <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#235-any-%D0%B8-all">2.3.5</a> и <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#238-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-not-in-%D1%81-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">2.3.8</a>).</li>
+<li>Подзапрос в <code>FROM</code> — производная таблица: псевдоним ей дают всегда, хотя
+PostgreSQL 18 примет её и без него (разделы <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#236-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B2-from">2.3.6</a> и <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#239-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.3.9</a>).</li>
+<li><code>WITH</code> даёт подзапросам имена и выстраивает расчёт сверху вниз; каждое
+выражение видит только объявленные выше, иначе сервер ответит <code>42P01</code>
+(разделы <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#237-cte-%D1%82%D0%BE%D1%82-%D0%B6%D0%B5-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BD%D0%BE-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D0%BC%D1%8B%D0%B9">2.3.7</a> и <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#239-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.3.9</a>).</li>
+</ul>
+<p><a href="../book/2-sql/2.3-subqueries-cte.html#2312-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 2.3.12 в главе</a></p>
+<h2 id="24-даты-и-время-date_trunc-age-interval">2.4 Даты и время: DATE_TRUNC, AGE, INTERVAL</h2>
+<ul>
+<li>Приведение <code>::date</code> оставляет от момента дату, <code>::time</code> — время суток,
+и дату сервер берёт в часовом поясе сеанса (разделы <a class="xref" href="../book/2-sql/2.4-dates.html#242-%D0%B4%D0%B0%D1%82%D0%B0-%D0%B8%D0%B7-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-timestamptz--date-%D0%B8-time">2.4.2</a> и <a class="xref" href="../book/2-sql/2.4-dates.html#245-%D1%87%D0%B0%D1%81%D0%BE%D0%B2%D1%8B%D0%B5-%D0%BF%D0%BE%D1%8F%D1%81%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B2-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B5-00">2.4.5</a>).</li>
+<li><code>date_trunc</code> округляет момент вниз до начала периода — так строят отчёт
+«по месяцам подряд»; <code>EXTRACT</code> достаёт из момента число, и группировка
+по нему складывает одноимённые периоды разных лет (разделы <a class="xref" href="../book/2-sql/2.4-dates.html#243-date_trunc-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7%D0%B0%D1%82%D1%8C-%D0%B2%D1%80%D0%B5%D0%BC%D1%8F-%D0%BD%D0%B0-%D0%BF%D0%B5%D1%80%D0%B8%D0%BE%D0%B4%D1%8B">2.4.3</a> и <a class="xref" href="../book/2-sql/2.4-dates.html#244-extract-%D0%B4%D0%BE%D1%81%D1%82%D0%B0%D1%82%D1%8C-%D1%87%D0%B0%D1%81%D1%82%D1%8C-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">2.4.4</a>).</li>
+<li><code>timestamptz</code> хранит абсолютный момент, а пояс в выдаче дописывает сеанс;
+момент в запросе пишут со смещением, а пояс суточного отчёта оговаривают
+заранее (раздел <a class="xref" href="../book/2-sql/2.4-dates.html#245-%D1%87%D0%B0%D1%81%D0%BE%D0%B2%D1%8B%D0%B5-%D0%BF%D0%BE%D1%8F%D1%81%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B2-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B5-00">2.4.5</a>).</li>
+<li><code>age</code> возвращает интервал в годах, месяцах и днях, а момент плюс <code>INTERVAL</code>
+даёт момент; месяц в интервале — величина переменная (раздел <a class="xref" href="../book/2-sql/2.4-dates.html#246-age-%D0%B8-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%B2%D0%B0%D0%BB%D1%8B">2.4.6</a>).</li>
+<li>Отчётная дата — параметр, а не текущий момент: её передают явно, иначе
+отчёт не воспроизвести (разделы <a class="xref" href="../book/2-sql/2.4-dates.html#246-age-%D0%B8-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%B2%D0%B0%D0%BB%D1%8B">2.4.6</a> и <a class="xref" href="../book/2-sql/2.4-dates.html#247-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BE%D1%82%D1%87%D1%91%D1%82-%D0%BF%D0%BE%D0%BF%D0%BB%D1%8B%D0%BB-%D0%B7%D0%B0-%D0%B2%D1%8B%D1%85%D0%BE%D0%B4%D0%BD%D1%8B%D0%B5">2.4.7</a>).</li>
+<li>Период отбирают полуинтервалом по самой колонке: <code>&gt;=</code> начала и <code>&lt;</code> начала
+следующего периода; литерал <code>DATE</code> в сравнении с моментом — полночь в поясе
+сеанса (раздел <a class="xref" href="../book/2-sql/2.4-dates.html#248-%D0%BE%D1%82%D0%B1%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BF%D0%B5%D1%80%D0%B8%D0%BE%D0%B4%D1%83-%D0%BF%D0%BE%D0%BB%D1%83%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%B2%D0%B0%D0%BB">2.4.8</a>).</li>
+<li><code>to_char</code> превращает момент в строку по шаблону; такая строка сортируется
+как текст, поэтому форматируют в самом конце (раздел <a class="xref" href="../book/2-sql/2.4-dates.html#249-%D1%84%D0%BE%D1%80%D0%BC%D0%B0%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-to_char">2.4.9</a>).</li>
+</ul>
+<p><a href="../book/2-sql/2.4-dates.html#2413-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 2.4.13 в главе</a></p>
+<h2 id="31-изменение-данных-insert-update-delete-returning">3.1 Изменение данных: INSERT, UPDATE, DELETE, RETURNING</h2>
+<ul>
+<li>Список колонок в <code>INSERT</code> пишут всегда: форма без него привязана к порядку
+колонок таблицы и после её пересоздания молча кладёт значения не туда
+(раздел <a class="xref" href="../book/3-write/3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>).</li>
+<li>Несколько наборов значений в одном <code>INSERT</code> — одна команда: если одна
+строка нарушит правило, не вставится ни одна (раздел <a class="xref" href="../book/3-write/3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>).</li>
+<li><code>RETURNING</code> возвращает затронутые строки той же командой: так узнают номер,
+выданный сервером, без второго запроса (раздел <a class="xref" href="../book/3-write/3.1-dml.html#313-returning-%D1%83%D0%B7%D0%BD%D0%B0%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D0%BB%D0%BE%D1%81%D1%8C">3.1.3</a>).</li>
+<li>Строки, которых в базе нет, даёт <code>generate_series</code> в <code>FROM</code>; поля считают
+арифметикой от номера строки, и набор повторяется при каждом запуске
+(раздел <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>).</li>
+<li>В <code>SET</code> справа стоит прежнее значение колонки, а <code>old.price</code> и <code>new.price</code>
+в <code>RETURNING</code> показывают цену до команды и после неё (раздел <a class="xref" href="../book/3-write/3.1-dml.html#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a>).</li>
+<li><code>WHERE</code> в <code>UPDATE</code> и <code>DELETE</code> необязателен: сначала тем же условием
+выполняют <code>SELECT</code>, потом меняют его на изменяющую команду и сверяют число
+строк в ответе сервера (разделы <a class="xref" href="../book/3-write/3.1-dml.html#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a> и <a class="xref" href="../book/3-write/3.1-dml.html#317-delete-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.7</a>).</li>
+<li>Отказ при записи — работа правил схемы: вставка без родителя даёт <code>23503</code>,
+удаление родителя, на которого ссылаются, — <code>23001</code> при <code>RESTRICT</code> и <code>23503</code>,
+если режим не указан; случаи различают по строке <code>DETAIL</code> (раздел <a class="xref" href="../book/3-write/3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.1-dml.html#3112-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.1.12 в главе</a></p>
+<h2 id="32-вставить-или-обновить-upsert-и-merge">3.2 Вставить или обновить: UPSERT и MERGE</h2>
+<ul>
+<li><code>ON CONFLICT (article) DO UPDATE</code> одной командой вставляет новые строки
+и обновляет найденные, <code>DO NOTHING</code> пропускает конфликтную (раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>).</li>
+<li>В скобках <code>ON CONFLICT</code> — колонки ограничения уникальности целиком, иначе
+сервер ответит <code>42P10</code> (разделы <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="../book/3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+<li>В <code>DO UPDATE</code> предложенная строка — <code>EXCLUDED</code>, а лежащую называют с именем
+таблицы: голое имя справа от <code>=</code> сервер отвергнет кодом <code>42702</code> (разделы
+<a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="../book/3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+<li>Приставки <code>old</code> и <code>new</code> в <code>RETURNING</code> показывают строку до и после;
+вставленную выдаёт пустая колонка конфликта, <code>old.article IS NULL</code>
+(раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>).</li>
+<li><code>MERGE</code> выбирает ветку по паре: <code>WHEN MATCHED</code>, <code>WHEN NOT MATCHED</code> (пары нет
+у строки источника) или <code>WHEN NOT MATCHED BY SOURCE</code> (у строки таблицы; ветку
+сужают условием <code>AND</code>), а строку без ветки не трогает (раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>).</li>
+<li>Загрузку, которую могут запустить двое сразу, пишут через <code>ON CONFLICT</code>:
+он дождётся чужой вставки того же ключа, а <code>MERGE</code> упадёт на уникальности
+(разделы <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="../book/3-write/3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>).</li>
+<li>Если две строки источника находят одну строку таблицы, <code>DO UPDATE</code> и <code>MERGE</code>
+отменяются целиком с кодом <code>21000</code>: повторы убирают заранее (раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.2-upsert-merge.html#327-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.2.7 в главе</a></p>
+<h2 id="33-структура-create-alter-truncate">3.3 Структура: CREATE, ALTER, TRUNCATE</h2>
+<ul>
+<li><code>CREATE TABLE</code> с одними колонками и типами примет любые строки: так заводят
+промежуточную таблицу для сырых данных, которые проверяют отдельным шагом
+(раздел <a class="xref" href="../book/3-write/3.3-ddl.html#331-create-table">3.3.1</a>).</li>
+<li><code>ADD COLUMN</code> дописывает колонку в конец, и без значения по умолчанию у старых
+строк в ней пусто; <code>RENAME COLUMN</code> меняет имя, и прежнего имени у колонки не
+остаётся (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>).</li>
+<li><code>CREATE TABLE … AS</code> берёт имена и типы колонок из запроса и копирует строки
+один раз: это снимок, а не живая связь (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a>).</li>
+<li>Схема — пространство имён внутри базы: имя без префикса сервер ищет
+по <code>search_path</code>, а таблицу другой схемы называют полным именем, как
+<code>staging.raw_prices</code> (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#334-%D1%81%D1%85%D0%B5%D0%BC%D1%8B-%D0%BD%D0%B0%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BA%D0%B0">3.3.4</a>).</li>
+<li>Всю таблицу очищает <code>TRUNCATE</code>, часть строк — <code>DELETE</code>; таблицу, на которую
+ссылаются другие, <code>TRUNCATE</code> очистит только вместе с зависимыми таблицами
+(разделы <a class="xref" href="../book/3-write/3.3-ddl.html#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a> и <a class="xref" href="../book/3-write/3.3-ddl.html#337-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.3.7</a>).</li>
+<li><code>DROP TABLE</code> уносит и структуру, и данные; в скриптах, которые запускают
+повторно, пишут <code>IF EXISTS</code> (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#336-drop-table">3.3.6</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.3-ddl.html#3311-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.3.11 в главе</a></p>
+<h2 id="34-ограничения-primary-key-foreign-key-unique-check">3.4 Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</h2>
+<ul>
+<li><code>NOT NULL</code> ставят всем колонкам и снимают там, где значение бывает
+неизвестно; <code>DEFAULT</code> подставляет значение пропущенной колонки
+(раздел <a class="xref" href="../book/3-write/3.4-constraints.html#341-not-null-%D0%B8-default">3.4.1</a>).</li>
+<li>Суррогатный ключ выдаёт <code>GENERATED BY DEFAULT AS IDENTITY</code>, и выданные
+номера не возвращаются: дыры в нумерации — норма (раздел <a class="xref" href="../book/3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>).</li>
+<li>В колонку <code>GENERATED ALWAYS AS</code> руками не пишут, а <code>VIRTUAL</code> над
+собственным типом базы сервер не принимает (разделы <a class="xref" href="../book/3-write/3.4-constraints.html#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a> и <a class="xref" href="../book/3-write/3.4-constraints.html#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>).</li>
+<li><code>UNIQUE</code> по умолчанию пропускает сколько угодно пустых значений. Если
+в <code>GROUP BY</code> стоит первичный ключ, прочие колонки его таблицы выводят без
+агрегата, а колонка с <code>UNIQUE</code> такого права не даёт (разделы <a class="xref" href="../book/3-write/3.4-constraints.html#344-unique">3.4.4</a> и <a class="xref" href="../book/3-write/3.4-constraints.html#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>).</li>
+<li>Внешний ключ ссылается только на колонки, объявленные первичным ключом или
+уникальными, а режим удаления выбирают по смыслу данных (раздел <a class="xref" href="../book/3-write/3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>).</li>
+<li><code>CHECK</code> пропускает строку, где условие дало пустоту, поэтому <code>NOT NULL</code>
+ставят рядом; общее правило многих колонок записывают доменом
+(разделы <a class="xref" href="../book/3-write/3.4-constraints.html#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a> и <a class="xref" href="../book/3-write/3.4-constraints.html#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>).</li>
+<li>Ограничение на живой таблице проверяет все старые строки, а <code>NOT VALID</code>
+откладывает эту проверку до <code>VALIDATE CONSTRAINT</code> (раздел <a class="xref" href="../book/3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.4-constraints.html#3413-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.4.13 в главе</a></p>
+<h2 id="41-транзакции-begin-commit-rollback-savepoint">4.1 Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</h2>
+<ul>
+<li>Одиночная команда выполняется в собственной транзакции и фиксируется сразу;
+несколько команд становятся одной операцией, только если открыть транзакцию
+явно (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#411-%D0%B0%D0%B2%D1%82%D0%BE%D1%84%D0%B8%D0%BA%D1%81%D0%B0%D1%86%D0%B8%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D0%B5%D1%81%D1%82%D1%8C-%D0%B2%D1%81%D0%B5%D0%B3%D0%B4%D0%B0">4.1.1</a>).</li>
+<li><code>BEGIN</code> открывает транзакцию, <code>COMMIT</code> фиксирует её, <code>ROLLBACK</code> отменяет
+целиком. Незафиксированное видит только своя сессия, а оборванную транзакцию
+сервер откатывает сам (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a>).</li>
+<li>Транзакция отвечает за то, чтобы изменения появились вместе или никак;
+база сверяет только объявленные правила, а равенство итога заказа сумме
+позиций ограничением не записать, и его держит код (разделы <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a> и <a class="xref" href="../book/4-tx/4.1-transactions.html#413-%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D1%91%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%87%D0%B5%D1%82%D1%8B%D1%80%D0%B5-%D1%81%D0%B2%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0">4.1.3</a>).</li>
+<li>После ошибки транзакция прервана: любая команда получает <code>25P02</code>, причину
+ищут в первой ошибке выше, а выходят только откатом (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>).</li>
+<li><code>ROLLBACK TO SAVEPOINT</code> снимает прерванное состояние и отменяет сделанное
+после точки, но номеров последовательности откат не возвращает (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a>).</li>
+<li>Ручную правку в psql начинают с <code>BEGIN</code> и сверяют по <code>RETURNING</code> и числу
+строк до <code>COMMIT</code>; в коде приложения одиночную команду в транзакцию
+не оборачивают (разделы <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a> и <a class="xref" href="../book/4-tx/4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>).</li>
+<li>DDL откатывается наравне с данными; <code>ROLLBACK</code> в ответ на <code>COMMIT</code> значит,
+что не зафиксировано ничего (разделы <a class="xref" href="../book/4-tx/4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a> и <a class="xref" href="../book/4-tx/4.1-transactions.html#417-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.1.7</a>).</li>
+</ul>
+<p><a href="../book/4-tx/4.1-transactions.html#4111-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 4.1.11 в главе</a></p>
+<h2 id="42-блокировки-и-уровни-изоляции-for-update">4.2 Блокировки и уровни изоляции: FOR UPDATE</h2>
+<ul>
+<li>Связка «прочитал — подумал — записал» теряет обновление, а вычитание
+в самой команде, <code>SET stock_qty = stock_qty - 1</code>, — нет (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#421-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">4.2.1</a>).</li>
+<li>Изменённая строка заблокирована до конца транзакции: тот, кто хочет её
+изменить, ждёт, а обычный <code>SELECT</code> её писателей не ждёт и не задерживает —
+он читает версию, зафиксированную к началу команды (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>).</li>
+<li>Решение по прочитанному значению принимают после чтения с <code>FOR UPDATE</code>:
+вторая сессия ждёт уже на чтении и видит настоящее значение (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#423-for-update-%D0%B7%D0%B0%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%B8-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B8">4.2.3</a>).</li>
+<li>На <code>READ COMMITTED</code> команда видит данные на момент своего начала, но правка,
+дождавшаяся чужой фиксации, перепроверяет <code>WHERE</code> по новой версии строки; на
+<code>REPEATABLE READ</code> транзакция видит снимок первого запроса (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>).</li>
+<li>На <code>REPEATABLE READ</code> правка строки, изменённой снаружи, получает <code>40001</code>, а
+<code>SERIALIZABLE</code> ловит и пересечение прочитанных наборов; отказ ловят на любой
+команде и повторяют всю транзакцию (разделы <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a> и <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#425-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.2.5</a>).</li>
+<li>Взаимоблокировку сервер разрывает сам, отменяя одну транзакцию с <code>40P01</code>;
+лечат её одним порядком обращения к строкам (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#426-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0">4.2.6</a>).</li>
+<li>Уровень изоляции задают в <code>BEGIN</code> или до первого запроса, иначе <code>25001</code>.
+Занятое можно не ждать: <code>NOWAIT</code> отказывает сразу, <code>SET lock_timeout</code> —
+через заданный срок, оба с кодом <code>55P03</code> (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#427-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.2.7</a>).</li>
+</ul>
+<p><a href="../book/4-tx/4.2-locks-isolation.html#4210-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 4.2.10 в главе</a></p>
+<h2 id="43-индексы-и-explain-b-tree-seq-scan-против-index-scan">4.3 Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</h2>
+<ul>
+<li><code>EXPLAIN</code> показывает намерение, а <code>EXPLAIN ANALYZE</code> выполняет запрос и ставит
+рядом с оценкой факт: <code>actual time</code>, строки и <code>loops</code>, поэтому изменение
+разбирают внутри <code>BEGIN</code> и <code>ROLLBACK</code> (разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#431-explain-%D1%87%D1%82%D0%BE-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BE%D0%B1%D0%B8%D1%80%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C">4.3.1</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</li>
+<li>Индекс — вариант для планировщика, а не ускорение: на маленькой таблице
+и при большой доле строк <code>Seq Scan</code> дешевле, а платят за индекс при каждой
+записи (разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#439-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%B0">4.3.9</a>).</li>
+<li><code>Index Cond</code> — до лишних строк не дошли, <code>Filter</code> — прочитали и выбросили;
+индекс отдаёт строки в своём порядке, и <code>LIMIT</code> читает только первые
+(разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a>).</li>
+<li>В составном индексе колонка равенства идёт раньше колонки диапазона; частичный
+годится, только если его условие следует из запроса (разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#437-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.7</a>).</li>
+<li>Условие с вычислением над колонкой индекс по колонке не обслужит:
+вычисление переносят к константе или индексируют выражение (раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>).</li>
+<li><code>CREATE INDEX CONCURRENTLY</code> не останавливает запись, но в транзакции
+не работает, а сорвавшись, оставляет недействительный индекс (раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a>).</li>
+<li>Для <code>REFERENCES</code> индекса нет: без него удаление родителя читает дочернюю
+таблицу целиком, соединение — тоже (<code>Hash Join</code>), а с индексом при малом числе
+внешних строк идёт <code>Nested Loop</code> (раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</li>
+</ul>
+<p><a href="../book/4-tx/4.3-indexes-explain.html#4317-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 4.3.17 в главе</a></p>
+<h2 id="51-оконные-функции-over-partition-by">5.1 Оконные функции: OVER, PARTITION BY</h2>
+<ul>
+<li>Агрегат с <code>OVER</code> считается, не схлопывая строк: каждая строка остаётся
+на месте и получает результат по своему окну, а <code>OVER ()</code> делает окном всю
+выборку (разделы <a class="xref" href="../book/5-bi/5.1-windows.html#512-over--%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%82-%D0%BF%D0%BE-%D0%B2%D1%81%D0%B5%D0%B9-%D0%B2%D1%8B%D0%B1%D0%BE%D1%80%D0%BA%D0%B5">5.1.2</a> и <a class="xref" href="../book/5-bi/5.1-windows.html#513-partition-by-%D1%81%D0%B2%D0%BE%D1%91-%D0%BE%D0%BA%D0%BD%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">5.1.3</a>).</li>
+<li><code>GROUP BY</code> сокращает строки до групп, <code>PARTITION BY</code> размечает их на секции,
+оставляя все, и функция считается в каждой секции отдельно (разделы <a class="xref" href="../book/5-bi/5.1-windows.html#511-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D1%82%D0%B0%D0%BA-%D1%81-group-by">5.1.1</a>
+и <a class="xref" href="../book/5-bi/5.1-windows.html#513-partition-by-%D1%81%D0%B2%D0%BE%D1%91-%D0%BE%D0%BA%D0%BD%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">5.1.3</a>).</li>
+<li>Окно считается после <code>WHERE</code> и группировки, поэтому видит только строки,
+пережившие отбор, а сортировке <code>ORDER BY</code> оно уже доступно (разделы <a class="xref" href="../book/5-bi/5.1-windows.html#513-partition-by-%D1%81%D0%B2%D0%BE%D1%91-%D0%BE%D0%BA%D0%BD%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">5.1.3</a>
+и <a class="xref" href="../book/5-bi/5.1-windows.html#514-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%B3%D0%B4%D0%B0-%D1%81%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%BE%D0%BA%D0%BD%D0%BE">5.1.4</a>).</li>
+<li>Оконную функцию не пишут в <code>WHERE</code>: сервер ответит <code>42P20</code>, а отбор по окну
+делают снаружи подзапроса или CTE (разделы <a class="xref" href="../book/5-bi/5.1-windows.html#514-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%B3%D0%B4%D0%B0-%D1%81%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%BE%D0%BA%D0%BD%D0%BE">5.1.4</a> и <a class="xref" href="../book/5-bi/5.1-windows.html#517-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.1.7</a>).</li>
+<li>Окно, нужное нескольким функциям, описывают один раз в <code>WINDOW</code> и зовут
+по имени (раздел <a class="xref" href="../book/5-bi/5.1-windows.html#515-%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5-%D0%BE%D0%BA%D0%BD%D0%B0">5.1.5</a>).</li>
+<li>Окно поверх группировки складывает уже посчитанные агрегаты:
+<code>sum(sum(o.total_amount)) OVER ()</code> даёт итог по всем группам, а окно внутри
+агрегата запрещено (раздел <a class="xref" href="../book/5-bi/5.1-windows.html#516-%D0%BE%D0%BA%D0%BD%D0%B0-%D0%B8-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%B5">5.1.6</a>).</li>
+<li>Без <code>OVER</code> вызов становится обычным агрегатом, и колонка вне группировки
+рядом с ним даёт <code>42803</code> (раздел <a class="xref" href="../book/5-bi/5.1-windows.html#517-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.1.7</a>).</li>
+</ul>
+<p><a href="../book/5-bi/5.1-windows.html#5110-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 5.1.10 в главе</a></p>
+<h2 id="52-ранги-и-смещения-row_number-rank-lag-lead">5.2 Ранги и смещения: ROW_NUMBER, RANK, LAG, LEAD</h2>
+<ul>
+<li><code>ORDER BY</code> внутри <code>OVER</code> задаёт порядок, в котором считается функция,
+а <code>ORDER BY</code> в конце запроса — порядок выдачи; совпадать они не обязаны
+(разделы <a class="xref" href="../book/5-bi/5.2-ranks.html#521-order-by-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D0%BE%D0%BA%D0%BD%D0%B0">5.2.1</a> и <a class="xref" href="../book/5-bi/5.2-ranks.html#522-%D1%82%D1%80%D0%B8-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-%D1%80%D0%B0%D0%BD%D0%B3%D0%B0-%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D1%85-%D1%82%D1%80%D0%B8">5.2.2</a>).</li>
+<li><code>row_number</code> нумерует подряд, <code>rank</code> даёт равным общее место и пропускает
+номера, <code>dense_rank</code> даёт общее место без пропусков (раздел <a class="xref" href="../book/5-bi/5.2-ranks.html#522-%D1%82%D1%80%D0%B8-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-%D1%80%D0%B0%D0%BD%D0%B3%D0%B0-%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D1%85-%D1%82%D1%80%D0%B8">5.2.2</a>).</li>
+<li>Номерам <code>row_number</code> верят, только если порядок окна различает строки
+однозначно: при возможной ничьей в порядок добавляют уникальную колонку —
+артикул или ключ (разделы <a class="xref" href="../book/5-bi/5.2-ranks.html#522-%D1%82%D1%80%D0%B8-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-%D1%80%D0%B0%D0%BD%D0%B3%D0%B0-%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D1%85-%D1%82%D1%80%D0%B8">5.2.2</a> и <a class="xref" href="../book/5-bi/5.2-ranks.html#523-%D1%82%D0%BE%D0%BF-n-%D0%B2-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B5">5.2.3</a>).</li>
+<li>Топ-N в группе: пронумеровать строки в CTE с <code>PARTITION BY</code>, а отобрать
+номер снаружи — в <code>WHERE</code> оконную функцию не пишут (раздел <a class="xref" href="../book/5-bi/5.2-ranks.html#523-%D1%82%D0%BE%D0%BF-n-%D0%B2-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B5">5.2.3</a>).</li>
+<li><code>lag</code> и <code>lead</code> берут значение из соседней строки окна, у края — пустоту;
+прошлым месяцем соседняя строка будет, только если пропуски ряда закрыл
+календарь <code>generate_series</code> с <code>LEFT JOIN</code> (разделы <a class="xref" href="../book/5-bi/5.2-ranks.html#524-lag-%D0%B8-lead-%D0%B7%D0%B0%D0%B3%D0%BB%D1%8F%D0%BD%D1%83%D1%82%D1%8C-%D0%BA-%D1%81%D0%BE%D1%81%D0%B5%D0%B4%D1%8F%D0%BC">5.2.4</a> и <a class="xref" href="../book/5-bi/5.2-ranks.html#525-%D1%80%D1%8F%D0%B4-%D0%B1%D0%B5%D0%B7-%D0%BF%D1%80%D0%BE%D0%BF%D1%83%D1%81%D0%BA%D0%BE%D0%B2-%D0%BA%D0%B0%D0%BB%D0%B5%D0%BD%D0%B4%D0%B0%D1%80%D1%8C-%D0%B8-left-join">5.2.5</a>).</li>
+<li><code>DISTINCT ON</code> оставляет по строке на группу — первую в порядке <code>ORDER BY</code>,
+который обязан начинаться с тех же колонок, иначе сервер ответит <code>42P10</code>
+(разделы <a class="xref" href="../book/5-bi/5.2-ranks.html#526-distinct-on-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">5.2.6</a> и <a class="xref" href="../book/5-bi/5.2-ranks.html#527-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.2.7</a>).</li>
+</ul>
+<p><a href="../book/5-bi/5.2-ranks.html#5210-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 5.2.10 в главе</a></p>
+<h2 id="62-jsonb-массивы-и-unnest">6.2 JSONB, массивы и UNNEST</h2>
+<ul>
+<li><code>-&gt;</code> отдаёт значение документом, <code>-&gt;&gt;</code> — текстом: для показа и сравнения
+со строкой берут <code>-&gt;&gt;</code>, для шага внутрь документа — <code>-&gt;</code>; элементы
+массива в документе считают с нуля (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#622-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B2%D0%B5-%D1%81%D1%82%D1%80%D0%B5%D0%BB%D0%BA%D0%B8-%D0%B8-%D0%BE%D0%BD%D0%B8-%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5">6.2.2</a>).</li>
+<li>Поле, которого нет, и поле с опечаткой в имени дают <code>NULL</code> без ошибки;
+<code>null</code> внутри документа от отсутствия ключа отличает <code>jsonb_typeof</code>, а что
+в колонке бывает, показывает карта ключей (разделы <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3</a> и <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>).</li>
+<li>Число из <code>-&gt;&gt;</code> — текст и сравнивается по алфавиту: условие на число пишут
+на языке путей (<code>@?</code>, <code>@@</code>), если карта ключей показала, что поле — число;
+для арифметики значение приводят к числу (разделы <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a> и <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>).</li>
+<li><code>@&gt;</code> проверяет, что документ содержит фрагмент, и для массива внутри
+документа это вхождение, а не равенство; <code>?</code>, <code>?&amp;</code> и <code>?|</code> спрашивают
+о ключах (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6</a>).</li>
+<li>Массив собирает <code>array_agg</code> с <code>ORDER BY</code> внутри, разбирает <code>unnest</code>; номера
+элементов идут с единицы, число элементов надёжно даёт <code>cardinality</code>,
+а перечень одним значением проверяют через <code>= ANY</code> (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>).</li>
+<li>Самые дорогие ошибки с документами не дают ошибки, поэтому результат
+сверяют с общим числом строк (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#628-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.2.8</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.2-jsonb-arrays.html#6211-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.2.11 в главе</a></p>
+<h2 id="63-lateral-и-json_table-документ-в-строки">6.3 LATERAL и JSON_TABLE: документ в строки</h2>
+<ul>
+<li>Подзапрос в <code>FROM</code> по умолчанию не видит соседей слева; слово <code>LATERAL</code>
+выполняет его для каждой строки левой части и открывает ему её колонки
+(раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li>Функция в <code>FROM</code> неявно считается <code>LATERAL</code>, и слово перед ней ничего
+не меняет; явно его требует только подзапрос (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li>«Последние N на каждый объект» — подзапрос с <code>ORDER BY</code> и <code>LIMIT</code> под
+<code>CROSS JOIN LATERAL</code>; если справа может не найтись ничего, а строку слева
+терять нельзя, пишут <code>LEFT JOIN LATERAL</code> с <code>ON TRUE</code> (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li><code>JSON_TABLE</code> раскладывает документ соседа слева в строки и колонки
+с настоящими типами; массив разворачивает <code>NESTED PATH</code>, номер элемента
+даёт <code>FOR ORDINALITY</code> (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#632-json_table-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%B8-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">6.3.2</a>).</li>
+<li>Без <code>LATERAL</code> ссылка подзапроса на соседа слева даёт <code>42P01</code>, и лекарство
+называет строка <code>HINT</code> (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>).</li>
+<li>Значение, которое не легло в тип колонки, <code>JSON_TABLE</code> молча заменяет
+пустотой; громкий отказ даёт <code>ERROR ON ERROR</code> у самой колонки, а число
+непустых значений всё равно сверяют с числом строк (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.3-lateral-json-table.html#636-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.3.6 в главе</a></p>
+<h2 id="66-секционирование-таблиц-range-list-hash">6.6 Секционирование таблиц: RANGE, LIST, HASH</h2>
+<ul>
+<li>Секционированная таблица строк не хранит: сервер кладёт строку в секцию
+по значению ключа, а строку без подходящей секции отвергает с <code>23514</code>
+(разделы <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a> и <a class="xref" href="../book/6-data/6.6-partitioning.html#663-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%80%D0%B0%D0%B7%D1%8A%D0%B5%D0%B7%D0%B6%D0%B0%D1%8E%D1%82%D1%81%D1%8F-%D1%81%D0%B0%D0%BC%D0%B8">6.6.3</a>).</li>
+<li>Нижняя граница секции входит в неё, верхняя — нет: <code>FROM</code> следующей секции
+дословно повторяет <code>TO</code> предыдущей (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#662-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B8%D1%85-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D1%8B">6.6.2</a>).</li>
+<li>Секция по умолчанию принимает всё, что не подошло другим, но мешает завести
+секцию задним числом и попадает в план запроса, чьё условие выходит
+за объявленные границы (разделы <a class="xref" href="../book/6-data/6.6-partitioning.html#665-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E-%D0%B8-%D0%B5%D1%91-%D1%86%D0%B5%D0%BD%D0%B0">6.6.5</a> и <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>).</li>
+<li><code>PARTITION BY LIST</code> раскладывает строки по перечисленным значениям,
+<code>HASH</code> — примерно поровну по остатку от хеша (разделы <a class="xref" href="../book/6-data/6.6-partitioning.html#666-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%81%D0%BF%D0%B8%D1%81%D0%BA%D1%83">6.6.6</a> и <a class="xref" href="../book/6-data/6.6-partitioning.html#667-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%85%D0%B5%D1%88%D1%83">6.6.7</a>).</li>
+<li><code>DETACH PARTITION</code> одной командой выводит секцию из таблицы, и её строки
+живут дальше обычной таблицей; <code>ATTACH PARTITION</code> возвращает её
+с границами, названными заново (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#669-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B0%D1%80%D0%BE%D0%B3%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%BE%D0%B9">6.6.9</a>).</li>
+<li>Отсечение секций работает, только когда условие стоит на самом ключе:
+приведение <code>recorded_at::date</code> над ключом его отключает (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>).</li>
+<li>Первичный ключ секционированной таблицы обязан включать колонку разрезания,
+а индекс, объявленный на родителе, сервер строит в каждой секции сам
+(раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.6-partitioning.html#6616-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.6.16 в главе</a></p>
+<h2 id="81-глубокий-разбор-плана-explain-analyze">8.1 Глубокий разбор плана: EXPLAIN ANALYZE</h2>
+<ul>
+<li><code>EXPLAIN ANALYZE</code> печатает и страницы: <code>Buffers</code> — нужные выполнению,
+из кэша и из системы, блок <code>Planning:</code> — нужные выбору плана (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#811-%D0%B1%D1%83%D1%84%D0%B5%D1%80%D1%8B-%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%87%D1%82%D0%BE-%D0%B5%D1%89%D1%91-%D0%BF%D0%B5%D1%87%D0%B0%D1%82%D0%B0%D0%B5%D1%82-analyze">8.1.1</a>).</li>
+<li>Во вложенном узле <code>rows</code>, <code>actual time</code> и <code>Rows Removed by Filter</code> — средние
+за проход, итог получают умножением на <code>loops</code>; <code>Heap Blocks</code> и
+<code>Index Searches</code> копятся по всем проходам, и их не делят (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>).</li>
+<li>Под <code>Memoize</code> внутренняя часть выполняется столько раз, сколько было
+промахов кэша, а не сколько строк во внешней части (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>).</li>
+<li>Первым в плане смотрят расхождение оценки и факта: выражение оценивается
+долей по умолчанию, пока статистику по нему не заказали, а неверная оценка
+выбирает и способ соединения выше по плану (разделы <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#814-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-%D1%84%D0%B0%D0%BA%D1%82%D0%B0">8.1.4</a> и <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#815-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B8-%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%B0">8.1.5</a>).</li>
+<li>Секции, отсечённые по границе из подзапроса, из плана не пропадают: их
+выдаёт только пометка <code>(never executed)</code> (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#817-%D0%BE%D1%82%D1%81%D0%B5%D1%87%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9-%D0%BF%D1%80%D0%B8-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8">8.1.7</a>).</li>
+<li>Если оценка расходится с фактом на порядок, сперва проверяют свежесть
+статистики: сервер выбирает план по тому, что знает о таблице (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#818-%D1%83%D1%81%D1%82%D0%B0%D1%80%D0%B5%D0%B2%D1%88%D0%B0%D1%8F-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0">8.1.8</a>).</li>
+<li><code>CREATE STATISTICS</code> заказывает статистику выражений и их сочетаний,
+<code>ANALYZE</code> её собирает, и оценка подходит к факту без правки запроса
+(раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#819-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%B7%D0%B0%D0%BA%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-create-statistics">8.1.9</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.1-explain-analyze.html#8114-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.1.14 в главе</a></p>
+<h2 id="82-обслуживание-vacuum-и-раздувание-таблиц">8.2 Обслуживание: VACUUM и раздувание таблиц</h2>
+<ul>
+<li><code>UPDATE</code> пишет новую версию строки по новому <code>ctid</code>, а мёртвая версия
+остаётся в файле и после <code>ROLLBACK</code> (разделы <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#821-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BD%D0%B0-%D0%BC%D0%B5%D1%81%D1%82%D0%B5">8.2.1</a> и <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a>).</li>
+<li><code>DELETE</code> лишь помечает версию ненужной, а <code>VACUUM</code> отдаёт место таблице,
+а не диску: файл укорачивается, только если опустел его хвост (разделы
+<a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#823-delete-%D0%BD%D0%B5-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE">8.2.3</a> и <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>).</li>
+<li>Обновление без индексированных колонок, чья версия поместилась на свою
+страницу, — HOT: индексы не трогает; место под него оставляет <code>fillfactor</code>
+(раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>).</li>
+<li><code>VACUUM FULL</code> переписывает таблицу по данным, но держит исключительную
+блокировку — это работа для окна обслуживания (раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5</a>).</li>
+<li>После массовой загрузки выполняют <code>ANALYZE</code>: иначе планировщик берёт доли
+значений из прежней статистики (раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a>).</li>
+<li>Очистка заполняет карту видимости, и <code>Index Only Scan</code> перестаёт ходить
+в таблицу (<code>Heap Fetches</code> обнуляется); всякая запись портит карту (раздел
+<a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7</a>).</li>
+<li>Автоочистка приходит, когда мёртвых версий больше, чем порог плюс доля
+от числа строк, а <code>VACUUM</code> внутри транзакционного блока отвечает <code>25001</code>
+(разделы <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a> и <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#829-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.2.9</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.2-vacuum-bloat.html#8213-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.2.13 в главе</a></p>
+<h2 id="83-диагностика-pg_stat_activity-и-зависшие-сессии">8.3 Диагностика: pg_stat_activity и зависшие сессии</h2>
+<ul>
+<li><code>pg_stat_activity</code> показывает каждый процесс всего сервера, поэтому свои
+сессии отбирают по <code>backend_type = 'client backend'</code> и
+<code>datname = current_database()</code> (разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#833-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D1%8F-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%B8">8.3.3</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#834-%D0%BD%D0%B5-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D1%8B">8.3.4</a>).</li>
+<li><code>idle in transaction</code> — транзакция открыта, а сервер ждёт команды клиента:
+ожидание <code>ClientRead</code> (разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#833-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D1%8F-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%B8">8.3.3</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a>).</li>
+<li>Горизонт держат сессии с непустым <code>backend_xmin</code> или <code>backend_xid</code> (читающая
+в обычном режиме между запросами — нет), подготовленные транзакции, реплики
+с обратной связью и слоты узла <a class="xref" href="../book/8-admin/8.4-replication-backup.html">8.4</a>, у которых есть отметка (раздел <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a>).</li>
+<li>Внутри транзакции <code>pg_stat_activity</code> отвечает по копии, снятой при первом
+обращении: диагностику выполняют вне транзакции или после
+<code>pg_stat_clear_snapshot()</code> (раздел <a class="xref" href="../book/8-admin/8.3-diagnostics.html#836-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%83-%D0%B4%D0%B8%D0%B0%D0%B3%D0%BD%D0%BE%D1%81%D1%82%D0%B8%D0%BA%D0%B8-%D1%81%D0%B2%D0%BE%D0%B9-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B8">8.3.6</a>).</li>
+<li>Сначала смотрят, потом отменяют запрос <code>pg_cancel_backend</code>, а снимают сессию
+<code>pg_terminate_backend</code>, только если отменять нечего; итог проверяют выборкой
+(разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#837-%D0%B2%D0%BC%D0%B5%D1%88%D0%B0%D1%82%D0%B5%D0%BB%D1%8C%D1%81%D1%82%D0%B2%D0%BE-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D1%81%D0%BD%D1%8F%D1%82%D1%8C">8.3.7</a>).</li>
+<li>Жертву называют точно — подписью приложения и своей базой; отменённый запрос
+получает <code>57014</code>, снятый сеанс — <code>57P01</code> (разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#837-%D0%B2%D0%BC%D0%B5%D1%88%D0%B0%D1%82%D0%B5%D0%BB%D1%8C%D1%81%D1%82%D0%B2%D0%BE-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D1%81%D0%BD%D1%8F%D1%82%D1%8C">8.3.7</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.3-diagnostics.html#8312-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.3.12 в главе</a></p>
+<h2 id="84-репликация-и-резервное-копирование">8.4 Репликация и резервное копирование</h2>
+<ul>
+<li>Реплика — второй сервер, который проигрывает журнал предзаписи первичного;
+её делают из побайтовой копии <code>pg_basebackup</code> с ключом <code>-R</code>, а видят
+в <code>pg_stat_replication</code> (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#842-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BF%D1%80%D0%B5%D0%B4%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D0%B8--%D1%82%D0%BE-%D0%B8%D0%B7-%D1%87%D0%B5%D0%B3%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B2%D1%81%D1%91-%D0%BE%D1%81%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5">8.4.2</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>).</li>
+<li>Реплика отвечает <code>t</code> на <code>pg_is_in_recovery()</code>, и писать на неё нельзя —
+отказ <code>25006</code>; долгий отчёт на ней может прервать конфликт
+с восстановлением (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#844-%D0%B2%D0%B7%D0%B3%D0%BB%D1%8F%D0%B4-%D1%81-%D0%B4%D1%80%D1%83%D0%B3%D0%BE%D0%B9-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D1%8B">8.4.4</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a>).</li>
+<li>Слот обещает хранить журнал, пока получатель его не заберёт, и без предела
+копит его бесконечно (его состояние — <code>wal_status</code> в <code>pg_replication_slots</code>);
+забытый слот убирают <code>pg_drop_replication_slot</code> (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>).</li>
+<li>Отставание реплики меряют байтами <code>pg_wal_lsn_diff(sent_lsn, replay_lsn)</code>
+и временем <code>replay_lag</code>; синхронная реплика не теряет подтверждённых
+транзакций, но каждая фиксация ждёт её (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>).</li>
+<li>Реплика — не резервная копия: ошибку людей она повторит, а спасает копия,
+снятая до ошибки и проверенная восстановлением; <code>pg_dump</code> ролей не несёт
+(разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>).</li>
+<li><code>pg_promote()</code> повышает реплику необратимо, а на первичном сервере отвечает
+<code>55000</code> (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8410-%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">8.4.10</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.4-replication-backup.html#8414-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.4.14 в главе</a></p>
+<h2 id="85-память-и-планировщик-work_mem-shared_buffers-стоимости">8.5 Память и планировщик: work_mem, shared_buffers, стоимости</h2>
+<ul>
+<li><code>work_mem</code> — память одной операции: сортировка, которой её не хватило,
+уходит на диск (<code>Sort Method: external merge</code>), и влезет ли она, говорит
+план, а не размер таблицы (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>).</li>
+<li>Хеш получает <code>work_mem</code>, умноженный на <code>hash_mem_multiplier</code>, а хеш-таблица,
+которая не влезла, режется на части — <code>Batches</code> в плане (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#853-%D1%85%D0%B5%D1%88-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-batches">8.5.3</a>).</li>
+<li>Лимит выдаётся каждой операции отдельно: глобально — скромное значение,
+много памяти — одной транзакции через <code>SET LOCAL</code>, а <code>ALTER SYSTEM</code> пишет
+настройку всему серверу и применяется <code>pg_reload_conf()</code> (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>).</li>
+<li>Колонка <code>context</code> говорит, где меняют настройку: <code>shared_buffers</code> — только
+с перезапуском, и <code>SET</code> ей отвечает отказом (разделы <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a> и <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#859-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.5.9</a>).</li>
+<li>Через <code>shared_buffers</code> идут и чтение, и запись: холодный запуск читает
+с диска (<code>shared read</code>), повторный — из кэша (<code>shared hit</code>) (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>).</li>
+<li><code>random_page_cost</code> и <code>effective_cache_size</code> память не выделяют, а двигают
+выбор между индексом и сортировкой (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>); кэш не заменяет очистку:
+после обновления индекс снова ходит в таблицу (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a>).</li>
+<li>Контрольная точка пишет изменённые в кэше страницы на диск, и первое
+изменение страницы после неё ложится в журнал целиком (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.5-dba-tuning.html#8513-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.5.13 в главе</a></p>
+<h2 id="86-взаимоблокировки-соединения-и-пул">8.6 Взаимоблокировки, соединения и пул</h2>
+<ul>
+<li>Взаимоблокировку сервер не предотвращает, а находит: ждущая сессия через
+<code>deadlock_timeout</code> ищет круг, а <code>log_lock_waits</code> пишет в журнал и долгие
+ожидания без круга (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#861-%D0%B4%D0%B5%D0%B4%D0%BB%D0%BE%D0%BA-%D0%B3%D0%BB%D0%B0%D0%B7%D0%B0%D0%BC%D0%B8-%D0%B0%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B0">8.6.1</a>).</li>
+<li>Лекарство — единый порядок захвата: все нужные строки берут одним запросом
+с <code>ORDER BY</code> и <code>FOR UPDATE</code>, в одном порядке во всём коде (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#862-%D0%BB%D0%B5%D0%BA%D0%B0%D1%80%D1%81%D1%82%D0%B2%D0%BE-%D0%B5%D0%B4%D0%B8%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D1%85%D0%B2%D0%B0%D1%82%D0%B0">8.6.2</a>).</li>
+<li>Держателя называет <code>pg_blocking_pids</code>; ждущая <code>ALTER TABLE</code> держит за собой
+даже чтение, поэтому миграцию запускают с пределом <code>lock_timeout</code> на одну
+её транзакцию и повтором (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a>).</li>
+<li>Обычной роли достаются <code>max_connections</code> без резерва
+<code>superuser_reserved_connections</code>, а кто держит места, показывает
+<code>pg_stat_activity</code> с <code>backend_type = 'client backend'</code> (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>).</li>
+<li>Соединение — процесс со своей памятью и в простое, а потолок мест меняется
+только перезапуском, поэтому места бережёт пул (разделы <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a> и <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#867-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.6.7</a>).</li>
+<li>В транзакционном режиме пула всё, что живёт в сеансе, уходит соседу; на одну
+транзакцию настройку ставит <code>SET LOCAL</code>, а сессионный режим сбрасывает
+сеанс командой <code>DISCARD ALL</code> (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#865-%D0%BF%D1%83%D0%BB-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC">8.6.5</a>).</li>
+<li>Тайм-ауты простоя закрывают молчащий сеанс, а предел соединений роли
+не даёт одному сервису занять все места (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#866-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%B0%D0%B8%D0%B2%D0%B0%D1%8E%D1%89%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB-%D1%80%D0%BE%D0%BB%D0%B8">8.6.6</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.6-deadlocks-connections.html#8610-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.6.10 в главе</a></p>
+<h2 id="87-мониторинг-сервера-счётчики-tps-кэш-и-учёт-запросов">8.7 Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</h2>
+<ul>
+<li>Сырое значение счётчика <code>pg_stat_database</code> не значит ничего: смысл есть
+у разности двух снимков за известное время и у доли (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#871-%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA-%D0%B8-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D0%B5">8.7.1</a>).</li>
+<li>Точка отсчёта — снимок: счётчики с меткой <code>clock_timestamp()</code> в таблице;
+мониторинг снимает их раз в интервал, отправку не вызывая (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>).</li>
+<li>Сброс обнуляет счётчики всем, кто по ним считает, и автоочистке тоже:
+<code>ANALYZE</code> вернёт мёртвые версии, но не счётчик вставок (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>).</li>
+<li>Замер входит в кадр: снимок и отправка — тоже транзакции, а откат остаётся
+в счётчике вставок — считается работа, а не польза (разделы <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a> и <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#874-%D0%BE%D1%82%D0%BA%D0%B0%D1%82-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.7.4</a>).</li>
+<li>TPS здесь — фиксации в секунду, частное разностей <code>xact_commit</code> и времени;
+считаются транзакции, а не команды, а длину окна и определение печатают
+рядом с частным (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>).</li>
+<li>Долю попаданий считают за интервал и печатают рядом со слагаемыми; на пустом
+интервале знаменатель защищает <code>GREATEST</code>, иначе запрос падает с <code>22012</code>
+(разделы <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a> и <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>).</li>
+<li>Какой запрос грузит сервер, показывает учёт запросов, отсортированный
+по суммарному времени, а не по числу вызовов (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.7-dba-monitoring.html#8713-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.7.13 в главе</a></p>
+<h2 id="88-панель-дежурного-временные-файлы-ожидания-и-блокировки">8.8 Панель дежурного: временные файлы, ожидания и блокировки</h2>
+<ul>
+<li>Счётчик <code>temp_files</code> растёт по любому запросу, ушедшему на диск, и разность
+снимков ловит такую сортировку без чтения планов (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>).</li>
+<li>Взаимная блокировка остаётся в счётчике <code>deadlocks</code>, даже когда жертва
+повторила транзакцию; ненулевой <code>checksum_failures</code> — тревога (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#882-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BD%D1%8B%D0%B5-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B2-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B5">8.8.2</a>).</li>
+<li>Детектор «где не хватает индекса» сравнивает разности <code>seq_scan</code>
+и <code>idx_scan</code>; у таблицы без индексов пуста сама разность <code>idx_scan</code>, и пока
+её не приравняли к нулю через <code>coalesce</code>, таблица выпадает (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Индекс без обращений — кандидат, а не приговор: смотрят за долгий срок,
+а пустую метку <code>last_idx_scan</code> проверяют через <code>IS NULL</code> (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Порог очистки считают по <code>reltuples</code> из каталога с потолком
+<code>autovacuum_vacuum_max_threshold</code>, а счётчики проходов не говорят, убрала ли
+очистка мёртвые строки (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Доли панели считают за интервал с <code>GREATEST</code> в знаменателе и печатают
+справа от слагаемых, ожидания — по текущему <code>pg_locks</code>, а
+<code>age(d.datfrozenxid)</code> сравнивают с <code>autovacuum_freeze_max_age</code> (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>).</li>
+<li>Метрику, у которой ноль в знаменателе — норма, на панель не ставят:
+рядом печатают числитель и знаменатель (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#885-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.8.5</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.8-dba-dashboard.html#889-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.8.9 в главе</a></p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+</body>
+</html>

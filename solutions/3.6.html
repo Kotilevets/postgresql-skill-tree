@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 3.6 «Проектирование схемы: сущности, связи, нормальные формы» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/3-write/3.6-schema-design.html">← Глава 3.6 Проектирование схемы</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-36-проектирование-схемы-сущности-связи-нормальные-формы">Решения к узлу 3.6 «Проектирование схемы: сущности, связи, нормальные формы»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе с разделом <a class="xref" href="../book/3-write/3.6-schema-design.html#368-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.6.8</a>
+«Уборка»: модуль возвратов — <code>return_reasons</code>, <code>returns</code> и <code>return_items</code> с
+двумя возвратами по заказу 406 — на месте, простыни <code>orders_flat</code> и учебной
+таблицы <code>promo_demo</code> нет. Задачи независимы, кроме двух: задача 6 описывает
+таблицы задачи 5, а задача 7 работает с модулем возвратов главы. Раздел
+«Уборка» в конце файла удаляет всё, что создали задачи, вместе с модулем
+возвратов, и база возвращается к исходной.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/3-write/3.6-schema-design.html#369-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.6.9</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: нет — у каждого из двух модулей по 3 разные цены, так что от одного
+<code>module_id</code> цена покупки не зависит и вторую нормальную форму не нарушает.</p>
+<pre><code class="language-sql">SELECT module_id, count(*) AS lines, count(DISTINCT unit_price) AS prices,
+       min(unit_price) AS min_price, max(unit_price) AS max_price
+FROM order_items
+WHERE module_id IN (3, 19)
+GROUP BY module_id
+ORDER BY module_id;</code></pre>
+<pre><code class="language-text">+-----------+-------+--------+-----------+-----------+
+| module_id | lines | prices | min_price | max_price |
++-----------+-------+--------+-----------+-----------+
+|         3 |    66 |      3 |  25312.50 |  33750.00 |
+|        19 |   149 |      3 |   6675.00 |   8900.00 |
++-----------+-------+--------+-----------+-----------+</code></pre>
+<p>Если бы цена зависела от модуля, у всех его позиций она была бы одна, как
+название в разделе <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>. А у модуля 3 цены от 25 312,50 до 33 750,00: позиция
+хранит цену, по которой модуль продали в этом заказе, и это факт пары «заказ
+и модуль», то есть всего ключа простыни. Поэтому <code>unit_price</code> остаётся
+в <code>order_items</code>, а название уходит к модулям. Заметьте, в какую сторону
+работает проверка: данные могут опровергнуть зависимость, как здесь, но
+доказать её не могут — зависимость задаёт смысл, а не совпадение строк.
+Перечитать: раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: код <code>42803</code>; группировать нужно по <code>r.return_id</code> — первичному ключу
+<code>returns</code>.</p>
+<pre><code class="language-sql">SELECT ri.return_id, r.requested_at, count(*) AS lines
+FROM return_items AS ri
+JOIN returns AS r ON r.return_id = ri.return_id
+GROUP BY ri.return_id
+ORDER BY ri.return_id;</code></pre>
+<pre><code class="language-text">ERROR:  42803: column "r.requested_at" must appear in the GROUP BY clause or be used in an aggregate function
+LINE 1: SELECT ri.return_id, r.requested_at, count(*) AS lines
+                             ^</code></pre>
+<p>Группа задана колонкой <code>return_items</code>, а равенство из <code>ON</code> сервер на колонку
+<code>returns</code> не переносит. Исключение из правила группировки он выводит только
+из первичного ключа той таблицы, чью колонку выбирают (узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>, раздел
+<a class="xref" href="../book/3-write/3.4-constraints.html#344-unique">3.4.4</a>). Сгруппируйте по <code>r.return_id</code>, и момент возврата станет законной
+колонкой отчёта: он зависит от ключа своей таблицы — так и выглядит факт
+сущности в третьей нормальной форме.</p>
+<pre><code class="language-sql">SELECT r.return_id, r.requested_at, count(*) AS lines
+FROM return_items AS ri
+JOIN returns AS r ON r.return_id = ri.return_id
+GROUP BY r.return_id
+ORDER BY r.return_id;</code></pre>
+<pre><code class="language-text">+-----------+------------------------+-------+
+| return_id |      requested_at      | lines |
++-----------+------------------------+-------+
+|         1 | 2026-08-12 09:30:00+00 |     2 |
+|         2 | 2026-08-20 14:05:00+00 |     1 |
++-----------+------------------------+-------+</code></pre>
+<p>Второй путь — дописать <code>r.requested_at</code> в <code>GROUP BY</code> — тоже рабочий, но
+группировка по ключу говорит прямо: строка отчёта — один возврат.
+Перечитать: узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>, раздел <a class="xref" href="../book/3-write/3.4-constraints.html#344-unique">3.4.4</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: 0 строк — повторов нет, и всё же пара в ключ не годится.</p>
+<pre><code class="language-sql">SELECT client_id, placed_at, count(*) AS orders
+FROM orders
+GROUP BY client_id, placed_at
+HAVING count(*) &gt; 1;</code></pre>
+<pre><code class="language-text">+-----------+-----------+--------+
+| client_id | placed_at | orders |
++-----------+-----------+--------+
++-----------+-----------+--------+</code></pre>
+<p>Пустой результат говорит только о сегодняшних данных, а ключ должен быть
+уникален по смыслу: ничто не мешает клиенту оформить два заказа в один
+момент — с телефона и с сайта. Другие условия пара тоже не выполняет. Момент,
+записанный неверно, исправят, а ключ не меняется никогда. Пара из номера
+клиента и момента длиннее одного <code>order_id</code>, а ключ копируется в каждую
+ссылающуюся таблицу — в <code>order_items</code>, в <code>returns</code>. Поэтому ключ заказа
+суррогатный: номер, который выдаёт сервер. Перечитать: раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: повторяется город хаба, у <code>MSK-CENTRAL</code> — 4 раза: город зависит от кода
+хаба, а не от дрона, и это нарушение третьей нормальной формы.</p>
+<p>Таблица склада собирается тем же приёмом, что простыня в разделе <a class="xref" href="../book/3-write/3.6-schema-design.html#362-%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8-%D0%B5%D1%91-%D0%B0%D0%BD%D0%BE%D0%BC%D0%B0%D0%BB%D0%B8%D0%B8">3.6.2</a>:</p>
+<pre><code class="language-sql">CREATE TABLE drones_flat AS
+SELECT d.serial_no,
+       d.model,
+       h.code AS hub_code,
+       h.city AS hub_city
+FROM drones AS d
+JOIN hubs AS h ON h.hub_id = d.hub_id;</code></pre>
+<p>Повторяется город хаба: он записан у каждого дрона, приписанного к хабу.</p>
+<pre><code class="language-sql">SELECT hub_code, hub_city, count(*) AS drones
+FROM drones_flat
+GROUP BY hub_code, hub_city
+ORDER BY hub_code;</code></pre>
+<pre><code class="language-text">+-------------+-----------------+--------+
+|  hub_code   |    hub_city     | drones |
++-------------+-----------------+--------+
+| EKB-URAL    | Екатеринбург    |      2 |
+| EKB-VIZ     | Екатеринбург    |      1 |
+| MSK-CENTRAL | Москва          |      4 |
+| MSK-SOUTH   | Москва          |      2 |
+| NSK-ACADEM  | Новосибирск     |      1 |
+| NSK-SIBERIA | Новосибирск     |      2 |
+| SPB-NEVSKY  | Санкт-Петербург |      1 |
+| SPB-NORTH   | Санкт-Петербург |      2 |
+| SPB-VASILEO | Санкт-Петербург |      1 |
++-------------+-----------------+--------+</code></pre>
+<p>Город хаба <code>MSK-CENTRAL</code> записан четыре раза. Ключ таблицы — серийный номер,
+одна колонка. Части ключа у одной колонки нет, поэтому вторую нормальную форму
+такая таблица не нарушает. Модель и код хаба — факты о самом дроне: какой он
+и к какому хабу приписан. А город зависит не от дрона, а от кода хаба —
+неключевого факта — и приходит к дрону транзитом. Нарушена третья нормальная
+форма. Если хаб переедет, правка понадобится в каждой строке его дронов.
+В «Меридиане» город хаба записан один раз, в <code>hubs</code>, а дрон хранит только
+<code>hub_id</code>.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: 755 позиций и в простыне, собранной из четырёх таблиц, и в исходной:
+соединение по ключам на непустых колонках ничего не теряет и не размножает.</p>
+<p>Уборка главы простыню удалила, поэтому собираем её заново тем же запросом,
+что в разделе <a class="xref" href="../book/3-write/3.6-schema-design.html#362-%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8-%D0%B5%D1%91-%D0%B0%D0%BD%D0%BE%D0%BC%D0%B0%D0%BB%D0%B8%D0%B8">3.6.2</a>:</p>
+<pre><code class="language-sql">CREATE TABLE orders_flat AS
+SELECT o.order_id,
+       o.client_id,
+       c.city,
+       i.module_id,
+       m.title,
+       i.qty,
+       i.unit_price
+FROM orders AS o
+JOIN clients AS c ON c.client_id = o.client_id
+JOIN order_items AS i ON i.order_id = o.order_id
+JOIN neuromodules AS m ON m.module_id = i.module_id;</code></pre>
+<p>Раскладываем по зависимостям из раздела <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>. Город зависит от клиента,
+клиент — от заказа, название — от модуля, количество и цена — от пары
+«заказ и модуль». Каждой зависимости — своя таблица, и её определитель
+становится первичным ключом. <code>DISTINCT</code> убирает повторы, которые и были
+аномалией:</p>
+<pre><code class="language-sql">CREATE TABLE flat_clients AS
+SELECT DISTINCT client_id, city FROM orders_flat;
+ALTER TABLE flat_clients ADD PRIMARY KEY (client_id);
+
+CREATE TABLE flat_orders AS
+SELECT DISTINCT order_id, client_id FROM orders_flat;
+ALTER TABLE flat_orders ADD PRIMARY KEY (order_id);
+
+CREATE TABLE flat_modules AS
+SELECT DISTINCT module_id, title FROM orders_flat;
+ALTER TABLE flat_modules ADD PRIMARY KEY (module_id);
+
+CREATE TABLE flat_lines AS
+SELECT order_id, module_id, qty, unit_price FROM orders_flat;
+ALTER TABLE flat_lines ADD PRIMARY KEY (order_id, module_id);</code></pre>
+<p>Каждый <code>ADD PRIMARY KEY</code> прошёл, и это проверка, а не формальность: значит,
+у каждого клиента в простыне один город, у каждого заказа один клиент,
+у каждого модуля одно название. На простыне из главы, где клиент 5 успел
+переехать в одной строке, ключ <code>flat_clients</code> не встал бы: строк клиента 5
+там две. Разложение заставляет решить, какой город верный, — простыня
+позволяла не решать.</p>
+<p>Связи между частями закрепляем внешними ключами, как в разделе <a class="xref" href="../book/3-write/3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>.
+Ссылку заказа на клиента вдобавок делаем обязательной: <code>CREATE TABLE … AS</code>
+копирует колонки без <code>NOT NULL</code>, а внешний ключ пустую ссылку пропускает.</p>
+<pre><code class="language-sql">ALTER TABLE flat_orders ALTER COLUMN client_id SET NOT NULL;
+ALTER TABLE flat_orders ADD FOREIGN KEY (client_id) REFERENCES flat_clients (client_id);
+ALTER TABLE flat_lines ADD FOREIGN KEY (order_id) REFERENCES flat_orders (order_id);
+ALTER TABLE flat_lines ADD FOREIGN KEY (module_id) REFERENCES flat_modules (module_id);</code></pre>
+<p>Собираем простыню обратно и сравниваем с исходной:</p>
+<pre><code class="language-sql">SELECT count(*) AS lines
+FROM flat_lines AS l
+JOIN flat_orders AS o ON o.order_id = l.order_id
+JOIN flat_clients AS c ON c.client_id = o.client_id
+JOIN flat_modules AS m ON m.module_id = l.module_id;</code></pre>
+<pre><code class="language-text">+-------+
+| lines |
++-------+
+|   755 |
++-------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS lines FROM orders_flat;</code></pre>
+<pre><code class="language-text">+-------+
+| lines |
++-------+
+|   755 |
++-------+</code></pre>
+<p>Строк столько же, и это не случайность. Внешние ключи на непустых колонках
+обещают, что каждая позиция находит ровно один заказ и ровно один модуль,
+а заказ — ровно одного клиента. Поэтому соединение по ключам не теряет строк
+и не размножает их. Четыре части повторяют устройство <code>clients</code>, <code>orders</code>,
+<code>order_items</code> и <code>neuromodules</code>.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: оценка 6 и текст в 2001 знак получают код <code>23514</code> от своих проверок, а
+ровно 2000 знаков проходят.</p>
+<p>Оценка — маленькое целое с проверкой диапазона; текст — <code>text</code> с проверкой
+длины, а не <code>varchar(2000)</code> (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>); момент — <code>timestamptz</code>;
+«рекомендую» — <code>boolean</code> с приставкой в имени, как у признаков «Меридиана»
+(<code>is_active</code>, <code>is_certified</code>). Отзывы целиком, с фотографиями и решением,
+строит задача 4, поэтому здесь таблица черновая — <code>review_drafts</code>:</p>
+<pre><code class="language-sql">CREATE TABLE review_drafts (
+    review_id      integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    rating         smallint    NOT NULL,
+    body           text        NOT NULL,
+    reviewed_at    timestamptz NOT NULL,
+    is_recommended boolean     NOT NULL,
+    CONSTRAINT review_drafts_rating_range_chk CHECK (rating BETWEEN 1 AND 5),
+    CONSTRAINT review_drafts_body_len_chk CHECK (char_length(body) &lt;= 2000)
+);</code></pre>
+<p>Оценка 6:</p>
+<pre><code class="language-sql">INSERT INTO review_drafts (rating, body, reviewed_at, is_recommended)
+VALUES (6, 'Лучший модуль', '2026-08-20 10:00:00+00', true);</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "review_drafts" violates check constraint "review_drafts_rating_range_chk"
+DETAIL:  Failing row contains (1, 6, Лучший модуль, 2026-08-20 10:00:00+00, t).</code></pre>
+<p>Текст в 2001 знак собирает функция <code>repeat</code> — она повторяет строку заданное
+число раз:</p>
+<pre><code class="language-sql">INSERT INTO review_drafts (rating, body, reviewed_at, is_recommended)
+VALUES (5, repeat('а', 2001), '2026-08-20 10:00:00+00', true);</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "review_drafts" violates check constraint "review_drafts_body_len_chk"
+DETAIL:  Failing row contains (2, 5, аааааааааааааааааааааааааааааааа..., 2026-08-20 10:00:00+00, t).</code></pre>
+<p>Длинное значение сервер в <code>DETAIL</code> обрезал многоточием, а по имени
+ограничения понятно, какое правило нарушено. Ровно 2000 знаков проходят:</p>
+<pre><code class="language-sql">INSERT INTO review_drafts (rating, body, reviewed_at, is_recommended)
+VALUES (5, repeat('а', 2000), '2026-08-20 10:00:00+00', true)
+RETURNING rating, char_length(body) AS body_len;</code></pre>
+<pre><code class="language-text">+--------+----------+
+| rating | body_len |
++--------+----------+
+|      5 |     2000 |
++--------+----------+</code></pre>
+<p>Номер отзыва в рамку не выведен: отвергнутые попытки уже израсходовали
+номера 1 и 2 — они видны в <code>DETAIL</code>, — и номер зависит от того, сколько
+отказов было до вставки.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: «Тактус-1 Перчатка», «Регина Юсупова», оценка 5, 2 фотографии, решение
+— опубликовать.</p>
+<p>Новых сущностей три: отзыв, фотография и решение; позиция заказа
+и сотрудник в «Меридиане» уже есть. Отзыв — о купленной позиции, а не
+о модуле вообще: ссылка на <code>order_items</code> сразу доказывает покупку, а клиента
+и модуль выводит по ключам, так что хранить их в отзыве незачем (третья
+нормальная форма). Один отзыв на позицию закрепляет <code>UNIQUE</code>. Фотографий у
+отзыва много — связь один ко многим, ссылка на стороне фотографий. Решение
+у отзыва одно — связь один к одному: первичный ключ решения и есть ссылка на
+отзыв. Проверяющий — сотрудник, ссылка на <code>employees</code>.</p>
+<pre><code class="language-sql">CREATE TABLE module_reviews (
+    review_id     integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    order_item_id integer     NOT NULL UNIQUE REFERENCES order_items (order_item_id),
+    rating        smallint    NOT NULL,
+    body          text        NOT NULL,
+    reviewed_at   timestamptz NOT NULL,
+    CONSTRAINT module_reviews_rating_range_chk CHECK (rating BETWEEN 1 AND 5)
+);
+
+CREATE TABLE review_photos (
+    photo_id  integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    review_id integer NOT NULL REFERENCES module_reviews (review_id) ON DELETE CASCADE,
+    url       text    NOT NULL
+);
+
+CREATE TABLE review_decisions (
+    review_id    integer     PRIMARY KEY REFERENCES module_reviews (review_id) ON DELETE CASCADE,
+    employee_id  integer     NOT NULL REFERENCES employees (employee_id),
+    is_published boolean     NOT NULL,
+    comment      text        NOT NULL,
+    decided_at   timestamptz NOT NULL
+);</code></pre>
+<p>Фотографии и решение удаляются вместе с отзывом (<code>ON DELETE CASCADE</code>): без
+него они бессмысленны. Сотрудника с решениями так не удалить — ключ без
+режима.</p>
+<p>Отзыв оставляет клиентка, получившая заказ 404: его позиция 694 —
+«Тактус-1 Перчатка». Проверяет отзыв сотрудник 22.</p>
+<pre><code class="language-sql">INSERT INTO module_reviews (order_item_id, rating, body, reviewed_at)
+VALUES (694, 5, 'Перчатка села с первого раза, отклик без задержки',
+        '2026-08-15 18:20:00+00');
+
+INSERT INTO review_photos (review_id, url)
+SELECT review_id, 'photos/694-1.jpg' FROM module_reviews WHERE order_item_id = 694;
+
+INSERT INTO review_photos (review_id, url)
+SELECT review_id, 'photos/694-2.jpg' FROM module_reviews WHERE order_item_id = 694;
+
+INSERT INTO review_decisions (review_id, employee_id, is_published, comment, decided_at)
+SELECT review_id, 22, true, 'Без персональных данных, публикуем', '2026-08-16 09:00:00+00'
+FROM module_reviews
+WHERE order_item_id = 694;</code></pre>
+<p>Номер отзыва вставки находят по позиции заказа, а не пишут числом: его
+выдаёт сервер. Весь отзыв — одним запросом; фотографии считает <code>count</code> по
+группе отзыва:</p>
+<pre><code class="language-sql">SELECT m.title,
+       c.display_name,
+       r.rating,
+       count(p.photo_id) AS photos,
+       d.is_published,
+       d.comment
+FROM module_reviews AS r
+JOIN order_items AS i ON i.order_item_id = r.order_item_id
+JOIN neuromodules AS m ON m.module_id = i.module_id
+JOIN orders AS o ON o.order_id = i.order_id
+JOIN clients AS c ON c.client_id = o.client_id
+LEFT JOIN review_photos AS p ON p.review_id = r.review_id
+LEFT JOIN review_decisions AS d ON d.review_id = r.review_id
+GROUP BY r.review_id, m.title, c.display_name, r.rating, d.is_published, d.comment
+ORDER BY r.review_id;</code></pre>
+<pre><code class="language-text">+-------------------+----------------+--------+--------+--------------+------------------------------------+
+|       title       |  display_name  | rating | photos | is_published |              comment               |
++-------------------+----------------+--------+--------+--------------+------------------------------------+
+| Тактус-1 Перчатка | Регина Юсупова |      5 |      2 | t            | Без персональных данных, публикуем |
++-------------------+----------------+--------+--------+--------------+------------------------------------+</code></pre>
+<p>Внешние соединения с фотографиями и решением нужны потому, что у свежего
+отзыва их ещё нет, а пропасть из выдачи он не должен.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: все они модели <code>Беркут-2</code>: два в <code>MSK-SOUTH</code>, по одному в <code>NSK-SIBERIA</code>
+и <code>SPB-NEVSKY</code>; в Екатеринбурге везти нечем.</p>
+<p>Модели дронов в «Меридиане» — просто текст в <code>drones.model</code>, отдельной
+таблицы у них нет. Для связи «многие ко многим» (модуль везут несколько
+моделей, модель везёт много модулей) нужна сторона, на которую можно
+сослаться, поэтому сначала справочник моделей — из тех, что есть во флоте:</p>
+<pre><code class="language-sql">CREATE TABLE drone_models (
+    model text PRIMARY KEY
+);
+
+INSERT INTO drone_models (model)
+SELECT DISTINCT model FROM drones;</code></pre>
+<p>Таблица связи с составным ключом — пара «модуль и модель» встречается один
+раз:</p>
+<pre><code class="language-sql">CREATE TABLE module_drone_models (
+    module_id integer NOT NULL REFERENCES neuromodules (module_id),
+    model     text    NOT NULL REFERENCES drone_models (model),
+    PRIMARY KEY (module_id, model)
+);
+
+INSERT INTO module_drone_models (module_id, model)
+VALUES (16, 'Стриж-4'), (16, 'Стриж-6'), (16, 'Беркут-2'),
+       (17, 'Стриж-6'), (17, 'Беркут-2'),
+       (18, 'Беркут-2');</code></pre>
+<p>«Тактус-3 Хирург» — модуль 18. Дроны, которые могут его везти, — соединение
+таблицы связи с флотом по модели:</p>
+<pre><code class="language-sql">SELECT d.serial_no, d.model, h.code AS hub_code
+FROM module_drone_models AS mdm
+JOIN drones AS d ON d.model = mdm.model
+JOIN hubs AS h ON h.hub_id = d.hub_id
+WHERE mdm.module_id = 18
+ORDER BY d.serial_no;</code></pre>
+<pre><code class="language-text">+-------------+----------+-------------+
+|  serial_no  |  model   |  hub_code   |
++-------------+----------+-------------+
+| DR-MSK-0005 | Беркут-2 | MSK-SOUTH   |
+| DR-MSK-0006 | Беркут-2 | MSK-SOUTH   |
+| DR-NSK-0002 | Беркут-2 | NSK-SIBERIA |
+| DR-SPB-0004 | Беркут-2 | SPB-NEVSKY  |
++-------------+----------+-------------+</code></pre>
+<p>В Екатеринбурге «Тактус-3 Хирург» везти нечем. Одного схема пока не
+обещает: <code>drones.model</code> не ссылается на <code>drone_models</code>, и дрону можно
+записать модель, которой в справочнике нет. В рабочей схеме ссылку добавили
+бы и туда; таблицы «Меридиана» задачи не меняют.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: у <code>drone_models</code> — «Модели дронов флота: справочник для учёта
+совместимости с модулями»; у колонки <code>model</code> — «Модель дрона, как в
+drones.model».</p>
+<p>Описываем таблицы задачи 5 и колонку модели в таблице связи:</p>
+<pre><code class="language-sql">COMMENT ON TABLE drone_models IS 'Модели дронов флота: справочник для учёта совместимости с модулями';
+COMMENT ON TABLE module_drone_models IS 'Какие модели дронов могут везти какой нейромодуль';
+COMMENT ON COLUMN module_drone_models.model IS 'Модель дрона, как в drones.model';</code></pre>
+<p>Описания таблиц — функцией <code>obj_description</code> по каталогу <code>pg_class</code>:</p>
+<pre><code class="language-sql">SELECT c.relname AS table_name,
+       obj_description(c.oid, 'pg_class') AS description
+FROM pg_class AS c
+WHERE c.relname IN ('drone_models', 'module_drone_models')
+ORDER BY c.relname;</code></pre>
+<pre><code class="language-text">+---------------------+--------------------------------------------------------------------+
+|     table_name      |                            description                             |
++---------------------+--------------------------------------------------------------------+
+| drone_models        | Модели дронов флота: справочник для учёта совместимости с модулями |
+| module_drone_models | Какие модели дронов могут везти какой нейромодуль                  |
++---------------------+--------------------------------------------------------------------+</code></pre>
+<p>Описания колонок — функцией <code>col_description</code> по колонкам из <code>pg_attribute</code>:</p>
+<pre><code class="language-sql">SELECT a.attname AS column_name,
+       col_description(a.attrelid, a.attnum) AS description
+FROM pg_attribute AS a
+WHERE a.attrelid = 'module_drone_models'::regclass
+  AND a.attnum &gt; 0
+  AND NOT a.attisdropped
+ORDER BY a.attnum;</code></pre>
+<pre><code class="language-text">+-------------+----------------------------------+
+| column_name |           description            |
++-------------+----------------------------------+
+| module_id   |                                  |
+| model       | Модель дрона, как в drones.model |
++-------------+----------------------------------+</code></pre>
+<p>Колонке <code>module_id</code> описание не нужно: имя и ссылка на <code>neuromodules</code>
+говорят всё. Описание пишут там, где имени не хватает.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: у возврата 1 — 15 050,00, у возврата 2 — 8 900,00; хранить сумму колонкой
+не стоит: после удаления позиции хранимые 15 050,00 расходятся с суммой позиций
+8 900,00.</p>
+<p>Модуль возвратов — из главы, раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#364-%D1%81%D0%B2%D1%8F%D0%B7%D1%8C-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%B5-%D0%BA%D0%BE-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%BC">3.6.4</a>. Сумма к выплате — сколько штук
+вернули, умноженное на цену покупки позиции, по каждому возврату:</p>
+<pre><code class="language-sql">SELECT r.return_id, sum(ri.qty * i.unit_price) AS refund
+FROM returns AS r
+JOIN return_items AS ri ON ri.return_id = r.return_id
+JOIN order_items AS i ON i.order_item_id = ri.order_item_id
+GROUP BY r.return_id
+ORDER BY r.return_id;</code></pre>
+<pre><code class="language-text">+-----------+----------+
+| return_id |  refund  |
++-----------+----------+
+|         1 | 15050.00 |
+|         2 |  8900.00 |
++-----------+----------+</code></pre>
+<p>Сумма целиком выводится из позиций — это производное число, как сумма заказа в
+разделе <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>, и по умолчанию его не хранят: запрос всегда прав. Хранить
+колонкой её стоит, только если это другой факт — сколько бухгалтерия выплатила
+на деле, с вычетом за износ или доставку. Тогда колонка — запись о выплате, её
+заполняет бухгалтерия, а запрос выше становится проверкой. Вот что случится,
+если хранить:</p>
+<pre><code class="language-sql">ALTER TABLE returns ADD COLUMN refund_amount numeric(12,2);
+UPDATE returns SET refund_amount = 15050.00 WHERE return_id = 1;
+UPDATE returns SET refund_amount = 8900.00 WHERE return_id = 2;</code></pre>
+<p>Склад нашёл ошибку: крепление в первом возврате не возвращали.</p>
+<pre><code class="language-sql">DELETE FROM return_items WHERE return_id = 1 AND order_item_id = 697;</code></pre>
+<p>Сверка хранимого с выводимым — тот же приём, что для суммы заказа в
+разделе <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>:</p>
+<pre><code class="language-sql">SELECT r.return_id, r.refund_amount, sum(ri.qty * i.unit_price) AS items_sum
+FROM returns AS r
+JOIN return_items AS ri ON ri.return_id = r.return_id
+JOIN order_items AS i ON i.order_item_id = ri.order_item_id
+GROUP BY r.return_id, r.refund_amount
+HAVING r.refund_amount &lt;&gt; sum(ri.qty * i.unit_price)
+ORDER BY r.return_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+-----------+
+| return_id | refund_amount | items_sum |
++-----------+---------------+-----------+
+|         1 |      15050.00 |   8900.00 |
++-----------+---------------+-----------+</code></pre>
+<p>Хранимая сумма не заметила удаления и теперь врёт на 6150 — цену крепления.
+Если сумма — производное число, её не хранят; если запись о выплате — её
+сверяют этим запросом, а расхождение означает, что выплатили не то, что
+вернули.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задачи оставили таблицы <code>drones_flat</code> (задача 1), простыню <code>orders_flat</code>
+и её части <code>flat_clients</code>, <code>flat_orders</code>, <code>flat_modules</code>, <code>flat_lines</code>
+(задача 2), <code>review_drafts</code> (задача 3), модуль отзывов <code>module_reviews</code>,
+<code>review_photos</code>, <code>review_decisions</code> (задача 4), <code>drone_models</code>
+и <code>module_drone_models</code> вместе с их комментариями (задачи 5 и 6). Вместе
+с ними уходит модуль возвратов: глава оставила его для задачи 7, а задача
+его изменила. Порядок задают ссылки: сначала таблица, которая ссылается,
+потом та, на которую ссылаются. Благодаря <code>IF EXISTS</code> уборку можно выполнить
+после любой одной задачи и повторно. Если задачи вы не решаете, выполните её
+сразу после главы.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS drones_flat;
+DROP TABLE IF EXISTS flat_lines;
+DROP TABLE IF EXISTS flat_orders;
+DROP TABLE IF EXISTS flat_clients;
+DROP TABLE IF EXISTS flat_modules;
+DROP TABLE IF EXISTS orders_flat;
+DROP TABLE IF EXISTS review_drafts;
+DROP TABLE IF EXISTS review_decisions;
+DROP TABLE IF EXISTS review_photos;
+DROP TABLE IF EXISTS module_reviews;
+DROP TABLE IF EXISTS module_drone_models;
+DROP TABLE IF EXISTS drone_models;
+DROP TABLE IF EXISTS return_items;
+DROP TABLE IF EXISTS returns;
+DROP TABLE IF EXISTS return_reasons;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/3-write/3.6-schema-design.html">← Глава 3.6 Проектирование схемы</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

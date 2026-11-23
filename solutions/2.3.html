@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 2.3 «Подзапросы и CTE» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/2-sql/2.3-subqueries-cte.html">← Глава 2.3 Подзапросы и CTE</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-23-подзапросы-и-cte">Решения к узлу 2.3 «Подзапросы и CTE»</h1>
+<p>Глава 2.3 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#2310-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">2.3.10</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 0 строк и никакой ошибки: подзапрос без единой строки подставляет
+на своё место пустоту, а сравнение с пустотой не пропускает ни одной строки.</p>
+<pre><code class="language-sql">SELECT m.article, m.title, m.price
+FROM neuromodules AS m
+WHERE m.price &gt; (SELECT n.price FROM neuromodules AS n WHERE n.article = 'NM-7004')
+ORDER BY m.price;</code></pre>
+<pre><code class="language-text">+---------+-------+-------+
+| article | title | price |
++---------+-------+-------+
++---------+-------+-------+</code></pre>
+<p>Скалярному подзапросу запрещено возвращать больше одной строки (раздел
+<a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#231-%D1%81%D0%BA%D0%B0%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">2.3.1</a>), а ни одной — можно: на его месте окажется <code>NULL</code>. Условие
+<code>m.price &gt; NULL</code> даёт «неизвестно» для каждой позиции (узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>, раздел
+<a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>), и <code>WHERE</code> не пропускает ни одной. Опечатка в артикуле не выдаёт себя
+ошибкой: пустая выдача — её единственный след, поэтому пустой результат
+отчёта стоит проверить, прежде чем ему верить.
+Перечитать: раздел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#231-%D1%81%D0%BA%D0%B0%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">2.3.1</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: у клиента 25 — 0 и 1: подзапрос не нашёл ни одного заказа, а соединение
+насчитало одну строку; ошибается соединение.</p>
+<pre><code class="language-sql">SELECT c.client_id,
+       (SELECT count(*) FROM orders AS o WHERE o.client_id = c.client_id) AS "подзапрос",
+       count(*) AS "соединение"
+FROM clients AS c
+LEFT JOIN orders AS j ON j.client_id = c.client_id
+WHERE c.client_id IN (1, 25)
+GROUP BY c.client_id
+ORDER BY c.client_id;</code></pre>
+<pre><code class="language-text">+-----------+-----------+------------+
+| client_id | подзапрос | соединение |
++-----------+-----------+------------+
+|         1 |         4 |          4 |
+|        25 |         0 |          1 |
++-----------+-----------+------------+</code></pre>
+<p><code>LEFT JOIN</code> сохраняет клиента без заказов одной строкой с пустыми колонками
+заказа, и <code>count(*)</code> считает эту строку (узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>).
+Коррелированный подзапрос считает сами заказы клиента (раздел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#234-%D0%BA%D0%BE%D1%80%D1%80%D0%B5%D0%BB%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B2-select">2.3.4</a>): строк
+нет — ноль. Соединению нужен счёт ключа правой таблицы:</p>
+<pre><code class="language-sql">SELECT c.client_id,
+       (SELECT count(*) FROM orders AS o WHERE o.client_id = c.client_id) AS "подзапрос",
+       count(j.order_id) AS "соединение"
+FROM clients AS c
+LEFT JOIN orders AS j ON j.client_id = c.client_id
+WHERE c.client_id IN (1, 25)
+GROUP BY c.client_id
+ORDER BY c.client_id;</code></pre>
+<pre><code class="language-text">+-----------+-----------+------------+
+| client_id | подзапрос | соединение |
++-----------+-----------+------------+
+|         1 |         4 |          4 |
+|        25 |         0 |          0 |
++-----------+-----------+------------+</code></pre>
+<p>Перечитать: узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: код <code>21000</code>; отказ вызвал клиент 1: заказов у него несколько,
+а подзапрос на месте одного значения обязан вернуть не больше одной строки.</p>
+<pre><code class="language-sql">SELECT c.client_id, c.display_name,
+       (SELECT o.total_amount FROM orders AS o WHERE o.client_id = c.client_id) AS "сумма заказа"
+FROM clients AS c
+WHERE c.client_id IN (1, 25)
+ORDER BY c.client_id;</code></pre>
+<pre><code class="language-text">ERROR:  21000: more than one row returned by a subquery used as an expression</code></pre>
+<p>Клиент 25 здесь ни при чём: у него подзапрос не вернул ни одной строки, и это
+законно — на его месте была бы пустота. Ошибка та же, что в разделе <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#239-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.3.9</a>,
+только подзапрос коррелированный, и падает он на первой же строке с несколькими
+заказами. Лечится так же — агрегатом, который сворачивает заказы клиента
+в одно значение; какой взять, решает вопрос отчёта: <code>max</code> даст крупнейший
+заказ, <code>sum</code> — сумму всех.</p>
+<pre><code class="language-sql">SELECT c.client_id, c.display_name,
+       (SELECT max(o.total_amount) FROM orders AS o WHERE o.client_id = c.client_id) AS "крупнейший заказ"
+FROM clients AS c
+WHERE c.client_id IN (1, 25)
+ORDER BY c.client_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+------------------+
+| client_id | display_name  | крупнейший заказ |
++-----------+---------------+------------------+
+|         1 | Анна Смирнова |        135600.00 |
+|        25 | Юрий Бекетов  |                  |
++-----------+---------------+------------------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#239-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.3.9</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: у <code>NM-1003</code> — 33 750,00, у <code>NM-9001</code> — 4 700,00; категорий с одной
+позицией в ответе нет: единственная цена равна среднему, а не меньше его.</p>
+<p>Среднее нужно не по всему каталогу, а по категории текущей строки, значит
+подзапрос должен видеть <code>m.category_id</code> внешнего запроса — это и делает его
+коррелированным. Для каждого модуля сервер посчитает среднее его категории
+заново. Обратите внимание на разные псевдонимы <code>m</code> и <code>n</code>: без них
+<code>category_id = category_id</code> сравнивал бы колонку саму с собой и условие
+стало бы бессмысленным.</p>
+<pre><code class="language-sql">SELECT m.article, m.title, m.category_id, m.price
+FROM neuromodules AS m
+WHERE m.price &lt; (SELECT avg(n.price)
+                 FROM neuromodules AS n
+                 WHERE n.category_id = m.category_id)
+ORDER BY m.category_id, m.price;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+-------------+-----------+
+| article |           title           | category_id |   price   |
++---------+---------------------------+-------------+-----------+
+| NM-1003 | Синапс-4 Лайт             |           2 |  33750.00 |
+| NM-1001 | Синапс-3 Базовый          |           2 |  38900.00 |
+| NM-2001 | Кортекс-5 Про             |           3 | 184900.00 |
+| NM-3001 | Виталис-2 Кардио          |           4 |  74200.00 |
+| NM-4001 | Оптик-2 Ночной            |           6 |  45900.00 |
+| NM-5001 | Эхо-2 Шумодав             |           7 |  28700.00 |
+| NM-6001 | Тактус-1 Перчатка         |           8 |  19900.00 |
+| NM-6002 | Тактус-2 Полный контур    |           8 |  56300.00 |
+| NM-7001 | Ячейка-А12                |          10 |   8900.00 |
+| NM-7002 | Ячейка-А24 Долгая         |          10 |  15400.00 |
+| NM-9001 | Крепление КР-2 Затылочное |          13 |   4700.00 |
++---------+---------------------------+-------------+-----------+</code></pre>
+<p>Кортекс-5 Про за 184900 оказался «дешевле среднего» — среднее считается
+по его категории профессиональных имплантов, где остальные три позиции
+стоят от 268000. Категории с одной позицией (11, преобразователи) в ответ
+не попадают: единственная цена равна среднему, а не меньше его.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: от клиента 2 «Борис Орлов» до 246 «Фёдор Панов»; у клиента 18 две отмены,
+но <code>EXISTS</code> вернул его один раз: он проверяет факт, а не считает строки.</p>
+<p>Нужна проверка «есть ли хоть один заказ со статусом <code>cancelled</code>» — это
+<code>EXISTS</code> с коррелированным подзапросом. Статус — перечисление, значение
+пишется строкой.</p>
+<pre><code class="language-sql">SELECT c.client_id, c.display_name, c.tier
+FROM clients AS c
+WHERE EXISTS (SELECT 1
+              FROM orders AS o
+              WHERE o.client_id = c.client_id
+                AND o.status = 'cancelled')
+ORDER BY c.client_id;</code></pre>
+<pre><code class="language-text">+-----------+----------------+---------+
+| client_id |  display_name  |  tier   |
++-----------+----------------+---------+
+|         2 | Борис Орлов    | plus    |
+|         3 | Вера Ильина    | basic   |
+|         4 | Глеб Марков    | plus    |
+|        10 | Леонид Фролов  | plus    |
+|        14 | Пётр Ланской   | plus    |
+|        18 | Устин Багров   | plus    |
+|        19 | Фаина Лещенко  | basic   |
+|        23 | Шамиль Юнусов  | premium |
+|        29 | Вадим Кречет   | premium |
+|        34 | Инга Ларионова | plus    |
+|        42 | Андрей Соболев | plus    |
+|        76 | Сергей Хохлов  | basic   |
+|       152 | Георгий Жуков  | basic   |
+|       161 | Лидия Титова   | basic   |
+|       178 | Роман Жуков    | plus    |
+|       197 | Алиса Карпова  | basic   |
+|       246 | Фёдор Панов    | plus    |
++-----------+----------------+---------+</code></pre>
+<p>Отменённых заказов в базе восемнадцать, а клиентов в выдаче семнадцать:
+у Устина Багрова (клиент 18) две отмены, и <code>EXISTS</code> всё равно вернул его один
+раз — он проверяет факт, а не считает строки.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: оба дают тех же клиентов, от 2 «Борис Орлов» до 246 «Фёдор Панов»; в
+отчёте — <code>EXISTS</code>: он читается буквально и безопасен в отрицательной форме, а
+отрицание <code>IN</code> на первом же пустом значении вернёт пустоту.</p>
+<p>Вариант через <code>IN</code>: внутренний запрос один раз собирает список
+идентификаторов клиентов с отменами, внешний по нему отбирает.</p>
+<pre><code class="language-sql">SELECT c.client_id, c.display_name, c.tier
+FROM clients AS c
+WHERE c.client_id IN (SELECT o.client_id
+                      FROM orders AS o
+                      WHERE o.status = 'cancelled')
+ORDER BY c.client_id;</code></pre>
+<pre><code class="language-text">+-----------+----------------+---------+
+| client_id |  display_name  |  tier   |
++-----------+----------------+---------+
+|         2 | Борис Орлов    | plus    |
+|         3 | Вера Ильина    | basic   |
+|         4 | Глеб Марков    | plus    |
+|        10 | Леонид Фролов  | plus    |
+|        14 | Пётр Ланской   | plus    |
+|        18 | Устин Багров   | plus    |
+|        19 | Фаина Лещенко  | basic   |
+|        23 | Шамиль Юнусов  | premium |
+|        29 | Вадим Кречет   | premium |
+|        34 | Инга Ларионова | plus    |
+|        42 | Андрей Соболев | plus    |
+|        76 | Сергей Хохлов  | basic   |
+|       152 | Георгий Жуков  | basic   |
+|       161 | Лидия Титова   | basic   |
+|       178 | Роман Жуков    | plus    |
+|       197 | Алиса Карпова  | basic   |
+|       246 | Фёдор Панов    | plus    |
++-----------+----------------+---------+</code></pre>
+<p>Вариант через <code>EXISTS</code> — это решение задачи 2. Результат один и тот же,
+и в положительной форме он разойтись и не мог: <code>IN</code> даёт истину при
+совпадении, а во всех прочих случаях — ложь или «неизвестно», и <code>WHERE</code>
+отбрасывает то и другое одинаково. Пустоты в списке положительному <code>IN</code>
+не мешают; ловушка раздела <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#238-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-not-in-%D1%81-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">2.3.8</a> живёт только в отрицательной форме, где
+«неизвестно» отравляет всю цепочку <code>AND</code>. В отчёте я оставил бы <code>EXISTS</code>,
+и не ради скорости — сервер обычно выполняет оба варианта одинаково, — а ради
+привычки:
+условие «есть хотя бы одна такая строка» читается буквально, а <code>EXISTS</code>
+безопасен и в отрицательной форме, тогда как <code>NOT IN</code> при первом же <code>NULL</code>
+в подзапросе вернёт пустоту. Когда положительная и отрицательная формы
+пишутся одним инструментом, отчёт проще проверять.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: «Нейроинтерфейсы», «Сенсорика», «Энергетика» и «Аксессуары» — корни
+дерева; у <code>neuro</code> — 3 подкатегории, у <code>gear</code> — 1; <code>NOT EXISTS</code> читается проще:
+без группировки и ловушки со счётом.</p>
+<p>Категория пуста, если нет ни одного модуля с таким <code>category_id</code> —
+<code>NOT EXISTS</code> по таблице <code>neuromodules</code>. Через <code>NOT IN</code> здесь тоже сработало
+бы (<code>neuromodules.category_id</code> не допускает пустот), но правило главы —
+писать <code>NOT EXISTS</code>.</p>
+<pre><code class="language-sql">SELECT mc.category_id, mc.parent_category_id, mc.code, mc.name
+FROM module_categories AS mc
+WHERE NOT EXISTS (SELECT 1
+                  FROM neuromodules AS m
+                  WHERE m.category_id = mc.category_id)
+ORDER BY mc.category_id;</code></pre>
+<pre><code class="language-text">+-------------+--------------------+-------+-----------------+
+| category_id | parent_category_id | code  |      name       |
++-------------+--------------------+-------+-----------------+
+|           1 |                    | neuro | Нейроинтерфейсы |
+|           5 |                    | sense | Сенсорика       |
+|           9 |                    | power | Энергетика      |
+|          12 |                    | gear  | Аксессуары      |
++-------------+--------------------+-------+-----------------+</code></pre>
+<p>Те же четыре категории, что в разделе <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>, но путь к ним короче. Там пустоту
+выводили из счёта: сохраняли все категории внешним соединением, группировали
+и оставляли группы с <code>count(m.module_id) = 0</code>, помня, что <code>count(*)</code> здесь
+солжёт. <code>NOT EXISTS</code> задаёт вопрос «нет ли хоть одной позиции» напрямую: без
+группировки, без <code>HAVING</code> и без ловушки со счётом строк. Читается он проще.</p>
+<p>У всех четырёх <code>parent_category_id</code> пуст — это корни дерева категорий.
+Каталог устроен в два уровня: корневая категория («Энергетика») сама
+позиций не содержит, модули привязаны к её дочерним категориям
+(«Аккумуляторы», «Преобразователи»). Сколько подкатегорий у каждой пустой
+категории, считает коррелированный подзапрос в <code>SELECT</code>; отбор — тот же
+<code>NOT EXISTS</code>:</p>
+<pre><code class="language-sql">SELECT mc.category_id, mc.code,
+       (SELECT count(*)
+        FROM module_categories AS ch
+        WHERE ch.parent_category_id = mc.category_id) AS подкатегорий
+FROM module_categories AS mc
+WHERE NOT EXISTS (SELECT 1
+                  FROM neuromodules AS m
+                  WHERE m.category_id = mc.category_id)
+ORDER BY mc.category_id;</code></pre>
+<pre><code class="language-text">+-------------+-------+--------------+
+| category_id | code  | подкатегорий |
++-------------+-------+--------------+
+|           1 | neuro |            3 |
+|           5 | sense |            3 |
+|           9 | power |            2 |
+|          12 | gear  |            1 |
++-------------+-------+--------------+</code></pre>
+<p>У каждой пустой категории есть потомки: позиции лежат уровнем ниже. Обход
+дерева произвольной глубины — тема узла <a class="xref" href="../book/6-data/6.1-recursive.html">6.1</a>.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: у <code>basic</code> — 198 и 266, у <code>premium</code> — 31 и 54; понятнее стало немного: шаг
+один, а CTE окупается, когда шагов два и больше.</p>
+<p>Производная таблица из раздела <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#236-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B2-from">2.3.6</a> переезжает в <code>WITH</code> под именем
+<code>by_tier</code>, а основной запрос читает из неё, как из таблицы. Псевдоним
+колонкам в CTE уже не нужен снаружи: имена <code>клиентов</code> и <code>заказов</code> заданы
+внутри.</p>
+<pre><code class="language-sql">WITH by_tier AS (
+    SELECT c.tier,
+           count(DISTINCT c.client_id) AS клиентов,
+           count(o.order_id)           AS заказов
+    FROM clients AS c
+    LEFT JOIN orders AS o ON o.client_id = c.client_id
+    GROUP BY c.tier
+)
+SELECT tier AS уровень, клиентов, заказов
+FROM by_tier
+ORDER BY заказов DESC;</code></pre>
+<pre><code class="language-text">+---------+----------+---------+
+| уровень | клиентов | заказов |
++---------+----------+---------+
+| basic   |      198 |     266 |
+| plus    |       71 |     119 |
+| premium |       31 |      54 |
++---------+----------+---------+</code></pre>
+<p>Понятнее ли стало — вопрос законный: шаг здесь один, и выигрыш небольшой.
+Запрос читается сверху вниз («сначала посчитали, потом отсортировали»),
+а не с середины, но по правилу раздела <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#237-cte-%D1%82%D0%BE%D1%82-%D0%B6%D0%B5-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BD%D0%BE-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D0%BC%D1%8B%D0%B9">2.3.7</a> короткий одноразовый подзапрос
+в <code>FROM</code> тут был вполне уместен. CTE окупается, когда шагов два и больше —
+как в следующей задаче.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: последний в отчёте — клиент 8 с 293 470,00; порог — средняя выручка 203
+154,14 по 133 клиентам с доставками.</p>
+<p>Первый шаг — выручка по клиентам: сумма доставленных заказов, сгруппированная
+по <code>client_id</code>. Второй шаг использует этот результат <strong>дважды</strong>: как источник
+строк и как источник среднего в скалярном подзапросе. Именно так CTE
+выигрывает у подзапроса в <code>FROM</code>: расчёт написан один раз. Имена клиентов
+приставляются соединением.</p>
+<pre><code class="language-sql">WITH client_revenue AS (
+    SELECT o.client_id, sum(o.total_amount) AS revenue
+    FROM orders AS o
+    WHERE o.status = 'delivered'
+    GROUP BY o.client_id
+)
+SELECT c.client_id, c.display_name, r.revenue
+FROM client_revenue AS r
+JOIN clients AS c ON c.client_id = r.client_id
+WHERE r.revenue &gt; (SELECT avg(revenue) FROM client_revenue)
+ORDER BY r.revenue DESC;</code></pre>
+<pre><code class="language-text">+-----------+------------------+------------+
+| client_id |   display_name   |  revenue   |
++-----------+------------------+------------+
+|        52 | Олег Игнатов     | 1429600.00 |
+|         7 | Жанна Белова     | 1390300.00 |
+|       114 | Роман Абрамов    | 1211000.00 |
+|        24 | Эльвира Ганц     | 1179150.00 |
+|        21 | Цветана Ким      | 1095150.00 |
+|       176 | Даниил Уваров    | 1093600.00 |
+|         9 | Ксения Рыбак     | 1009490.00 |
+|        11 | Мария Тарасова   |  818650.00 |
+|        14 | Пётр Ланской     |  731980.00 |
+|       145 | Ева Карпова      |  713250.00 |
+|        20 | Харитон Мазур    |  696950.00 |
+|        15 | Регина Юсупова   |  688650.00 |
+|       238 | Михаил Лебедев   |  684000.00 |
+|        17 | Тамара Ежова     |  651900.00 |
+|       207 | Мирослава Быкова |  568400.00 |
+|        16 | Семён Дроздов    |  492480.00 |
+|         6 | Егор Павлов      |  469400.00 |
+|       269 | Ульяна Фомина    |  425500.00 |
+|        12 | Никита Седов     |  419170.00 |
+|        18 | Устин Багров     |  384120.00 |
+|        83 | Варвара Титова   |  380100.00 |
+|        19 | Фаина Лещенко    |  353050.00 |
+|         5 | Дарья Кузьмина   |  346600.00 |
+|         3 | Вера Ильина      |  342850.00 |
+|         8 | Иван Гордеев     |  293470.00 |
++-----------+------------------+------------+</code></pre>
+<p>Порог можно увидеть, заменив основной запрос на агрегат по тому же CTE:</p>
+<pre><code class="language-sql">WITH client_revenue AS (
+    SELECT o.client_id, sum(o.total_amount) AS revenue
+    FROM orders AS o
+    WHERE o.status = 'delivered'
+    GROUP BY o.client_id
+)
+SELECT count(*) AS клиентов, round(avg(revenue), 2) AS средняя
+FROM client_revenue;</code></pre>
+<pre><code class="language-text">+----------+-----------+
+| клиентов |  средняя  |
++----------+-----------+
+|      133 | 203154.14 |
++----------+-----------+</code></pre>
+<p>Среднее здесь — по 133 клиентам с выручкой, то есть с доставками. Клиенты
+без единого доставленного заказа в <code>client_revenue</code> не попадают и среднее
+не занижают; если бы задача требовала считать их за ноль, первый шаг
+пришлось бы строить от <code>clients</code> через <code>LEFT JOIN</code>.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: совпадают: самый дешёвый в обоих — <code>NM-7003</code> за 27 600,00, и наборы равны
+— по 18 позиций; разошлись бы формы при пустой цене в первом поколении или если
+бы первого поколения не было вовсе.</p>
+<p>Первое поколение — четыре позиции, самая дорогая из них Тактус-1 Перчатка
+за 19900. <code>&gt; ALL</code> сравнивает цену с каждой из четырёх, скалярный подзапрос
+с <code>max</code> — с одним числом 19900. Условия математически равносильны, пока
+в подзапросе нет пустот и он вернул хотя бы одну строку; <code>price</code> пустой быть
+не может, а позиции первого поколения в каталоге есть, так что здесь они
+совпадают в точности. Через <code>ALL</code>:</p>
+<pre><code class="language-sql">SELECT m.article, m.title, m.price
+FROM neuromodules AS m
+WHERE m.price &gt; ALL (SELECT n.price FROM neuromodules AS n WHERE n.generation = 1)
+ORDER BY m.price
+LIMIT 4;</code></pre>
+<pre><code class="language-text">+---------+--------------------+----------+
+| article |       title        |  price   |
++---------+--------------------+----------+
+| NM-7003 | Ячейка-А48 Экстрим | 27600.00 |
+| NM-5001 | Эхо-2 Шумодав      | 28700.00 |
+| NM-1003 | Синапс-4 Лайт      | 33750.00 |
+| NM-1001 | Синапс-3 Базовый   | 38900.00 |
++---------+--------------------+----------+</code></pre>
+<p>Через скалярный подзапрос:</p>
+<pre><code class="language-sql">SELECT m.article, m.title, m.price
+FROM neuromodules AS m
+WHERE m.price &gt; (SELECT max(n.price) FROM neuromodules AS n WHERE n.generation = 1)
+ORDER BY m.price
+LIMIT 4;</code></pre>
+<pre><code class="language-text">+---------+--------------------+----------+
+| article |       title        |  price   |
++---------+--------------------+----------+
+| NM-7003 | Ячейка-А48 Экстрим | 27600.00 |
+| NM-5001 | Эхо-2 Шумодав      | 28700.00 |
+| NM-1003 | Синапс-4 Лайт      | 33750.00 |
+| NM-1001 | Синапс-3 Базовый   | 38900.00 |
++---------+--------------------+----------+</code></pre>
+<p>Первые четыре строки совпали; чтобы убедиться, что совпадают и целые
+наборы, сравним их размеры одним запросом:</p>
+<pre><code class="language-sql">SELECT count(*) AS через_all,
+       (SELECT count(*)
+        FROM neuromodules AS n
+        WHERE n.price &gt; (SELECT max(g.price)
+                         FROM neuromodules AS g
+                         WHERE g.generation = 1)) AS через_max
+FROM neuromodules AS m
+WHERE m.price &gt; ALL (SELECT g.price FROM neuromodules AS g WHERE g.generation = 1);</code></pre>
+<pre><code class="language-text">+-----------+-----------+
+| через_all | через_max |
++-----------+-----------+
+|        18 |        18 |
++-----------+-----------+</code></pre>
+<p>По 18 позиций из 24: всё, что дороже 19900. Разница между формами проявилась бы
+в двух случаях. Первый — в первом поколении нашлась позиция с пустой ценой:
+<code>max</code> её пропустил бы, а <code>&gt; ALL</code> не вернул бы ни одной строки. Для позиции
+дешевле хотя бы одной из непустых цен поколения цепочка <code>AND</code> ложна, а у всех
+прочих истинные сравнения складываются с «неизвестно» от <code>price &gt; NULL</code> и дают
+«неизвестно». Ни то ни другое <code>WHERE</code> не пропускает — тот же механизм, что у
+<code>NOT IN</code> в разделе <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#238-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-not-in-%D1%81-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">2.3.8</a>. Второй случай — первого поколения в каталоге нет
+вовсе. <code>&gt; ALL</code> по пустому набору истинно для каждой строки и вернёт все 24
+позиции, а <code>max</code> по пустому набору даёт <code>NULL</code>, и сравнение с ним не пропустит
+ни одной. Вариант с <code>max</code> к тому же читается однозначнее: «дороже самого
+дорогого».</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: запрос коллеги даёт 0 строк: у 345 доставок дроном <code>courier_id</code> пуст,
+и сравнение с пустотой истинным не бывает; <code>NOT EXISTS</code> находит курьера 20,
+«Валентин Сурок».</p>
+<p>Запрос коллеги:</p>
+<pre><code class="language-sql">SELECT e.employee_id, e.full_name
+FROM employees AS e
+WHERE e.role = 'courier'
+  AND e.employee_id NOT IN (SELECT dl.courier_id FROM deliveries AS dl)
+ORDER BY e.employee_id;</code></pre>
+<pre><code class="language-text">+-------------+-----------+
+| employee_id | full_name |
++-------------+-----------+
++-------------+-----------+</code></pre>
+<p>Это ловушка раздела <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#238-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-not-in-%D1%81-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">2.3.8</a> с другой стороны. Там пустоты в список приносили
+курьерские доставки без дрона, здесь — доставки дроном без курьера, и их
+большинство:</p>
+<pre><code class="language-sql">SELECT count(*) AS всего, count(courier_id) AS с_курьером,
+       count(*) - count(courier_id) AS без_курьера
+FROM deliveries;</code></pre>
+<pre><code class="language-text">+-------+------------+-------------+
+| всего | с_курьером | без_курьера |
++-------+------------+-------------+
+|   401 |         56 |         345 |
++-------+------------+-------------+</code></pre>
+<p>Для курьера, который ничего не возил, цепочка <code>employee_id &lt;&gt; v1 AND …</code>
+встречает сравнение с <code>NULL</code> триста сорок пять раз, каждое даёт «неизвестно»,
+и <code>WHERE</code> строку не пропускает. Исправление — <code>NOT EXISTS</code>: подзапрос ищет
+доставку этого курьера по равенству, а пустой <code>courier_id</code> просто ни с кем
+не совпадает.</p>
+<pre><code class="language-sql">SELECT e.employee_id, e.full_name
+FROM employees AS e
+WHERE e.role = 'courier'
+  AND NOT EXISTS (SELECT 1
+                  FROM deliveries AS dl
+                  WHERE dl.courier_id = e.employee_id)
+ORDER BY e.employee_id;</code></pre>
+<pre><code class="language-text">+-------------+----------------+
+| employee_id |   full_name    |
++-------------+----------------+
+|          20 | Валентин Сурок |
++-------------+----------------+</code></pre>
+<p>Отбор <code>dl.courier_id IS NOT NULL</code> внутри <code>NOT IN</code> тоже вернул бы эту строку,
+но держался бы на знании о данных (раздел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#238-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-not-in-%D1%81-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">2.3.8</a>), а <code>NOT EXISTS</code> от него
+не зависит.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/2-sql/2.3-subqueries-cte.html">← Глава 2.3 Подзапросы и CTE</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

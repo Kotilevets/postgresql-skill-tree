@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.4 «Надёжная запись: повтор транзакций и гонки» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.4-robust-crud.html">← Глава 7.4 Надёжная запись</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-74-надёжная-запись-повтор-транзакций-и-гонки">Решения к узлу 7.4 «Надёжная запись: повтор транзакций и гонки»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе со своей
+уборкой: клиента <code>CRM-9001</code> и модулей NM-7009 и NM-7010 в ней нет, остаток
+модуля 5 равен шести (расшифровки двух сессий его списывали, и глава каждый
+раз возвращала исходное число), все <code>SET</code> сброшены. То, что меняют сами
+решения, возвращает раздел «Уборка» в конце файла. Задача 6 списывает с остатка,
+который оставила задача 2, а задачи 4 и 7 берут очередь, которую оставила
+задача 3; остальные задачи берутся отдельно.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#749-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.4.9</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>idle_in_transaction_session_timeout</code> = 0 — ограничитель не выставлен.</p>
+<pre><code class="language-sql">SHOW idle_in_transaction_session_timeout;</code></pre>
+<pre><code class="language-text">+-------------------------------------+
+| idle_in_transaction_session_timeout |
++-------------------------------------+
+| 0                                   |
++-------------------------------------+</code></pre>
+<p>Ноль у ограничителей времени значит «без предела»: соединение, которое
+открыло транзакцию и замолчало, сервер не оборвёт никогда. Оно ничего
+не выполняет, но держит блокировки взятых строк и мешает уборке старых версий
+строк. Книжный сервер так и оставлен, а на рабочем этот ограничитель
+выставляют. Перечитать: раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: сервер ответит кодом <code>22012</code>, и каждый повтор вернёт ту же ошибку.</p>
+<pre><code class="language-sql">SELECT article, 100 * 4 / stock_qty AS pct
+FROM neuromodules
+WHERE article = 'NM-2003';</code></pre>
+<pre><code class="language-text">ERROR:  22012: division by zero</code></pre>
+<p>Модуль NM-2003 распродан (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3</a>), его остаток — ноль, и делить на него
+нельзя. Кода <code>22012</code> в таблице раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a> нет, но решает класс: <code>22</code>, как
+и <code>23</code>, означает «неверны данные», а не «не сложились обстоятельства».
+Через секунду остаток сам не появится, и повторы только отложат тот же отказ.
+Такую ошибку отдают сразу, а запрос чинят: нулевой остаток отсекают условием.
+Перечитать: раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: не нужна: команда сама блокирует строку, а дождавшись чужой фиксации,
+считает новое значение по свежей версии строки.</p>
+<p>На <code>READ COMMITTED</code> команда, которая меняет строку, натыкается на строку,
+занятую чужой транзакцией, ждёт её конца, а затем берёт только что
+зафиксированную версию и заново проверяет по ней своё <code>WHERE</code> (узел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>).
+Поэтому вторая сессия вычитает единицу из остатка, который записала первая,
+и условие на остаток проверяется на нём же. В схеме «прочитать — посчитать —
+записать» число считает приложение по старому чтению, и без <code>FOR UPDATE</code>
+между чтением и записью вклинивается чужая транзакция. Перечитать: узел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>,
+раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: обе попытки вернули <code>order_id</code> = 440 (номер может отличаться, если
+вставки уже срывались); позиция в заказе 1, сумма позиций — 67500.00, как
+в шапке.</p>
+<p>Ключ идемпотентности у заказа — не <code>order_id</code> (его выдаёт база, приложение его
+ещё не знает), а идентификатор, который приложение генерирует <strong>до</strong> отправки
+запроса и повторяет при каждом повторе. Назовём его <code>request_key</code>. Порядок тот
+же, что в разделе <a class="xref" href="../book/7-dev/7.4-robust-crud.html#747-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.4.7</a>: сначала ограничение <code>UNIQUE</code> в схеме, потом
+<code>ON CONFLICT</code> в коде. Присваивание в <code>DO UPDATE</code> бессмысленно, но нужно — иначе
+повтор не вернёт строку (ловушка <code>DO NOTHING</code> из раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#741-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%BE%D1%81%D1%82%D1%8C-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D0%BE%D0%B7%D0%B4%D0%B0%D0%B2%D0%B0%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8C">7.4.1</a>).</p>
+<pre><code class="language-sql">ALTER TABLE orders ADD COLUMN request_key text UNIQUE;</code></pre>
+<p>Заказ — это шапка и позиции, и итог в шапке обязан равняться сумме позиций,
+как в решении тикета из раздела <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a>. Поэтому повторять надо оба шага,
+и оба должны быть идемпотентными: шапку защищает <code>request_key</code>, позицию —
+ограничение <code>order_items_order_module_uniq</code> на паре «заказ + модуль», которое
+в схеме уже есть. Клиент берёт две штуки модуля 3 по 33 750, итог — 67 500.
+Первая попытка:</p>
+<pre><code class="language-sql">BEGIN;
+
+INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at, request_key)
+VALUES (11, 6, 'created', 67500.00,
+        TIMESTAMPTZ '2026-08-25 12:00:00+03', TIMESTAMPTZ '2026-08-25 12:00:00+03',
+        'app-7f3a-0001')
+ON CONFLICT (request_key) DO UPDATE SET updated_at = EXCLUDED.updated_at
+RETURNING order_id, request_key, status, total_amount;</code></pre>
+<pre><code class="language-text">+----------+---------------+---------+--------------+
+| order_id |  request_key  | status  | total_amount |
++----------+---------------+---------+--------------+
+|      440 | app-7f3a-0001 | created |     67500.00 |
++----------+---------------+---------+--------------+</code></pre>
+<p>Номер заказа позиция берёт не из <code>currval</code>, как в <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a>, а по ключу запроса.
+При повторе вставка шапки всё равно возьмёт у последовательности новый номер
+и сожжёт его — строка-то не вставится, — и <code>currval</code> вернул бы этот сгоревший
+номер, а не номер нашего заказа.</p>
+<pre><code class="language-sql">INSERT INTO order_items (order_id, module_id, qty, unit_price)
+SELECT o.order_id, 3, 2, 33750.00
+FROM orders AS o
+WHERE o.request_key = 'app-7f3a-0001'
+ON CONFLICT (order_id, module_id) DO NOTHING;
+
+COMMIT;</code></pre>
+<p>Повтор — буквально те же команды:</p>
+<pre><code class="language-sql">BEGIN;
+
+INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at, request_key)
+VALUES (11, 6, 'created', 67500.00,
+        TIMESTAMPTZ '2026-08-25 12:00:00+03', TIMESTAMPTZ '2026-08-25 12:00:00+03',
+        'app-7f3a-0001')
+ON CONFLICT (request_key) DO UPDATE SET updated_at = EXCLUDED.updated_at
+RETURNING order_id, request_key, status, total_amount;</code></pre>
+<pre><code class="language-text">+----------+---------------+---------+--------------+
+| order_id |  request_key  | status  | total_amount |
++----------+---------------+---------+--------------+
+|      440 | app-7f3a-0001 | created |     67500.00 |
++----------+---------------+---------+--------------+</code></pre>
+<pre><code class="language-sql">INSERT INTO order_items (order_id, module_id, qty, unit_price)
+SELECT o.order_id, 3, 2, 33750.00
+FROM orders AS o
+WHERE o.request_key = 'app-7f3a-0001'
+ON CONFLICT (order_id, module_id) DO NOTHING;
+
+COMMIT;</code></pre>
+<p>Тот же номер заказа, что и в первой попытке, — второй заказ не появился.
+Не задвоилась и позиция, и итог по-прежнему сходится с позициями:</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount,
+       count(*) AS items, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+WHERE o.request_key = 'app-7f3a-0001'
+GROUP BY o.order_id, o.total_amount;</code></pre>
+<pre><code class="language-text">+----------+--------------+-------+-----------+
+| order_id | total_amount | items | items_sum |
++----------+--------------+-------+-----------+
+|      440 |     67500.00 |     1 |  67500.00 |
++----------+--------------+-------+-----------+</code></pre>
+<p>Колонка <code>request_key</code> оставлена допускающей <code>NULL</code>: у старых заказов ключа
+нет, а <code>UNIQUE</code> на <code>NULL</code> не срабатывает, поэтому старые строки друг с другом
+не конфликтуют.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: в условии — <code>stock_qty &gt;= 4</code>: первое списание оставило остаток 2, второе
+вернуло 0 строк — товара не хватило.</p>
+<p>Число штук становится параметром в двух местах сразу: в вычитании и в условии.
+Условие <code>stock_qty &gt;= 4</code> — это проверка «хватает ли», выполненная сервером в
+момент записи, уже под блокировкой строки. Если написать только
+<code>stock_qty &gt;= 1</code>, при остатке 2 команда пройдёт и остаток станет отрицательным —
+точнее, упадёт на <code>CHECK</code>, но это уже ошибка вместо ответа. Списываем четыре
+штуки модуля 5 из шести:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 4
+WHERE module_id = 5 AND stock_qty &gt;= 4
+RETURNING module_id, article, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+---------+-----------+
+| module_id | article | stock_qty |
++-----------+---------+-----------+
+|         5 | NM-2002 |         2 |
++-----------+---------+-----------+</code></pre>
+<p>Ещё четыре при остатке 2 — ноль строк, и это ответ «не хватило», без чтения и
+без ошибки:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 4
+WHERE module_id = 5 AND stock_qty &gt;= 4
+RETURNING module_id, article, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+---------+-----------+
+| module_id | article | stock_qty |
++-----------+---------+-----------+
++-----------+---------+-----------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: 5 строк, от 10 до 33: <code>LIMIT 5</code>, <code>FOR UPDATE SKIP LOCKED</code> и перевод
+взятых заказов в <code>assembling</code> до <code>COMMIT</code>.</p>
+<p>Три условия из раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#744-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-skip-locked">7.4.4</a>: <code>LIMIT 5</code>, <code>FOR UPDATE SKIP LOCKED</code> и транзакция,
+которая держит блокировку, пока пачка не обработана. Потоки, пришедшие в это
+время, пропустят занятые пять строк и возьмут следующие. Перед фиксацией
+обработчик переводит взятые заказы в <code>assembling</code>, чтобы после <code>COMMIT</code> их не
+взял никто другой.</p>
+<pre><code class="language-sql">BEGIN;
+SELECT order_id, status
+FROM orders
+WHERE status = 'paid'
+ORDER BY order_id
+LIMIT 5
+FOR UPDATE SKIP LOCKED;</code></pre>
+<pre><code class="language-text">+----------+--------+
+| order_id | status |
++----------+--------+
+|       10 | paid   |
+|       13 | paid   |
+|       17 | paid   |
+|       30 | paid   |
+|       33 | paid   |
++----------+--------+</code></pre>
+<pre><code class="language-sql">UPDATE orders
+SET status = 'assembling', updated_at = TIMESTAMPTZ '2026-08-25 12:05:00+03'
+WHERE order_id IN (10, 13, 17, 30, 33)
+RETURNING order_id, status;
+COMMIT;</code></pre>
+<pre><code class="language-text">+----------+------------+
+| order_id |   status   |
++----------+------------+
+|       10 | assembling |
+|       13 | assembling |
+|       17 | assembling |
+|       30 | assembling |
+|       33 | assembling |
++----------+------------+</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: до конца транзакции A: пачку от 37 до 429 B получил только после
+<code>ROLLBACK</code> у A; длину ожидания решает то, как долго A держит пачку.</p>
+<p>Без <code>SKIP LOCKED</code> второй обработчик выполняет тот же запрос, доходит до первой
+строки, которую держит первый, и останавливается на ней — ровно так, как B
+в первой расшифровке узла <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>. Очередь — оплаченные заказы, которые оставила
+задача 3:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT order_id FROM orders WHERE status = 'paid'
+[A] ORDER BY order_id LIMIT 5 FOR UPDATE;
+[A] | order_id |
+[A] |       37 |
+[A] |       50 |
+[A] |       53 |
+[A] |       57 |
+[A] |      429 |
+
+[B] BEGIN;
+[B] SELECT order_id FROM orders WHERE status = 'paid'
+[B] ORDER BY order_id LIMIT 5 FOR UPDATE;
+
+[A] ROLLBACK;
+
+[B] | order_id |
+[B] |       37 |
+[B] |       50 |
+[B] |       53 |
+[B] |       57 |
+[B] |      429 |
+[B] ROLLBACK;</code></pre>
+<p>Ответ B напечатан после <code>ROLLBACK</code> у A: до тех пор B стоял на заказе 37. Ждёт он
+<strong>до конца транзакции первого обработчика</strong>: <code>COMMIT</code> или <code>ROLLBACK</code>, и ничего
+другого. Длина ожидания зависит не от запроса, а от того, сколько первый поток
+делает между «взял пачку» и «зафиксировал»; если он ушёл во внешний сервис на
+минуту — минуту стоит и второй. Откат вернул B ту же пачку; дождавшись же
+<code>COMMIT</code> пачки, переведённой в <code>assembling</code>, второй поток перечитает строки,
+которые держал первый, отбросит их и продолжит поиск дальше по индексу — и
+получит следующие пять заказов. Ответ верный, вред — в ожидании: всё время
+работы первого второй стоял, то есть работал один поток из двух.</p>
+<p>Само ожидание обрывают два параметра, и меряют они разное.
+<code>lock_timeout</code> считает только ожидание чужой блокировки и отдаёт <code>55P03</code>
+(задача 5); <code>statement_timeout</code> считает команду целиком вместе
+с ожиданием и отдаёт <code>57014</code> (задача 7). В «Меридиане» оба равны
+нулю, поэтому по умолчанию верхней границы у ожидания нет вовсе.
+Есть и третий выход, который сервер находит сам: если ожидание
+замкнулось в круг, через <code>deadlock_timeout</code> (по умолчанию <code>1s</code>) одну
+из транзакций снимает взаимоблокировка с кодом <code>40P01</code>.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: в обоих способах B получает код <code>55P03</code>: с <code>lock_timeout</code> — через 200 мс
+ожидания, с <code>NOWAIT</code> — сразу.</p>
+<p>Оба способа требуют двух сессий: A держит строку, B подходит. В одной сессии
+код <code>55P03</code> не воспроизвести — свои собственные блокировки сессии не мешают.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT module_id FROM neuromodules WHERE module_id = 5 FOR UPDATE;
+[A] | module_id |
+[A] |         5 |
+
+[B] SET lock_timeout = '200ms';
+[B] SELECT module_id FROM neuromodules WHERE module_id = 5 FOR UPDATE;
+[B] ERROR:  55P03: canceling statement due to lock timeout
+[B] RESET lock_timeout;
+[B] SELECT module_id FROM neuromodules WHERE module_id = 5 FOR UPDATE NOWAIT;
+[B] ERROR:  55P03: could not obtain lock on row in relation "neuromodules"
+
+[A] ROLLBACK;</code></pre>
+<p>Первый отказ B получил, простояв 200 мс, второй — не вставая в очередь вовсе:
+<code>NOWAIT</code> не ждёт, и предел ему не нужен, поэтому B снял его командой <code>RESET</code>
+до второго запроса. Тексты отказов разные, код один, и для приложения важен
+именно код: обе ошибки означают «занято, повтори позже». Настройка сеансовая:
+<code>RESET</code> вернул её к нулю, а в сеансе A её не было вовсе.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: в одиночку воспроизводятся коды <code>57014</code>, <code>23505</code>, <code>23503</code>, <code>23514</code>
+и <code>22P02</code>; три кода одновременности требуют двух сессий.</p>
+<p>Первые три кода — про одновременность, в одиночной сессии их не получить.</p>
+<p><strong><code>40001</code></strong> — вторая расшифровка раздела <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>: A открывает транзакцию
+<code>REPEATABLE READ</code>, читает остаток модуля, B тем временем меняет и фиксирует ту
+же строку, A пробует её изменить —
+<code>could not serialize access due to concurrent update</code>.</p>
+<p><strong><code>40P01</code></strong> — расшифровка раздела <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#426-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0">4.2.6</a> «Взаимоблокировка»: A изменяет
+модуль 1, B — модуль 2, затем A тянется к модулю 2, а B — к модулю 1.
+Через секунду сервер снимает одну из транзакций с <code>deadlock detected</code>.</p>
+<p><strong><code>55P03</code></strong> — раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a> и задача 5: <code>FOR UPDATE NOWAIT</code> или <code>lock_timeout</code> на
+строке, которую держит другая сессия.</p>
+<p>Остальные пять воспроизводятся в одиночку.</p>
+<p><strong><code>57014</code></strong> — команда дольше <code>statement_timeout</code>:</p>
+<pre><code class="language-sql">SET statement_timeout = '150ms';</code></pre>
+<pre><code class="language-sql">SELECT pg_sleep(2);</code></pre>
+<pre><code class="language-text">ERROR:  57014: canceling statement due to statement timeout</code></pre>
+<pre><code class="language-sql">RESET statement_timeout;</code></pre>
+<p><strong><code>23505</code></strong> — второй модуль с артикулом, который уже есть в каталоге:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules (category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (3, 'NM-2002', 'Кортекс-5 Ультра, повтор', 5, 268000.00, 10, DATE '2026-08-25');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "neuromodules_article_key"
+DETAIL:  Key (article)=(NM-2002) already exists.</code></pre>
+<p><strong><code>23503</code></strong> — заказ от клиента, которого нет:</p>
+<pre><code class="language-sql">INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at)
+VALUES (999, 1, 'created', 0,
+        TIMESTAMPTZ '2026-08-25 12:10:00+03', TIMESTAMPTZ '2026-08-25 12:10:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23503: insert or update on table "orders" violates foreign key constraint "orders_client_id_fkey"
+DETAIL:  Key (client_id)=(999) is not present in table "clients".</code></pre>
+<p><strong><code>23514</code></strong> — списание без условия <code>stock_qty &gt;= N</code>: остаток модуля 5 после
+задачи 2 равен двум, минус десять — отрицательное число, и его останавливает
+<code>CHECK</code>:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 10 WHERE module_id = 5;</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "neuromodules" violates check constraint "neuromodules_stock_nonneg_chk"
+DETAIL:  Failing row contains (5, 3, NM-2002, Кортекс-5 Ультра, 5, 268000.00, 15.40, -8, t, 2025-11-23).</code></pre>
+<p><strong><code>22P02</code></strong> — приложение подставило в фильтр номер тикета вместо числа:</p>
+<pre><code class="language-sql">SELECT order_id, status FROM orders WHERE order_id = 'MER-10';</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type integer: "MER-10"</code></pre>
+<p>Таблица раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a> подтверждается: последние четыре ошибки при повторе
+вернутся ровно в том же виде, потому что дело в данных, а не в обстоятельствах;
+<code>57014</code> повторять можно, но сперва стоит понять, почему команда шла так долго.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: с <code>statement_timeout</code> поток B через полсекунды получает код <code>57014</code>
+и уходит без работы; с <code>SKIP LOCKED</code> он сразу берёт следующий заказ.</p>
+<p>Пока A держит голову очереди, B подходит к ней дважды: сначала так, как
+работали три ждущих потока, но с ограничителем, затем — с <code>SKIP LOCKED</code>.
+Очередь — оплаченные заказы, которые оставила задача 3.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT order_id FROM orders WHERE status = 'paid'
+[A] ORDER BY order_id LIMIT 1 FOR UPDATE;
+[A] | order_id |
+[A] |       37 |
+
+[B] SET statement_timeout = '500ms';
+[B] SELECT order_id FROM orders WHERE status = 'paid'
+[B] ORDER BY order_id LIMIT 1 FOR UPDATE;
+[B] ERROR:  57014: canceling statement due to statement timeout
+[B] SELECT order_id FROM orders WHERE status = 'paid'
+[B] ORDER BY order_id LIMIT 1 FOR UPDATE SKIP LOCKED;
+[B] | order_id |
+[B] |       50 |
+[B] RESET statement_timeout;
+
+[A] ROLLBACK;</code></pre>
+<p><code>statement_timeout</code> ограничивает время одной команды и ничего не делает
+с причиной ожидания: B простоял полсекунды и ушёл с <code>57014</code>, не взяв работы,
+а повторив запрос, встал бы за той же строкой — A её ещё держит. Работал бы
+по-прежнему один поток, только к нему добавились бы отменённые запросы
+и повторы. <code>SKIP LOCKED</code> меняет не длительность ожидания, а его причину:
+занятую строку B пропустил и сразу получил другую работу. Тайм-аут остаётся
+тем, чем должен быть, — страховкой от действительно зависшей команды, а не
+средством распараллеливания. Полсекунды здесь — чтобы опыт не ждал;
+в настоящем обработчике предел измеряют секундами.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: минутная транзакция держит блокировки строк и снимок, а при обрыве
+соединения внешнее действие повторится; её режут на две короткие и вызывают
+сервис между ними, с ключом идемпотентности.</p>
+<p>Опасно тремя вещами. Блокировки строк живут до <code>COMMIT</code>: минуту заказы
+недоступны всем остальным, включая администратора, который хочет отменить заказ,
+и это ожидание не видно ни в одном журнале — оно выглядит как «база тормозит».
+Открытая транзакция держит снимок и мешает уборке старых версий строк (раздел
+<a class="xref" href="../book/7-dev/7.4-robust-crud.html#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a>, <code>idle_in_transaction_session_timeout</code>); при сотнях обработчиков сервер
+обрастает мусором. И главное — внешний сервис может не ответить, а соединение
+оборваться: тогда транзакция откатится, заказы вернутся в <code>paid</code>, и сосед
+возьмёт их заново, при том что внешний сервис своё действие уже выполнил.</p>
+<p>Перестроить — разрезать одну длинную транзакцию на две короткие и вынести
+ожидание между ними. Первая: взять пачку через <code>FOR UPDATE SKIP LOCKED</code>, сразу
+перевести её в промежуточный статус вроде <code>assembling</code> и зафиксировать —
+миллисекунды, блокировок дальше нет. Затем без транзакции сходить во внешний
+сервис. Вторая транзакция: записать результат, перевести заказ дальше по
+статусам. Для ключа запроса во внешний сервис использовать <code>order_id</code> — тогда
+повтор после обрыва не создаст второе действие на той стороне (та же
+идемпотентность, что в задаче 1, только на чужом сервисе). Заказы, зависшие в
+промежуточном статусе дольше разумного, ищет отдельный сторож по <code>updated_at</code> и
+возвращает в очередь.</p>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: 2 строки: у «NM-1003» — <code>UPDATE</code> с 210 на 205, у «NM-7011» — <code>INSERT</code>
+с остатком 30; NM-1002 не изменилась. Одновременные загрузчики проиграли бы
+гонку за новый артикул, как <code>MERGE</code> раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>.</p>
+<p>Пачка склада становится источником <code>MERGE</code> — здесь она записана списком
+<code>VALUES</code> в <code>WITH</code>. Модуль NM-1002 пришёл с тем же остатком 88, NM-1003 —
+с новым, NM-7011 в каталоге нет. Условие <code>AND n.stock_qty &lt;&gt; f.stock_qty</code>
+в ветке <code>WHEN MATCHED</code> не трогает строки, где ничего не изменилось:
+такая строка не попадает ни в одну ветку и не возвращается. Отчёт «что
+сделано» даёт <code>merge_action()</code> в <code>RETURNING</code>, а <code>old</code> и <code>new</code> показывают
+остаток до и после. Порядок строк <code>RETURNING</code> не обещан, поэтому <code>MERGE</code>
+завёрнут в <code>WITH</code>, а порядок задаёт внешний запрос:</p>
+<pre><code class="language-sql">WITH feed (article, title, price, stock_qty) AS (
+    VALUES ('NM-1002', 'Синапс-4 Базовый', 52400.00,  88),
+           ('NM-1003', 'Синапс-4 Лайт',    33750.00, 205),
+           ('NM-7011', 'Ячейка-А240',      41900.00,  30)
+), loaded AS (
+    MERGE INTO neuromodules AS n
+    USING feed AS f ON n.article = f.article
+    WHEN MATCHED AND n.stock_qty &lt;&gt; f.stock_qty THEN
+        UPDATE SET stock_qty = f.stock_qty
+    WHEN NOT MATCHED THEN
+        INSERT (category_id, article, title, generation, price, stock_qty,
+                is_certified, released_at)
+        VALUES (10, f.article, f.title, 4, f.price, f.stock_qty, false,
+                DATE '2026-08-25')
+    RETURNING merge_action() AS действие, n.article,
+              old.stock_qty AS было, new.stock_qty AS стало
+)
+SELECT действие, article, было, стало FROM loaded ORDER BY article;</code></pre>
+<pre><code class="language-text">+----------+---------+------+-------+
+| действие | article | было | стало |
++----------+---------+------+-------+
+| UPDATE   | NM-1003 |  210 |   205 |
+| INSERT   | NM-7011 |      |    30 |
++----------+---------+------+-------+</code></pre>
+<p>У вставленной строки <code>было</code> пусто: прежней строки нет. NM-1002 в отчёте нет —
+её остаток совпал.</p>
+<p>Запускать этот запрос сразу с нескольких экземпляров загрузчика нельзя
+по причине, разобранной в разделе <a class="xref" href="../book/7-dev/7.4-robust-crud.html#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>. Экземпляры, одновременно
+загружающие пачку с одним и тем же новым артикулом, выберут ветку
+<code>WHEN NOT MATCHED</code> каждый по своему снимку, и все, кроме одного, получат
+<code>23505</code> после ожидания. Там, где один ключ вставляют наперегонки, пишут
+<code>INSERT … ON CONFLICT … DO UPDATE</code>: он ждёт так же, но после ожидания
+переходит на обновление. Загрузка склада устроена иначе: её выполняет один
+процесс раз в час, одновременности нет, и сила <code>MERGE</code> — несколько веток
+с условиями и отчёт о каждой строке — здесь к месту.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Решения добавили заказам колонку <code>request_key</code>, заказ с ней и его позицию
+(задача 1), списали четыре штуки модуля 5 (задача 2), перевели пять заказов
+в <code>assembling</code> (задача 3), загрузили модуль NM-7011 и сменили остаток NM-1003
+(задача 9) и сдвинули счётчики заказов, позиций и модулей — номер берут
+и отбитые вставки задачи 6. Возвращаем исходные значения. Заказ задачи 1
+находим по моменту оформления —
+колонки <code>request_key</code> может уже не быть, если задача не решалась, — а его
+позицию удалит вместе с заказом <code>ON DELETE CASCADE</code>. Счётчики ставим
+на наибольшие номера, оставшиеся в таблицах. Уборка безопасна при повторе
+и после любой одной задачи:</p>
+<pre><code class="language-sql">DELETE FROM orders WHERE placed_at = TIMESTAMPTZ '2026-08-25 12:00:00+03';
+ALTER TABLE orders DROP COLUMN IF EXISTS request_key;
+UPDATE orders
+SET status = 'paid',
+    updated_at = CASE order_id
+                     WHEN 10 THEN TIMESTAMPTZ '2026-02-13 06:00:00+00'
+                     WHEN 13 THEN TIMESTAMPTZ '2026-02-24 15:00:00+00'
+                     WHEN 17 THEN TIMESTAMPTZ '2026-03-11 19:00:00+00'
+                     WHEN 30 THEN TIMESTAMPTZ '2026-04-30 02:00:00+00'
+                     WHEN 33 THEN TIMESTAMPTZ '2026-05-11 11:00:00+00'
+                 END
+WHERE order_id IN (10, 13, 17, 30, 33);
+UPDATE neuromodules SET stock_qty = 6 WHERE module_id = 5;
+DELETE FROM neuromodules WHERE article = 'NM-7011';
+UPDATE neuromodules SET stock_qty = 210 WHERE article = 'NM-1003';
+SELECT setval('orders_order_id_seq', (SELECT max(order_id) FROM orders)),
+       setval('order_items_order_item_id_seq', (SELECT max(order_item_id) FROM order_items)),
+       setval('neuromodules_module_id_seq', (SELECT max(module_id) FROM neuromodules));</code></pre>
+<pre><code class="language-text">+--------+--------+--------+
+| setval | setval | setval |
++--------+--------+--------+
+|    439 |    755 |     24 |
++--------+--------+--------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.4-robust-crud.html">← Глава 7.4 Надёжная запись</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.5 Представления: обычные, материализованные, обновляемые — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="3.4-constraints.html">← 3.4 Ограничения</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.5.html">Решения задач</a> <a class="next" href="3.6-schema-design.html">3.6 Проектирование схемы →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2110">Тикет MER-2110</a></li>
+<li><a href="#351-create-view">3.5.1 CREATE VIEW</a></li>
+<li><a href="#352-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">3.5.2 Представление хранит запрос, а не данные</a></li>
+<li><a href="#353-%D1%81%D0%BB%D0%BE%D0%B8-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD">3.5.3 Слои витрин</a></li>
+<li><a href="#354-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">3.5.4 Изменение и удаление витрины</a></li>
+<li><a href="#355-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-with-check-option">3.5.5 Запись через представление: WITH CHECK OPTION</a></li>
+<li><a href="#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6 Материализованное представление: снимок расчёта</a></li>
+<li><a href="#357-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.5.7 Разбор ошибок</a></li>
+<li><a href="#358-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.5.8 Уборка</a></li>
+<li><a href="#359-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.5.9 Проверьте себя</a></li>
+<li><a href="#3510-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">3.5.10 Задачи</a></li>
+<li><a href="#3511-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">3.5.11 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="35-представления-обычные-материализованные-обновляемые">3.5 Представления: обычные, материализованные, обновляемые</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 3 · Изменение данных и структура → <strong>3.5</strong><br>
+<strong>Требует:</strong> <a href="3.1-dml.html">3.1</a>, <a href="../2-sql/2.4-dates.html">2.4</a><br>
+<strong>Справки на месте:</strong> транзакции (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>)<br>
+<strong>Открывает:</strong> <a href="../5-bi/5.5-revenue-dashboard.html">5.5</a> Панель выручки и когорт; <a href="../6-data/6.5-batch-load.html">6.5</a> Загрузка данных;
+<a href="../9-sec/9.7-rls-perimeter.html">9.7</a> Периметр доступа<br>
+<strong>Навыки узла:</strong> <code>CREATE VIEW</code> · <code>CREATE OR REPLACE VIEW</code> · слоистые витрины ·
+зависимости объектов · <code>DROP VIEW</code> · запись через представление ·
+<code>WITH CHECK OPTION</code> · <code>CREATE MATERIALIZED VIEW</code> ·
+<code>REFRESH MATERIALIZED VIEW</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2110">Тикет MER-2110</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2110
+ОТ:         Руководитель аналитики
+КОМУ:       BI-инженер
+ПРИОРИТЕТ:  повышенный
+
+Проблема организационная, а не техническая. Расчёт выручки по хабам
+существует в четырёх версиях: у вас в файле, у меня в переписке,
+в дашборде и в квартальном отчёте. Числа в них не сходятся.
+
+Нужно, чтобы расчёт был один и лежал в базе. Чтобы менеджер,
+не знающий SQL глубже SELECT, мог написать «выбрать из витрины»
+и получить правильные числа.</code></pre>
+<p>Все расчёты предыдущих узлов существовали как текст запроса. Текст копируют,
+правят в одном месте и забывают в другом — так и появляются четыре версии
+одной метрики.</p>
+<p>Представление — это <strong>именованный запрос, сохранённый в базе</strong>. Обращаются
+к нему как к таблице, но данных оно не хранит: при каждом обращении заново
+выполняется исходный текст. Представления, которые готовят данные для отчётов
+и дашбордов, называют <strong>витринами данных</strong>, или просто витринами; в этом узле
+почти все представления — витрины. Исключение — раздел <a class="xref" href="#355-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-with-check-option">3.5.5</a>: там через
+представление не только читают, но и пишут в таблицу.</p>
+<h2 id="351-create-view">3.5.1 CREATE VIEW</h2>
+<p>Берём расчёт выручки по хабам и закрепляем его в базе:</p>
+<pre><code class="language-sql">CREATE VIEW v_hub_revenue AS
+SELECT h.hub_id,
+       h.code AS hub_code,
+       h.city,
+       count(*)                      AS orders_cnt,
+       sum(o.total_amount)           AS revenue,
+       round(avg(o.total_amount), 2) AS avg_check
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE o.status = 'delivered'
+GROUP BY h.hub_id, h.code, h.city;</code></pre>
+<p>Теперь любой сотрудник обращается к расчёту обычным <code>SELECT</code>:</p>
+<pre><code class="language-sql">SELECT hub_code, city, orders_cnt, revenue
+FROM v_hub_revenue
+ORDER BY revenue DESC
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+-------------+-----------------+------------+------------+
+|  hub_code   |      city       | orders_cnt |  revenue   |
++-------------+-----------------+------------+------------+
+| MSK-CENTRAL | Москва          |         71 | 4627460.00 |
+| EKB-VIZ     | Екатеринбург    |         47 | 4307355.00 |
+| MSK-SOUTH   | Москва          |         60 | 3888862.50 |
+| SPB-NORTH   | Санкт-Петербург |         29 | 3077230.00 |
+| NSK-ACADEM  | Новосибирск     |         38 | 2874432.50 |
++-------------+-----------------+------------+------------+</code></pre>
+<p>Менеджеру не нужно знать ни про соединение, ни про условие <code>status = 'delivered'</code>, ни про группировку. Ему нужно знать имя витрины и имена колонок.
+Ровно это и просили в тикете.</p>
+<p>Обратите внимание на префикс <code>v_</code> в имени. Это соглашение «Меридиана»:
+по имени сразу видно, что перед вами не таблица. Для сервера договорённость
+необязательна, но она экономит много недоразумений.</p>
+<h2 id="352-представление-хранит-запрос-а-не-данные">3.5.2 Представление хранит запрос, а не данные</h2>
+<p>Это главное свойство, и из него следует всё остальное.</p>
+<p><strong>Данные всегда свежие.</strong> Появился новый доставленный заказ — следующее же
+обращение к витрине его учтёт. Обновлять ничего не надо, потому что нечего
+обновлять: хранится текст, а не результат.</p>
+<p><strong>Ускорения нет.</strong> Представление не запоминает результат: каждое обращение
+выполняет исходный запрос целиком. Тяжёлый расчёт останется тяжёлым, сколько
+бы раз к нему ни обращались. Обещать руководителю ускорение отчётов на этом
+основании не стоит: у сохранения результата есть отдельный механизм, и он
+разобран ниже, в разделе <a class="xref" href="#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6</a>.</p>
+<p><strong>Права разделяются.</strong> Обращаясь к витрине, пользователь должен иметь право на
+неё, а прав на исходные таблицы ему <strong>не нужно</strong>: запрос внутри выполняется от
+имени владельца представления. Отсюда приём, к которому вернётся узел <a class="xref" href="../9-sec/9.7-rls-perimeter.html">9.7</a> части
+«Безопасность»: показать менеджеру агрегаты по хабам, не открывая таблицу
+заказов построчно.</p>
+<p>Одно уточнение к слову «текст». Хранится не сам текст, а уже разобранный
+запрос: имена таблиц и колонок разрешены в момент <code>CREATE VIEW</code>, а <code>*</code> тогда же
+развёрнута в список колонок. Поэтому сервер показывает определение
+представления своими словами, а не вашими, а представление, созданное через
+<code>SELECT *</code>, не увидит колонок, добавленных в таблицу позже, — перечисляйте
+колонки явно.</p>
+<h2 id="353-слои-витрин">3.5.3 Слои витрин</h2>
+<p>Представление может опираться на другое представление. Так строят слоистые
+витрины: нижний слой чистит и соединяет данные, верхний считает метрики.</p>
+<pre><code class="language-sql">CREATE VIEW v_delivered_orders AS
+SELECT o.order_id, o.client_id, o.hub_id, o.total_amount, o.placed_at
+FROM orders AS o
+WHERE o.status = 'delivered';
+
+CREATE VIEW v_monthly_revenue AS
+SELECT date_trunc('month', d.placed_at)::date AS month_start,
+       count(*)            AS orders_cnt,
+       sum(d.total_amount) AS revenue
+FROM v_delivered_orders AS d
+GROUP BY 1;</code></pre>
+<pre><code class="language-sql">SELECT * FROM v_monthly_revenue ORDER BY month_start;</code></pre>
+<pre><code class="language-text">+-------------+------------+------------+
+| month_start | orders_cnt |  revenue   |
++-------------+------------+------------+
+| 2026-01-01  |         28 | 2793250.00 |
+| 2026-02-01  |         39 | 2305660.00 |
+| 2026-03-01  |         64 | 4028435.00 |
+| 2026-04-01  |         49 | 3149120.00 |
+| 2026-05-01  |         53 | 4979880.00 |
+| 2026-06-01  |         49 | 3621220.00 |
+| 2026-07-01  |         52 | 4325505.00 |
+| 2026-08-01  |         26 | 1816430.00 |
++-------------+------------+------------+</code></pre>
+<p>Определение «что считается доставленным заказом» теперь записано <strong>один раз</strong>.
+Изменится правило — например, добавится статус «вручено в пункте выдачи» —
+править надо будет одно место, а все витрины сверху подхватят изменение.</p>
+<p>Меру, впрочем, знать надо. Пять слоёв представлений друг над другом
+превращаются в запрос, который никто не может прочитать целиком, а сервер перед
+выполнением всё равно подставляет определение каждой витрины в один общий
+запрос — экономии от слоёв нет, только удобство сопровождения. Два-три слоя —
+разумный предел.</p>
+<h2 id="354-изменение-и-удаление-витрины">3.5.4 Изменение и удаление витрины</h2>
+<p>Текст представления меняют командой <code>CREATE OR REPLACE VIEW</code>:</p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW v_delivered_orders AS
+SELECT o.order_id, o.client_id, o.hub_id, o.total_amount, o.placed_at,
+       o.promo_code
+FROM orders AS o
+WHERE o.status = 'delivered';</code></pre>
+<p>Команда прошла, хотя на витрину опирается <code>v_monthly_revenue</code>: <strong>новые колонки
+разрешено добавлять только в конец списка</strong>. Всё остальное — удалить колонку,
+переименовать её, поменять тип — запрещено, потому что от прежнего набора
+колонок могут зависеть другие объекты. Три отказа разобраны ниже.</p>
+<p>Нужна другая структура — витрину удаляют и создают заново. Порядок удаления
+имеет значение: сначала верхние слои, потом нижние.</p>
+<pre><code class="language-sql">DROP VIEW v_monthly_revenue;
+DROP VIEW v_delivered_orders;</code></pre>
+<p>Есть и <code>DROP VIEW ... CASCADE</code>, который снесёт зависимые объекты сам. В скрипте
+сборки витрин это уместно, вручную — опасно: команда не спрашивает
+подтверждения, а о снесённых объектах сообщает уже постфактум — уведомлением
+<code>NOTICE: drop cascades to view ...</code>, когда вернуть их нельзя.</p>
+<p>Та же защита работает и снизу: колонку таблицы, на которую опирается витрина,
+сервер удалить не даст. Это скорее хорошо — база не позволяет незаметно
+сломать отчётность.</p>
+<h2 id="355-запись-через-представление-with-check-option">3.5.5 Запись через представление: WITH CHECK OPTION</h2>
+<p>До сих пор витрины только читали. Но команды изменения данных из узла <a class="xref" href="3.1-dml.html">3.1</a> можно
+адресовать и представлению. Простое представление — над одной таблицей, без
+группировки, агрегатов, соединений, <code>DISTINCT</code>, <code>LIMIT</code>, <code>OFFSET</code>, операций над
+множествами (<code>UNION</code>, <code>INTERSECT</code>, <code>EXCEPT</code>) и CTE — PostgreSQL обновляет
+автоматически: команду он передаёт исходной таблице. Такое представление — уже
+не витрина для отчёта, а рабочее окно в часть таблицы, например в парк одного
+хаба.</p>
+<pre><code class="language-sql">CREATE VIEW v_msk_central_fleet AS
+SELECT drone_id, hub_id, serial_no, model, status, battery_pct,
+       max_payload_kg, commissioned_at
+FROM drones
+WHERE hub_id = 1;</code></pre>
+<pre><code class="language-sql">UPDATE v_msk_central_fleet
+SET status = 'idle', battery_pct = 100
+WHERE serial_no = 'DR-MSK-0003';
+
+INSERT INTO v_msk_central_fleet
+    (hub_id, serial_no, model, status, battery_pct, max_payload_kg, commissioned_at)
+VALUES (1, 'DR-MSK-0007', 'Беркут-2', 'idle', 100, 12.00, DATE '2026-08-26');
+
+SELECT drone_id, serial_no, model, status, battery_pct
+FROM v_msk_central_fleet
+ORDER BY drone_id;</code></pre>
+<pre><code class="language-text">+----------+-------------+----------+-----------+-------------+
+| drone_id |  serial_no  |  model   |  status   | battery_pct |
++----------+-------------+----------+-----------+-------------+
+|        1 | DR-MSK-0001 | Стриж-4  | idle      |          94 |
+|        2 | DR-MSK-0002 | Стриж-4  | in_flight |          61 |
+|        3 | DR-MSK-0003 | Стриж-6  | idle      |         100 |
+|        4 | DR-MSK-0004 | Стриж-6  | idle      |          88 |
+|       17 | DR-MSK-0007 | Беркут-2 | idle      |         100 |
++----------+-------------+----------+-----------+-------------+</code></pre>
+<p>Дрон <code>DR-MSK-0003</code> заряжен, новый борт принят. Обе команды адресованы
+представлению, а изменилась таблица <code>drones</code> — представление лишь передало их
+дальше.</p>
+<p>Теперь та дыра, ради которой всё это и разбирается. Представление с условием
+показывает только часть строк таблицы. Что будет, если вставить через него
+строку, которая под это условие <strong>не подходит</strong>? Покажем на клиентах:
+представление <code>v_msk_clients</code> видит только московских, а вставим мы через него
+клиента из Казани.</p>
+<pre><code class="language-sql">CREATE VIEW v_msk_clients AS
+SELECT client_id, external_ref, display_name, email, city, tier, is_active, registered_at
+FROM clients
+WHERE city = 'Москва';
+
+INSERT INTO v_msk_clients (external_ref, display_name, email, city, tier, registered_at)
+VALUES ('CL-000900', 'Мирон Кошкин', 'miron@meridian.example', 'Казань', 'plus',
+        TIMESTAMPTZ '2026-08-26 09:00:00+03');
+
+SELECT count(*) AS "строк в витрине"
+FROM v_msk_clients
+WHERE external_ref = 'CL-000900';</code></pre>
+<pre><code class="language-text">+-----------------+
+| строк в витрине |
++-----------------+
+|               0 |
++-----------------+</code></pre>
+<p>Ноль строк — вставка как будто не удалась. Но посмотрим в таблицу:</p>
+<pre><code class="language-sql">SELECT client_id, external_ref, display_name, city
+FROM clients
+WHERE external_ref = 'CL-000900'
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+--------------+--------------+--------+
+| client_id | external_ref | display_name |  city  |
++-----------+--------------+--------------+--------+
+|       301 | CL-000900    | Мирон Кошкин | Казань |
++-----------+--------------+--------------+--------+</code></pre>
+<p>Клиент записан. Он существует, он занимает уникальный <code>external_ref</code>,
+он попадёт во все отчёты по стране — и он <strong>невидим тому, кто его создал</strong>.
+Ни ошибки, ни предупреждения.</p>
+<p>Закрывает эту дыру оговорка <code>WITH CHECK OPTION</code>: сервер проверяет, что новая
+строка остаётся видимой через представление.</p>
+<pre><code class="language-sql">CREATE VIEW v_msk_clients_checked AS
+SELECT client_id, external_ref, display_name, email, city, tier, is_active, registered_at
+FROM clients
+WHERE city = 'Москва'
+WITH CHECK OPTION;
+
+INSERT INTO v_msk_clients_checked (external_ref, display_name, email, city, tier, registered_at)
+VALUES ('CL-000901', 'Нина Пастухова', 'nina@meridian.example', 'Казань', 'plus',
+        TIMESTAMPTZ '2026-08-26 09:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  44000: new row violates check option for view "v_msk_clients_checked"
+DETAIL:  Failing row contains (302, CL-000901, Нина Пастухова, nina@meridian.example, null, Казань, plus, t, 2026-08-26 06:00:00+00).</code></pre>
+<p>Код <code>44000</code> так и называется — «нарушение WITH CHECK OPTION». Правило простое:
+<strong>если через представление можно писать, у него должна быть эта оговорка</strong>.
+Без неё представление перестаёт быть границей — читать за неё нельзя,
+а писать можно.</p>
+<p>Всё, что раздел оставил в базе, — три представления, клиента <code>CL-000900</code>,
+новый борт и заряд <code>DR-MSK-0003</code> — убирает раздел <a class="xref" href="#358-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.5.8</a> «Уборка».</p>
+<h2 id="356-материализованное-представление-снимок-расчёта">3.5.6 Материализованное представление: снимок расчёта</h2>
+<p>Вернёмся к свойству из раздела <a class="xref" href="#352-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">3.5.2</a>. Обычное представление хранит запрос,
+а не результат, и выполняет его заново при каждом обращении. Для расчёта,
+который считается полминуты и открывается сто раз за день, это плохой обмен:
+одно и то же число сервер получает заново сто раз.</p>
+<p><strong>Материализованное представление</strong> устроено наоборот: оно выполняет запрос
+один раз и кладёт результат на диск. Обращение к нему читает готовые строки
+и ничего не пересчитывает. Этот сохранённый результат дальше в узле называется
+<strong>снимком</strong>. Похожий снимок даёт и обычная таблица, созданная по результату
+запроса (см. узел <a class="xref" href="3.3-ddl.html">3.3</a>), но она своего запроса не помнит и сама не обновится;
+материализованное представление запрос помнит и пересчитывается командой
+<code>REFRESH</code>.</p>
+<p>Соберём такой снимок для выручки по городам. Нижним слоем оставим обычную
+витрину «заказы, которые идут в выручку», а поверх неё построим сразу две:
+материализованную и обычную — чтобы было с чем сравнивать.</p>
+<pre><code class="language-sql">CREATE VIEW v_billable_orders AS
+SELECT o.order_id, o.hub_id, o.total_amount
+FROM orders AS o
+WHERE o.status = 'delivered';
+
+CREATE MATERIALIZED VIEW mv_revenue_by_city AS
+SELECT h.city,
+       count(*)            AS orders_cnt,
+       sum(b.total_amount) AS revenue
+FROM v_billable_orders AS b
+JOIN hubs AS h ON h.hub_id = b.hub_id
+GROUP BY h.city;
+
+CREATE VIEW v_revenue_by_city AS
+SELECT h.city,
+       count(*)            AS orders_cnt,
+       sum(b.total_amount) AS revenue
+FROM v_billable_orders AS b
+JOIN hubs AS h ON h.hub_id = b.hub_id
+GROUP BY h.city;</code></pre>
+<p>В команде создания отличие ровно одно — слово <code>MATERIALIZED</code>; заменять
+и удалять снимок командами обычной витрины нельзя, у него свои <code>ALTER</code>
+и <code>DROP MATERIALIZED VIEW</code>. Читают снимок обычным
+<code>SELECT</code>, как таблицу:</p>
+<pre><code class="language-sql">SELECT city, orders_cnt, revenue
+FROM mv_revenue_by_city
+ORDER BY revenue DESC;</code></pre>
+<pre><code class="language-text">+-----------------+------------+------------+
+|      city       | orders_cnt |  revenue   |
++-----------------+------------+------------+
+| Москва          |        131 | 8516322.50 |
+| Екатеринбург    |         80 | 6911702.50 |
+| Санкт-Петербург |         77 | 6738030.00 |
+| Новосибирск     |         72 | 4853445.00 |
++-----------------+------------+------------+</code></pre>
+<p>Внешне — та же витрина. Разница видна, когда меняются строки, из которых
+расчёт собран. Заказ 19 висит в статусе <code>created</code> с марта. Допустим, курьер
+его доставил: отметим это и спросим обе верхние витрины об одном и том же.
+На самом деле заказ не доставлен, и сохранять такое изменение нельзя — опыт
+в конце отменяется целиком.</p>
+<blockquote>
+<p><strong>Справка на месте: транзакция.</strong> Команда <code>BEGIN</code> открывает транзакцию:
+изменения, сделанные после неё, сеанс уже видит, но база их ещё
+не сохранила. <code>ROLLBACK</code> отменяет их все разом, <code>COMMIT</code> — сохраняет.
+Пока транзакция открыта, psql отмечает это звёздочкой в приглашении:
+<code>meridian=*#</code> вместо <code>meridian=#</code>. Подробно — узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a> части «Транзакции
+и индексы».</p>
+</blockquote>
+<p>Опыт удобнее всего набрать в psql:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# UPDATE orders SET status = 'delivered' WHERE order_id = 19
+meridian-*# RETURNING order_id, total_amount;
++----------+--------------+
+| order_id | total_amount |
++----------+--------------+
+|       19 |    172830.00 |
++----------+--------------+
+UPDATE 1
+
+meridian=*# SELECT m.city,
+meridian-*#        m.revenue AS revenue_mv,
+meridian-*#        v.revenue AS revenue_view
+meridian-*# FROM mv_revenue_by_city AS m
+meridian-*# JOIN v_revenue_by_city AS v USING (city)
+meridian-*# ORDER BY m.city;
++-----------------+------------+--------------+
+|      city       | revenue_mv | revenue_view |
++-----------------+------------+--------------+
+| Екатеринбург    | 6911702.50 |   6911702.50 |
+| Москва          | 8516322.50 |   8516322.50 |
+| Новосибирск     | 4853445.00 |   4853445.00 |
+| Санкт-Петербург | 6738030.00 |   6910860.00 |
++-----------------+------------+--------------+
+
+meridian=*# REFRESH MATERIALIZED VIEW mv_revenue_by_city;
+REFRESH MATERIALIZED VIEW
+
+meridian=*# SELECT m.city,
+meridian-*#        m.revenue AS revenue_mv,
+meridian-*#        v.revenue AS revenue_view
+meridian-*# FROM mv_revenue_by_city AS m
+meridian-*# JOIN v_revenue_by_city AS v USING (city)
+meridian-*# ORDER BY m.city;
++-----------------+------------+--------------+
+|      city       | revenue_mv | revenue_view |
++-----------------+------------+--------------+
+| Екатеринбург    | 6911702.50 |   6911702.50 |
+| Москва          | 8516322.50 |   8516322.50 |
+| Новосибирск     | 4853445.00 |   4853445.00 |
+| Санкт-Петербург | 6910860.00 |   6910860.00 |
++-----------------+------------+--------------+
+
+meridian=*# ROLLBACK;
+ROLLBACK
+
+meridian=# SELECT m.revenue AS revenue_mv, v.revenue AS revenue_view
+meridian-# FROM mv_revenue_by_city AS m
+meridian-# JOIN v_revenue_by_city AS v USING (city)
+meridian-# WHERE city = 'Санкт-Петербург';
++------------+--------------+
+| revenue_mv | revenue_view |
++------------+--------------+
+| 6738030.00 |   6738030.00 |
++------------+--------------+</code></pre>
+<p>После <code>UPDATE</code> витрины разошлись в одном городе — в Санкт-Петербурге,
+и ровно на 172830.00, сумму заказа 19. Обычная витрина выполнила свой запрос
+заново и увидела доставленный заказ; материализованная показывает снимок,
+сделанный до изменения. Она <strong>не следит</strong> ни за таблицами, ни за витринами,
+на которые опирается: её содержимое меняется только по явной команде.</p>
+<p>Эта команда — <code>REFRESH</code>, и после неё числа сошлись. <code>REFRESH</code> выполняет
+исходный запрос заново и полностью заменяет содержимое снимка: это не
+«досчитать изменившееся», а «посчитать всё сначала» — все четыре города,
+хотя изменился один заказ, — и стоит пересчёт примерно столько же, сколько
+стоил первый расчёт.</p>
+<p><code>ROLLBACK</code> отменил всё, что сделано после <code>BEGIN</code>: заказ 19 снова в статусе
+<code>created</code>, а снимок вернулся к прежним <code>6738030.00</code>, потому что и пересчёт
+шёл внутри транзакции. Это показывает последний запрос: сохранять и убирать
+после опыта нечего.</p>
+<p>Так же снимок отстаёт и от смены правила в нижней витрине: перепишите её
+командой <code>CREATE OR REPLACE VIEW</code>, и обычная витрина увидит новое условие
+сразу, а снимок — только после <code>REFRESH</code>. Это проделывает задача 11, а опыт
+на строках, пришедших загрузкой, повторяет узел <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a>.</p>
+<p>Теперь о цене: она есть и состоит из трёх частей.</p>
+<p><strong>Место на диске.</strong> Снимок — не имя запроса, а настоящие строки: он занимает
+место и растёт вместе с результатом. Витрина на четыре города стоит копейки,
+но снимок с одной строкой на клиента и день — это ещё одна большая таблица
+рядом с исходными, и место под неё расходуется всё время, а не только пока
+кто-то смотрит отчёт.</p>
+<p><strong>Устаревание.</strong> Между двумя пересчётами снимок показывает прошлое, и по самим
+числам не видно, насколько давнее: <code>6738030.00</code> выглядит так же уверенно,
+когда оно верно, и когда ему сутки. Поэтому рядом со снимком всегда должен
+быть ответ на вопрос «когда его пересчитывали в последний раз» — расписание,
+отметка времени в самой витрине или запись в журнале загрузки.</p>
+<p><strong>Закрытый снимок.</strong> Пока <code>REFRESH</code> пересчитывает снимок, читать витрину
+нельзя: чужой запрос к ней ждёт конца пересчёта, а в опыте выше, где пересчёт
+шёл внутри <code>BEGIN</code>, ждал бы до <code>ROLLBACK</code>. На четырёх городах это мгновение,
+на большой витрине — минуты, пока дашборд стоит без ответа. Пересчёт, который
+читателей не останавливает, есть — форма <code>CONCURRENTLY</code>; её условие разбирает
+узел <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> части «Инженерия данных».</p>
+<p>Отсюда правило выбора, которое стоит проговорить заказчику отчёта: <strong>обычное
+представление меняет скорость на свежесть, материализованное — свежесть
+на скорость</strong>. Для отчёта правлению за прошлый месяц второй обмен уместен,
+для остатка на складе — нет.</p>
+<p>Как встроить <code>REFRESH</code> в ночную загрузку и сколько он стоит на больших
+объёмах, разбирает узел <strong><a class="xref" href="../6-data/6.5-batch-load.html">6.5</a></strong> части «Инженерия данных».</p>
+<h2 id="357-разбор-ошибок">3.5.7 Разбор ошибок</h2>
+<p><strong>Попытка убрать колонку из витрины.</strong></p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW v_hub_revenue AS
+SELECT h.hub_id, h.code AS hub_code, h.city, count(*) AS orders_cnt
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE o.status = 'delivered'
+GROUP BY h.hub_id, h.code, h.city;</code></pre>
+<pre><code class="language-text">ERROR:  42P16: cannot drop columns from view</code></pre>
+<p>Сообщение короткое и точное: из шести колонок остались четыре. Замена
+определения — не переписывание с нуля, а именно замена текста при сохранении
+внешнего контракта.</p>
+<p><strong>Попытка переименовать колонку витрины.</strong></p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW v_hub_revenue AS
+SELECT h.hub_id, h.code AS hub_code, h.city,
+       count(*)                      AS orders_total,
+       sum(o.total_amount)           AS revenue,
+       round(avg(o.total_amount), 2) AS avg_check
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE o.status = 'delivered'
+GROUP BY h.hub_id, h.code, h.city;</code></pre>
+<pre><code class="language-text">ERROR:  42P16: cannot change name of view column "orders_cnt" to "orders_total"
+HINT:  Use ALTER VIEW ... RENAME COLUMN ... to change name of view column instead.</code></pre>
+<p>Тот же код, но подсказка полезнее: переименование существует, просто у него
+отдельная команда — <code>ALTER VIEW имя RENAME COLUMN старое TO новое</code>; после неё
+сервер показывает определение витрины уже с новым именем колонки. Смена типа
+колонки даёт третий вариант того же отказа —
+<code>cannot change data type of view column</code>.</p>
+<p><strong>Удаление витрины, на которую опираются другие.</strong></p>
+<pre><code class="language-sql">CREATE VIEW v_delivered_orders AS
+SELECT o.order_id, o.client_id, o.total_amount, o.placed_at
+FROM orders AS o WHERE o.status = 'delivered';
+
+CREATE VIEW v_monthly_revenue AS
+SELECT date_trunc('month', d.placed_at)::date AS month_start,
+       sum(d.total_amount) AS revenue
+FROM v_delivered_orders AS d GROUP BY 1;
+
+DROP VIEW v_delivered_orders;</code></pre>
+<pre><code class="language-text">ERROR:  2BP01: cannot drop view v_delivered_orders because other objects depend on it
+DETAIL:  view v_monthly_revenue depends on view v_delivered_orders
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.</code></pre>
+<p>Код <code>2BP01</code> означает «зависимые объекты ещё существуют». В <code>DETAIL</code> сервер
+называет виновника поимённо — это готовый ответ на вопрос «что сломается, если
+я удалю эту витрину».</p>
+<p><strong>Витрина с таким именем уже есть.</strong></p>
+<pre><code class="language-sql">CREATE VIEW v_hub_revenue AS SELECT 1 AS x;</code></pre>
+<pre><code class="language-text">ERROR:  42P07: relation "v_hub_revenue" already exists</code></pre>
+<p>Обратите внимание на слово <code>relation</code>: для сервера таблицы, представления
+и последовательности живут в одном пространстве имён, и представление нельзя
+назвать так же, как существующую таблицу. Если вы хотели заменить текст
+витрины — нужна форма <code>CREATE OR REPLACE VIEW</code>; если начать с чистого листа —
+сначала <code>DROP VIEW</code>.</p>
+<h2 id="358-уборка">3.5.8 Уборка</h2>
+<p>Витрины — объекты базы, и без уборки они так и останутся в ней после главы.
+Удаляем витрины раздела <a class="xref" href="#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6</a> и пару <code>v_delivered_orders</code> и <code>v_monthly_revenue</code>,
+которую заново создал разбор ошибок, — сверху вниз, как в разделе <a class="xref" href="#354-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">3.5.4</a>: сначала
+то, что опирается на нижний слой, потом сам слой. Снимок удаляется своей
+командой, <code>DROP MATERIALIZED VIEW</code>. Слова <code>IF EXISTS</code> делают уборку безопасной
+при повторе: отсутствующую витрину команда пропускает с уведомлением, а не с
+ошибкой.</p>
+<p>Раздел <a class="xref" href="#355-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-with-check-option">3.5.5</a> писал через представления в таблицы, и это тоже надо вернуть:
+удалить его три представления, клиента <code>CL-000900</code> и борт <code>DR-MSK-0007</code>,
+вернуть борту <code>DR-MSK-0003</code> прежние статус и заряд. Запись сдвинула и
+счётчики идентификаторов: новые номера клиентов и дронов взяли и вставки,
+и неудачная вставка через <code>v_msk_clients_checked</code>. Последняя команда ставит
+оба счётчика на наибольший номер, оставшийся в таблице: функция <code>setval</code>
+задаёт счётчику текущее значение, а сами счётчики — последовательности —
+разобраны отдельно (см. узел <a class="xref" href="3.4-constraints.html">3.4</a>). Повторять и эти команды безопасно:
+удаление по ключу второй раз ничего не найдёт, а возврат явных значений
+ничего не изменит.</p>
+<p>Витрину <code>v_hub_revenue</code> из раздела <a class="xref" href="#351-create-view">3.5.1</a> глава оставляет: с ней сверяет
+выручку задача 7, её определение разбирает задача 8, а удаляет её раздел
+«Уборка» в конце решений.</p>
+<pre><code class="language-sql">DROP MATERIALIZED VIEW IF EXISTS mv_revenue_by_city;
+DROP VIEW IF EXISTS v_revenue_by_city;
+DROP VIEW IF EXISTS v_billable_orders;
+DROP VIEW IF EXISTS v_monthly_revenue;
+DROP VIEW IF EXISTS v_delivered_orders;
+DROP VIEW IF EXISTS v_msk_clients_checked;
+DROP VIEW IF EXISTS v_msk_clients;
+DROP VIEW IF EXISTS v_msk_central_fleet;
+DELETE FROM clients WHERE external_ref = 'CL-000900';
+DELETE FROM drones WHERE serial_no = 'DR-MSK-0007';
+UPDATE drones SET status = 'charging', battery_pct = 23
+WHERE serial_no = 'DR-MSK-0003';
+SELECT setval('clients_client_id_seq',
+              (SELECT max(client_id) FROM clients)) AS clients,
+       setval('drones_drone_id_seq',
+              (SELECT max(drone_id) FROM drones))   AS drones;</code></pre>
+<pre><code class="language-text">+---------+--------+
+| clients | drones |
++---------+--------+
+|     300 |     16 |
++---------+--------+</code></pre>
+<h2 id="359-проверьте-себя">3.5.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/3.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Витрина <code>v_hub_revenue</code> осталась в базе после главы, и поверх
+неё можно строить запрос, как поверх таблицы. Сколько строк вернёт запрос ниже?
+Совпадёт ли выручка городов со снимком из раздела <a class="xref" href="#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6</a> и почему?</p>
+<pre><code class="language-sql">SELECT city, sum(orders_cnt) AS orders_cnt, sum(revenue) AS revenue
+FROM v_hub_revenue
+GROUP BY city
+ORDER BY revenue DESC;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Менеджер хочет проверить по витрине, заказы каких статусов в неё
+вошли, и пишет запрос ниже. Что ответит сервер? Где на самом деле живёт
+условие на статус?</p>
+<pre><code class="language-sql">SELECT status, count(*) AS orders_cnt
+FROM v_hub_revenue
+GROUP BY status;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Аналитику нужен средний чек всей сети, и он усредняет готовую
+колонку <code>avg_check</code> витрины. Какая из двух колонок запроса — средний чек сети
+и почему они расходятся? Какое правило узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a> здесь работает?</p>
+<pre><code class="language-sql">SELECT round(avg(avg_check), 2) AS avg_of_hubs,
+       round(sum(revenue) / sum(orders_cnt), 2) AS network_avg
+FROM v_hub_revenue;</code></pre>
+<p><a href="../../solutions/3.5.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="3510-задачи">3.5.10 Задачи</h2>
+<ol>
+<li>Создайте витрину каталога: артикул, название и цена модуля плюс название
+его категории. Проверьте её обычным <code>SELECT</code> с сортировкой по цене.
+Контроль: у <code>NM-2003</code> — «Профессиональные импланты».</li>
+<li>Создайте витрину оборота по клиентам: клиент, число заказов, суммарный
+оборот, средний чек. Отменённые заказы в расчёт не берите. Контроль:
+у «Борис Орлов» — 6 и 2 210 180,00.</li>
+<li>Постройте два слоя: нижний — активные подписки с уровнем клиента, верхний —
+сумма ежемесячных платежей по уровням. Убедитесь, что верхний слой обращается
+к нижнему, а не к таблицам напрямую. Контроль: 3 строки; у <code>premium</code> — 7 и
+20 300,00.</li>
+<li>Добавьте в витрину из задачи 1 колонку с датой выпуска модуля через
+<code>CREATE OR REPLACE VIEW</code>. Затем попробуйте убрать из неё цену — какой код
+вернёт сервер и почему?</li>
+<li>Переименуйте колонку витрины из задачи 1 так, как советует подсказка
+к ошибке <code>42P16</code>.</li>
+<li>Удалите витрины задачи 3 в неправильном порядке — сначала нижнюю. Прочитайте
+<code>DETAIL</code> и удалите их в правильном.</li>
+<li>Руководитель аналитики из тикета снова видит два числа выручки: витрина
+оборота по клиентам из задачи 2 берёт всё, кроме отменённых заказов, а
+<code>v_hub_revenue</code> из раздела <a class="xref" href="#351-create-view">3.5.1</a> — только доставленные. Сравните итоги обеих
+витрин, найдите запросом заказы, которые дают разницу, и перестройте витрину
+клиентов поверх нижнего слоя <code>v_billable_orders</code> из раздела <a class="xref" href="#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6</a> (уборка его
+удалила — создайте его заново, уже с колонкой клиента); так правило «что
+идёт в выручку» будет записано один раз.</li>
+<li>Посмотрите список представлений базы командой <code>\dv</code> — в нём будут
+и витрины задач 1 и 2, — а текст витрины каталога из задачи 1, какой её
+оставили задачи 4 и 5, — командой <code>\d+ v_catalog</code>. Сравните текст,
+который показывает сервер, с тем, что вы писали: что он изменил?
+В графическом клиенте метакоманд <code>psql</code> нет (приложение «Рабочее место»,
+раздел «<a class="xref doc" href="../../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#%D0%BC%D0%B5%D1%82%D0%B0%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%8B-psql">Метакоманды psql</a>»): текст представления там вернёт запрос
+<code>SELECT pg_get_viewdef('v_catalog'::regclass, true);</code>.</li>
+<li>Постройте представление «дроны на обслуживании» с <code>WITH CHECK OPTION</code>
+и попробуйте перевести через него дрон в полёт. Что скажет сервер?
+Контроль: 1 строка; у <code>DR-MSK-0006</code> заряд — 0.</li>
+<li>Постройте материализованное представление «продажи по категориям модулей»:
+название категории, число проданных позиций, сумма продаж. Отменённые
+заказы, как и в задаче 2, в продажи не входят. Прочитайте его обычным
+<code>SELECT</code> и объясните, чем его цена для базы отличается от цены обычной
+витрины с тем же запросом. Контроль: 9 строк; у «Профессиональные
+импланты» — 21 и 10 883 675,00.</li>
+<li>Постройте поверх витрины из задачи 1 — такой, какой её оставили задачи 4
+и 5, — материализованное представление с числом модулей в каждой
+категории. Затем командой <code>CREATE OR REPLACE VIEW</code> сузьте нижнюю витрину
+до сертифицированных модулей и покажите двумя запросами, что снимок этого
+не заметил. Приведите его в согласие с нижней витриной. Контроль:
+9 строк, в сумме 19.</li>
+</ol>
+<h2 id="3511-коротко">3.5.11 Коротко</h2>
+<ul>
+<li>Представление — именованный запрос: к нему обращаются как к таблице,
+а сервер при каждом обращении выполняет его текст заново, поэтому данные
+в нём свежие, а расчёт не быстрее самого запроса (разделы <a class="xref" href="#351-create-view">3.5.1</a> и <a class="xref" href="#352-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">3.5.2</a>).</li>
+<li>Колонки витрины перечисляют явно: звёздочка разворачивается в список
+в момент <code>CREATE VIEW</code>, и колонок, добавленных в таблицу позже, витрина
+не увидит (разделы <a class="xref" href="#351-create-view">3.5.1</a> и <a class="xref" href="#352-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">3.5.2</a>).</li>
+<li>Правило вроде «что считается доставленным заказом» записывают один раз
+в нижнем слое, а метрики считают в слоях над ним (раздел <a class="xref" href="#353-%D1%81%D0%BB%D0%BE%D0%B8-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD">3.5.3</a>).</li>
+<li><code>CREATE OR REPLACE VIEW</code> меняет текст витрины, только сохраняя её колонки:
+новые идут в конец, а убрать или переименовать колонку сервер не даст,
+ответив <code>42P16</code> (разделы <a class="xref" href="#354-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">3.5.4</a> и <a class="xref" href="#357-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.5.7</a>).</li>
+<li>Удаляют витрины сверху вниз: слой, на который опирается другой, <code>DROP VIEW</code>
+не удалит, и в отказе сервер назовёт зависимый объект (разделы <a class="xref" href="#354-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">3.5.4</a> и <a class="xref" href="#357-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.5.7</a>).</li>
+<li>Если через представление пишут, ему нужна оговорка <code>WITH CHECK OPTION</code>:
+без неё строка вне условия запишется и пропадёт из виду (раздел <a class="xref" href="#355-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-with-check-option">3.5.5</a>).</li>
+<li>Материализованное представление хранит снимок и за источниками не следит:
+его меняет только <code>REFRESH MATERIALIZED VIEW</code>, который считает всё заново
+и на время пересчёта закрывает снимок для чтения (раздел <a class="xref" href="#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Узел <strong><a class="xref" href="../5-bi/5.5-revenue-dashboard.html">5.5</a> Панель выручки и когорт</strong> части «Аналитика» строит приёмами этого
+узла свой слой витрин и собирает в панель метрики воронок из узла <a class="xref" href="../5-bi/5.4-funnels-cohorts.html">5.4</a> той же
+части. Узел <strong><a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> Загрузка данных</strong> части «Инженерия данных» встраивает
+<code>REFRESH</code> в ночную загрузку, а узел <strong><a class="xref" href="../9-sec/9.7-rls-perimeter.html">9.7</a> Периметр доступа</strong> части
+«Безопасность» ищет представления, которые открывают данные от имени владельца.</p>
+<p>Дальше по порядку чтения — последний узел части «Изменение данных
+и структура», см. узел <a class="xref" href="3.6-schema-design.html">3.6</a> «Проектирование схемы», а за ним часть
+«Транзакции и индексы», начиная с узла <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="3.4-constraints.html">← 3.4 Ограничения</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.5.html">Решения задач</a> <a class="next" href="3.6-schema-design.html">3.6 Проектирование схемы →</a></nav>
+</body>
+</html>

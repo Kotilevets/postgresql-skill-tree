@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.7 Пул, тест без следа и миграции — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="7.6-app-sql.html">← 7.6 Драйвер</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/7.7.html">Решения задач</a> <a class="next" href="../8-admin/8.1-explain-analyze.html">8.1 Глубокий разбор плана →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2298">Тикет MER-2298</a></li>
+<li><a href="#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1 Пул на стороне приложения</a></li>
+<li><a href="#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2 Тест, который не оставляет следа</a></li>
+<li><a href="#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3 ORM, N+1 и миграции</a></li>
+<li><a href="#774-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.7.4 Разбор ошибок</a></li>
+<li><a href="#775-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.7.5 Проверьте себя</a></li>
+<li><a href="#776-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">7.7.6 Задачи</a></li>
+<li><a href="#777-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">7.7.7 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5">Что дальше</a></li>
+</ol>
+</details>
+<main>
+<h1 id="77-пул-тест-без-следа-и-миграции">7.7 Пул, тест без следа и миграции</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 7 · Разработка приложений → <strong>7.7</strong><br>
+<strong>Требует:</strong> <a href="7.6-app-sql.html">7.6</a><br>
+<strong>Справки на месте:</strong> параметры запроса (узел <a class="xref" href="../9-sec/9.3-injections.html">9.3</a>) — в решениях<br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> <code>ConnectionPool</code> · <code>PoolTimeout</code> · <code>SET LOCAL</code> в пуле ·
+крючки <code>reset</code>, <code>configure</code> и <code>check</code> · <code>force_rollback=True</code> ·
+<code>psycopg.Rollback</code> · N+1 · <code>CREATE INDEX CONCURRENTLY</code> из кода ·
+обязательная колонка в заполненной таблице</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2298">Тикет MER-2298</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2298
+ОТ:         Руководитель разработки
+КОМУ:       Backend-разработчик
+ПРИОРИТЕТ:  повышенный
+
+Сервис заказов из MER-2296 перевели на пул соединений, обложили
+тестами и выкатывают вместе с миграциями схемы. Новые жалобы —
+уже не про одну команду.
+
+1. Отчёт поставил себе предел в 150 мс на команду, а потом этот
+   предел получило оформление заказа: соединение из пула пришло
+   с чужой настройкой.
+2. Тесты сервиса оставляют в общей базе стенда клиентов и заказы,
+   и следующий прогон видит чужие строки.
+3. Отчёт по хабам отвечает медленно, хотя каждый его запрос
+   быстрый: запросов — по одному на хаб.
+4. Миграция с новым индексом упала на выкатке: «CREATE INDEX
+   CONCURRENTLY cannot run inside a transaction block».</code></pre>
+<p>Узел <a class="xref" href="7.6-app-sql.html">7.6</a> научил говорить с сервером через одно соединение: параметры,
+транзакции, ошибки и повторы. Сервис живёт дольше одного запроса: соединения он
+берёт из пула, его код проверяют тесты, а схему меняют миграции, которые
+выкатываются вместе с кодом. У каждой из этих трёх вещей свои ловушки, и все
+три — в тикете.</p>
+<p>Программы устроены так же, как в узле <a class="xref" href="7.6-app-sql.html">7.6</a>: каждая напечатана целиком, её можно
+сохранить в файл и запустить, под ней — то, что она выводит, и в базе она
+ничего не оставляет. Пулу нужен пакет <code>psycopg-pool</code>; он ставится вместе
+с драйвером (предисловие, раздел «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%BE%D0%B4-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%83%D0%B7%D0%BB%D1%8B-76-%D0%B8-77">Код приложения (узлы 7.6 и 7.7)</a>»).</p>
+<h2 id="771-пул-на-стороне-приложения">7.7.1 Пул на стороне приложения</h2>
+<p>Открыть соединение — дорого: сервер запускает для него отдельный процесс,
+проверяет пароль, готовит сеанс. Сервис, который открывает соединение
+на каждый запрос пользователя, платит эту цену каждый раз. Поэтому
+соединения держат открытыми и раздают по очереди — пулом.
+В psycopg это <code>ConnectionPool</code> из пакета <code>psycopg-pool</code>. Пул заранее
+открывает столько соединений, сколько велит ключ <code>min_size=</code>, по требованию —
+ещё, но не больше <code>max_size=</code>, и выдаёт их блоком <code>with pool.connection()</code>.</p>
+<p>Пул ограничен, и его можно исчерпать. Пул на одно соединение, оно занято,
+второй заёмщик ждёт 0,2 с:</p>
+<pre><code class="language-python">import psycopg
+from psycopg_pool import ConnectionPool, PoolTimeout
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders") as pool:
+    pool.wait()
+    with pool.connection() as busy:
+        busy.execute("SELECT 1")
+        try:
+            with pool.connection(timeout=0.2) as conn:
+                conn.execute("SELECT 1")
+        except PoolTimeout as e:
+            print(type(e).__name__, "|", e)
+            print("это OperationalError:", isinstance(e, psycopg.OperationalError),
+                  "| sqlstate:", e.sqlstate)
+    stats = pool.get_stats()
+    print("запросов:", stats["requests_num"], "| ждали:", stats.get("requests_queued", 0),
+          "| не дождались:", stats.get("requests_errors", 0))</code></pre>
+<pre><code class="language-text">PoolTimeout | couldn't get a connection after 0.20 sec
+это OperationalError: True | sqlstate: None
+запросов: 2 | ждали: 1 | не дождались: 1</code></pre>
+<p><code>PoolTimeout</code> — ошибка самого пула: сервер о ней ничего не знает, и кода
+SQLSTATE у неё нет. По умолчанию заёмщик ждёт 30 с; здесь предел задан вызову
+<code>pool.connection(timeout=0.2)</code>. <code>pool.wait()</code> в начале дожидается, пока пул
+откроет первое соединение: пул открывает их в фоне, и без ожидания первый
+заёмщик тоже числился бы ждавшим. Счётчики <code>pool.get_stats()</code> — первое, что
+смотрят, когда сервис начинает отвечать медленно: заёмщики ждут пул, а не
+базу.</p>
+<p>Какого размера пул? Не «чем больше, тем лучше»: каждое соединение пула —
+процесс на сервере, а у сервера предел числа подключений, общий для всех
+экземпляров всех сервисов. Десять экземпляров с пулом на двадцать
+соединений — двести подключений к серверу. Где этот предел задан, что
+сервер отвечает сверх него и как держать сотни клиентов на десятке
+соединений, разбирает узел <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование».</p>
+<h3 id="пул-отдаёт-чужую-настройку">Пул отдаёт чужую настройку</h3>
+<p>Первая жалоба тикета. Пул на одно соединение, чтобы второй заёмщик
+наверняка получил то же соединение сервера, что и первый:</p>
+<pre><code class="language-python">from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+SHOW = "SHOW statement_timeout"
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders") as pool:
+    with pool.connection() as conn:
+        conn.execute("SET statement_timeout = '150ms'")
+        first = conn.info.backend_pid
+        print("заёмщик 1 поставил:", conn.execute(SHOW).fetchone()[0])
+    with pool.connection() as conn:
+        print("заёмщик 2 получил: ", conn.execute(SHOW).fetchone()[0])
+        print("то же соединение сервера:", conn.info.backend_pid == first)</code></pre>
+<pre><code class="language-text">заёмщик 1 поставил: 150ms
+заёмщик 2 получил:  150ms
+то же соединение сервера: True</code></pre>
+<p><code>conn.info.backend_pid</code> — номер процесса сервера, который обслуживает
+соединение; совпал — значит, соединение то же. <code>SET</code> меняет настройку
+сеанса, а сеанс — это соединение, и он переживает возврат в пул. Блок
+<code>with pool.connection()</code> на выходе фиксирует транзакцию, и <code>SET</code>,
+выполненный в ней, остаётся в сеансе насовсем. Отчёт поставил себе 150 мс,
+а следующим соединение взяло оформление заказа.</p>
+<p>Первое лекарство — <code>SET LOCAL</code> внутри транзакции: такая настройка живёт до
+конца транзакции и уходит вместе с ней.</p>
+<pre><code class="language-python">from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+SHOW = "SHOW statement_timeout"
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders") as pool:
+    with pool.connection() as conn:
+        with conn.transaction():
+            conn.execute("SET LOCAL statement_timeout = '150ms'")
+            first = conn.info.backend_pid
+            print("заёмщик 1 в транзакции:", conn.execute(SHOW).fetchone()[0])
+    with pool.connection() as conn:
+        print("заёмщик 2 получил:      ", conn.execute(SHOW).fetchone()[0])
+        print("то же соединение сервера:", conn.info.backend_pid == first)</code></pre>
+<pre><code class="language-text">заёмщик 1 в транзакции: 150ms
+заёмщик 2 получил:       0
+то же соединение сервера: True</code></pre>
+<p>Второе — не надеяться на каждого заёмщика и чистить соединение при
+возврате. У пула для этого есть крючок <code>reset</code>: функция, которую пул зовёт,
+когда соединение вернули. <code>RESET ALL</code> возвращает настройки сеанса, заданные
+<code>SET</code>, к значениям, с которыми сеанс начался:</p>
+<pre><code class="language-python">from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+SHOW = "SHOW statement_timeout"
+
+
+def clean(conn):
+    conn.execute("RESET ALL")
+    conn.commit()
+
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders", reset=clean) as pool:
+    with pool.connection() as conn:
+        conn.execute("SET statement_timeout = '150ms'")
+        first = conn.info.backend_pid
+        print("заёмщик 1 поставил:", conn.execute(SHOW).fetchone()[0])
+    with pool.connection() as conn:
+        print("заёмщик 2 получил: ", conn.execute(SHOW).fetchone()[0])
+        print("то же соединение сервера:", conn.info.backend_pid == first)</code></pre>
+<pre><code class="language-text">заёмщик 1 поставил: 150ms
+заёмщик 2 получил:  0
+то же соединение сервера: True</code></pre>
+<p><code>conn.commit()</code> в крючке обязателен. <code>RESET ALL</code> — тоже команда, и без
+автофиксации она открывает транзакцию. Пул требует, чтобы крючок вернул
+соединение без открытой транзакции, а иначе считает соединение испорченным,
+закрывает его и пишет предупреждение в журнал. Программа с таким крючком —
+<code>RESET ALL</code> без <code>commit()</code> — печатает в конце:</p>
+<pre><code class="language-python">from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+SHOW = "SHOW statement_timeout"
+
+
+def clean(conn):
+    conn.execute("RESET ALL")
+
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders", reset=clean) as pool:
+    with pool.connection() as conn:
+        conn.execute("SET statement_timeout = '150ms'")
+        first = conn.info.backend_pid
+    with pool.connection() as conn:
+        print("заёмщик 2 получил:", conn.execute(SHOW).fetchone()[0])
+        print("то же соединение сервера:", conn.info.backend_pid == first)</code></pre>
+<pre><code class="language-text">заёмщик 2 получил: 0
+то же соединение сервера: False</code></pre>
+<p>Второй заёмщик получил чистую настройку — но в новом соединении: старое пул
+выбросил. Ошибки нет, и всё выглядит исправным, а сервис на каждом возврате
+закрывает соединение и открывает новое — ровно то, от чего пул должен был
+спасать.</p>
+<p>У пула есть и второй крючок — <code>configure</code>: его пул зовёт один раз, когда
+открывает новое соединение. Им соблазнительно задать базовые настройки,
+например общий для сервиса <code>statement_timeout</code> в 5 с. Сравним <code>configure</code>
+с ключом <code>options</code> — при том же крючке <code>reset</code>:</p>
+<pre><code class="language-python">from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+SHOW = "SHOW statement_timeout"
+
+
+def configure(conn):
+    conn.execute("SET statement_timeout = '5s'")
+    conn.commit()
+
+
+def clean(conn):
+    conn.execute("RESET ALL")
+    conn.commit()
+
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders",
+                    configure=configure, reset=clean) as pool:
+    for n in (1, 2):
+        with pool.connection() as conn:
+            print("configure с SET, заёмщик %d:" % n, conn.execute(SHOW).fetchone()[0])
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders",
+                    kwargs={"options": "-c statement_timeout=5s"}, reset=clean) as pool:
+    for n in (1, 2):
+        with pool.connection() as conn:
+            if n == 1:
+                conn.execute("SET statement_timeout = '150ms'")
+            print("options, заёмщик %d:" % n, conn.execute(SHOW).fetchone()[0])</code></pre>
+<pre><code class="language-text">configure с SET, заёмщик 1: 5s
+configure с SET, заёмщик 2: 0
+options, заёмщик 1: 150ms
+options, заёмщик 2: 5s</code></pre>
+<p>Базовое значение из <code>configure</code> прожило ровно до первого <code>RESET ALL</code>: для
+сервера это такой же <code>SET</code>, как у любого заёмщика. Значение из <code>options</code>
+сервер считает значением начала сеанса, и <code>RESET ALL</code> возвращает именно
+к нему: первый заёмщик поставил себе 150 мс, второй снова получил 5 с.
+Отсюда схема: базовые настройки — в <code>options</code> (ключ <code>kwargs</code> пула передаёт его
+каждому соединению), <code>reset</code> — <code>RESET ALL</code> с <code>commit()</code>, а настройка под
+одну задачу — <code>SET LOCAL</code> внутри её транзакции. Если крючок <code>configure</code>
+всё же нужен, он тоже заканчивается <code>commit()</code>: соединение, оставленное им
+в транзакции, пул выбрасывает и пробует открыть новое — пул так и не
+наполняется, а заёмщики получают <code>PoolTimeout</code>.</p>
+<p><code>RESET ALL</code> возвращает только настройки, и то не все: роль, на которую сеанс
+переключился (узел <a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность»), он оставляет. Временные таблицы,
+запросы, которые драйвер сам подготовил на сервере (о них — в конце раздела),
+рекомендательные замки и подписки <code>LISTEN</code> заёмщика его переживают и достанутся
+следующему. Если сервис ими пользуется, крючок выполняет <code>DISCARD ALL</code> — полный
+сброс сеанса из узла <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование»: он убирает и это, и
+настройки. Но в транзакции <code>DISCARD ALL</code> отказывает с кодом <code>25001</code>, а драйвер
+открывает её перед командой сам (раздел <a class="xref" href="7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>). Поэтому крючок с <code>DISCARD ALL</code>
+ставит <code>conn.autocommit = True</code> до команды и <code>False</code> после, иначе пул закрывает
+каждое возвращённое соединение и открывает новое.</p>
+<p>Рядом с <code>reset</code> и <code>configure</code> стоит третий ключ — <code>check</code>. Соединение,
+которое лежит в пуле без дела, сервер может закрыть сам: истёк предел
+молчания сеанса <code>idle_session_timeout</code> (узел <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование»),
+сервер перезапустили. Без <code>check</code> пул об этом не узнаёт и выдаёт мёртвое
+соединение следующему заёмщику — тот получает <code>OperationalError</code> на первой же
+команде. С <code>check=ConnectionPool.check_connection</code> пул проверяет соединение
+перед выдачей и заменяет мёртвое новым; проверка стоит одного короткого
+обращения к серверу.</p>
+<p>Пул бывает и внешним — отдельной программой между приложениями и сервером; такой
+пул, PgBouncer, разбирает узел <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование». Разница в том,
+кому принадлежат соединения. <code>ConnectionPool</code> живёт внутри одного процесса
+сервиса и делит свои соединения только между его заёмщиками: десять экземпляров
+сервиса — десять пулов, у каждого свои соединения с сервером, а чистит их крючок
+<code>reset</code> в коде сервиса. Внешний пул один на всех: приложения подключаются к
+нему, как к серверу, а он раздаёт им небольшой набор своих соединений. Что
+делать с соединением при возврате, там решает настройка пула, а не код сервиса,
+и в транзакционном режиме соединение уходит к другому клиенту после каждой
+транзакции без сброса — <code>SET</code> одного клиента достаётся другому, как показывает
+тот же узел. Из <code>options</code> внешний пул пропускает лишь немногие параметры —
+часовой пояс, например, — а подключение со <code>statement_timeout</code> в <code>options</code>
+отвергает; настройку под задачу через него задают <code>SET LOCAL</code>. И ещё одно: часто
+повторяемый запрос psycopg сам готовит на сервере — после пяти выполнений на
+одном соединении (ключ подключения <code>prepare_threshold</code>). Через внешний пул в
+транзакционном режиме это работает, только если пул следит за такими выражениями
+(у PgBouncer из узла <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование» — <code>max_prepared_statements</code>
+больше нуля, версия <code>1.21</code> и новее); иначе подключаются с
+<code>prepare_threshold=None</code>.</p>
+<h2 id="772-тест-который-не-оставляет-следа">7.7.2 Тест, который не оставляет следа</h2>
+<p>Вторая жалоба тикета. Тест кода, который пишет в базу, обязан вернуть базу
+такой, какой нашёл, — иначе следующий тест получит чужие строки. Как готовить
+для тестов данные и сбрасывать стенд, — см. узел <a class="xref" href="7.1-fixtures.html">7.1</a>; здесь — как не оставить
+следа из кода. Тест работает внутри транзакции, которая откатывается в любом
+случае: <code>conn.transaction(force_rollback=True)</code>. Проверяемый код — отмена заказа
+— открывает свою транзакцию сам:</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-tests"
+
+ADD_CLIENT = ("INSERT INTO clients (client_id, external_ref, display_name, email, city, "
+              "registered_at) VALUES (%s, %s, %s, %s, %s, %s)")
+ADD_ORDER = ("INSERT INTO orders (order_id, client_id, hub_id, status, placed_at, updated_at) "
+             "VALUES (%s, %s, %s, %s, %s, %s)")
+CANCEL = ("UPDATE orders SET status = 'cancelled' "
+          "WHERE order_id = %s AND status IN ('created', 'paid')")
+STATUS = "SELECT status FROM orders WHERE order_id = %s"
+TOTALS = "SELECT (SELECT count(*) FROM clients), (SELECT count(*) FROM orders)"
+AT = "2026-08-25 12:00:00+00"
+
+
+def cancel_order(conn, order_id):
+    """Проверяемый код: отменяет заказ, пока он не собран."""
+    with conn.transaction():
+        return conn.execute(CANCEL, (order_id,)).rowcount
+
+
+with psycopg.connect(DSN) as conn:
+    print("до теста: клиентов %d, заказов %d" % conn.execute(TOTALS).fetchone())
+    with conn.transaction(force_rollback=True):
+        conn.execute(ADD_CLIENT, (900001, "QA-900001", "Тестовый клиент",
+                                  "qa-900001@example.test", "Москва", AT))
+        for order_id, status in ((900001, "paid"), (900002, "delivered")):
+            conn.execute(ADD_ORDER, (order_id, 900001, 1, status, AT, AT))
+        for order_id, want in ((900001, "cancelled"), (900002, "delivered")):
+            n = cancel_order(conn, order_id)
+            got = conn.execute(STATUS, (order_id,)).fetchone()[0]
+            print("заказ %d: строк %d, статус %s — %s"
+                  % (order_id, n, got, "ПРОЙДЕН" if got == want else "ПРОВАЛЕН"))
+        print("внутри теста: клиентов %d, заказов %d" % conn.execute(TOTALS).fetchone())
+    print("после отката: клиентов %d, заказов %d" % conn.execute(TOTALS).fetchone())</code></pre>
+<pre><code class="language-text">до теста: клиентов 300, заказов 439
+заказ 900001: строк 1, статус cancelled — ПРОЙДЕН
+заказ 900002: строк 0, статус delivered — ПРОЙДЕН
+внутри теста: клиентов 301, заказов 441
+после отката: клиентов 300, заказов 439</code></pre>
+<p>Фикстура — клиент и два заказа — и обе проверки прошли внутри внешней
+транзакции. Проверяемый код возвращает <code>rowcount</code> — число строк, которые
+изменила команда; psql печатает его в теге <code>UPDATE 1</code>. Оплаченный заказ
+отменился (строк 1), доставленный — нет (строк 0): условие
+<code>status IN ('created', 'paid')</code> его не пропустило. Функция отмены открывает свой
+блок <code>with conn.transaction()</code>, но внутри уже открытой транзакции такой блок
+становится точкой сохранения (<code>SAVEPOINT</code>, раздел <a class="xref" href="../4-tx/4.1-transactions.html#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a>) и сам ничего не
+фиксирует: при ошибке откатывает к этой точке, а без ошибки отпускает её.
+Внешний блок с <code>force_rollback=True</code> откатил всё: после теста клиентов снова 300.</p>
+<p>Номера фикстуры заданы явно: 900001 и 900002. Колонки <code>GENERATED BY DEFAULT AS IDENTITY</code> принимают явный номер и не трогают счётчик. Если номера выдаёт
+счётчик, откат строк его не вернёт — та же ловушка, что в разделе <a class="xref" href="7.6-app-sql.html#764-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">7.6.4</a>:</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-tests"
+
+ADD_CLIENT = ("INSERT INTO clients (external_ref, display_name, email, city, registered_at) "
+              "VALUES (%s, %s, %s, %s, %s) RETURNING client_id")
+NEXT = "SELECT max(client_id) FROM clients"
+SEQ = "SELECT last_value FROM pg_sequences WHERE sequencename = 'clients_client_id_seq'"
+FIX = ("SELECT setval(pg_get_serial_sequence('clients', 'client_id'), max(client_id)) "
+       "FROM clients")
+
+with psycopg.connect(DSN) as conn:
+    print("счётчик до теста:", conn.execute(SEQ).fetchone()[0],
+          "| наибольший номер:", conn.execute(NEXT).fetchone()[0])
+    with conn.transaction(force_rollback=True):
+        new_id = conn.execute(ADD_CLIENT, ("QA-SEQ", "Тестовый клиент", "qa-seq@example.test",
+                                           "Москва", "2026-08-25 12:00:00+00")).fetchone()[0]
+        print("фикстура получила номер:", new_id)
+    print("после отката: счётчик", conn.execute(SEQ).fetchone()[0],
+          "| наибольший номер:", conn.execute(NEXT).fetchone()[0])
+    conn.execute(FIX)
+    conn.commit()
+    print("после setval: счётчик", conn.execute(SEQ).fetchone()[0])</code></pre>
+<pre><code class="language-text">счётчик до теста: 300 | наибольший номер: 300
+фикстура получила номер: 301
+после отката: счётчик 301 | наибольший номер: 300
+после setval: счётчик 300</code></pre>
+<p>Строка откатилась, а счётчик остался на 301: следующий тест получил бы
+номер 302, и ожидание «новый клиент — номер 301» поломалось бы на втором
+запуске. Два честных пути — явные номера фикстуры или <code>setval</code> на
+наибольший номер после отката, как здесь.</p>
+<p>Так обернуть можно не всякий код. Код под тестом, который сам вызывает
+<code>conn.commit()</code>, драйвер внутри блока <code>transaction()</code> выполнить не даст:</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-tests"
+
+with psycopg.connect(DSN) as conn:
+    with conn.transaction(force_rollback=True):
+        conn.execute("SELECT 1")
+        try:
+            conn.commit()
+        except psycopg.ProgrammingError as e:
+            print(type(e).__name__, "|", e)
+    with conn.transaction() as tx:
+        conn.execute("SELECT 1")
+        raise psycopg.Rollback(tx)
+    print("после psycopg.Rollback:", conn.info.transaction_status.name)</code></pre>
+<pre><code class="language-text">ProgrammingError | Explicit commit() forbidden within a Transaction context. (Transaction will be automatically committed on successful exit from context.)
+после psycopg.Rollback: IDLE</code></pre>
+<p>Это довод в пользу блоков <code>transaction()</code> и в рабочем коде: такой код
+тестируется обёрткой, а код с <code>commit()</code> посередине — нет. Вторая половина
+программы — как откатить блок без ошибки: исключение <code>psycopg.Rollback</code>
+откатывает свою транзакцию, и блок на нём заканчивается тихо.</p>
+<h2 id="773-orm-n1-и-миграции">7.7.3 ORM, N+1 и миграции</h2>
+<p>Код сервиса часто не пишет SQL сам: запросы строит ORM — библиотека, которая
+отображает строки таблиц на объекты языка. Удобство оборачивается
+классической ловушкой N+1: один запрос за списком и ещё по запросу на каждый
+его элемент. Отчёт по хабам из тикета так и написан — список хабов,
+затем число заказов каждого. Посчитаем запросы обёрткой курсора:</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+HUBS = "SELECT hub_id, code FROM hubs ORDER BY hub_id"
+ORDERS_OF = "SELECT count(*) FROM orders WHERE hub_id = %s"
+JOINED = ("SELECT h.code, count(o.order_id) FROM hubs h "
+          "LEFT JOIN orders o ON o.hub_id = h.hub_id "
+          "GROUP BY h.hub_id, h.code ORDER BY h.hub_id")
+
+
+class CountingCursor(psycopg.Cursor):
+    calls = 0
+
+    def execute(self, query, params=None, **kwargs):
+        CountingCursor.calls += 1
+        return super().execute(query, params, **kwargs)
+
+
+with psycopg.connect(DSN, cursor_factory=CountingCursor) as conn:
+    report = {}
+    for hub_id, code in conn.execute(HUBS).fetchall():
+        report[code] = conn.execute(ORDERS_OF, (hub_id,)).fetchone()[0]
+    print("N+1:  запросов %d, хабов %d, заказов %d"
+          % (CountingCursor.calls, len(report), sum(report.values())))
+    CountingCursor.calls = 0
+    rows = conn.execute(JOINED).fetchall()
+    print("JOIN: запросов %d, хабов %d, заказов %d"
+          % (CountingCursor.calls, len(rows), sum(n for _, n in rows)))</code></pre>
+<pre><code class="language-text">N+1:  запросов 10, хабов 9, заказов 439
+JOIN: запросов 1, хабов 9, заказов 439</code></pre>
+<p>Ответ одинаковый, запросов — 10 против одного. На девяти хабах разница
+незаметна; на тысяче строк списка это тысяча обращений к серверу, каждое
+со своей задержкой сети. <code>LEFT JOIN</code> здесь не случайно: хаб без заказов
+должен попасть в отчёт с нулём, как и в цикле. ORM умеют загружать связанные
+строки одним запросом, но их надо попросить, а заметить, что не попросили,
+помогает именно счётчик: тест, который проверяет число запросов на
+странице, ловит N+1 раньше пользователей.</p>
+<p>Вторая работа, которую сервис делает в базе, — <strong>миграции</strong>: изменения
+схемы, которые выкатываются вместе с кодом. Инструменты миграций выполняют
+каждую миграцию в транзакции, и в PostgreSQL это работает, потому что DDL
+транзакционный (раздел <a class="xref" href="../4-tx/4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>): упала середина миграции — не применилось
+ничего. Исключения из этого правила миграция обязана знать. Индекс
+на живой таблице строят <code>CONCURRENTLY</code> (раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a>), а такая команда
+внутри транзакции не выполняется — в том числе внутри той, которую драйвер
+открыл сам. Так и упала миграция из тикета:</p>
+<pre><code class="language-python">import psycopg
+from psycopg import errors
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-migrations"
+
+INDEX = "orders_hub_status_idx"
+CREATE = "CREATE INDEX CONCURRENTLY orders_hub_status_idx ON orders (hub_id, status)"
+DROP = "DROP INDEX CONCURRENTLY IF EXISTS orders_hub_status_idx"
+VALID = "SELECT indisvalid FROM pg_index WHERE indexrelid::regclass::text = %s"
+
+with psycopg.connect(DSN) as conn:
+    try:
+        conn.execute(CREATE)
+    except errors.ActiveSqlTransaction as e:
+        print(type(e).__name__, e.sqlstate, e.diag.message_primary)
+        conn.rollback()
+    conn.autocommit = True
+    conn.execute(CREATE)
+    rows = conn.execute(VALID, (INDEX,)).fetchall()
+    print("с autocommit = True: строк в pg_index %d, indisvalid %s" % (len(rows), rows[0][0]))
+    conn.execute(DROP)
+    print("после DROP INDEX CONCURRENTLY: строк в pg_index",
+          len(conn.execute(VALID, (INDEX,)).fetchall()))</code></pre>
+<pre><code class="language-text">ActiveSqlTransaction 25001 CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+с autocommit = True: строк в pg_index 1, indisvalid True
+после DROP INDEX CONCURRENTLY: строк в pg_index 0</code></pre>
+<p>Первая попытка получила <code>25001</code>: драйвер открыл транзакцию перед командой сам,
+как в разделе <a class="xref" href="7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>. С <code>autocommit = True</code> индекс построился, и программа
+проверила его так, как советует раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a>, — по <code>pg_index</code>: строка есть,
+и <code>indisvalid</code> — <code>True</code>, индекс годен. Одного «индекс есть» мало: сорвавшееся
+построение тоже оставляет индекс, только негодный. Убрала его программа так
+же — <code>DROP INDEX CONCURRENTLY</code>, без транзакции. Поэтому такие шаги
+миграции выделяют отдельно и выполняют в режиме автофиксации. Ограничение на
+большую таблицу добавляют в два шага — <code>NOT VALID</code>, затем <code>VALIDATE CONSTRAINT</code>
+(раздел <a class="xref" href="../3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>), чтобы проверка старых строк не держала запись в таблицу.</p>
+<p>Главная авария выкатки — не упавшая миграция, а повисшая. Большинство форм
+<code>ALTER TABLE</code> ждут, пока закончат все транзакции, читающие таблицу, и, пока
+ждут, не пускают к ней ни одного нового запроса (узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>, раздел <a class="xref" href="../4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>).
+Поэтому миграция первой командой своей транзакции ставит предел ожидания —
+<code>SET LOCAL lock_timeout = '3s'</code>; не дождавшись, она получит <code>55P03</code>, откатится
+целиком, и её повторяют через паузу, как цикл раздела <a class="xref" href="7.6-app-sql.html#765-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BA%D0%BE%D0%B4%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8">7.6.5</a>, у которого <code>55P03</code>
+уже в <code>RETRY</code>. Как эта очередь выглядит на сервере и как найти, кто её держит,
+разбирает узел <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование».</p>
+<p>Ещё одна ловушка миграций — обязательная колонка в заполненной таблице —
+разобрана в разделе <a class="xref" href="#774-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.7.4</a>.</p>
+<h2 id="774-разбор-ошибок">7.7.4 Разбор ошибок</h2>
+<p><strong><code>SET LOCAL</code> вне транзакции.</strong> Лекарство раздела <a class="xref" href="#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a> — <code>SET LOCAL</code> — живёт
+до конца транзакции. В режиме автофиксации, который раздел <a class="xref" href="7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a> советует для
+чтения, транзакции вокруг отдельной команды нет, и сервер отвечает не ошибкой,
+а предупреждением. Исключением драйвер его не делает; увидеть его можно только
+обработчиком уведомлений:</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+SHOW = "SHOW statement_timeout"
+
+
+def notice(diag):
+    print("сервер:", diag.severity, diag.sqlstate, diag.message_primary)
+
+
+with psycopg.connect(DSN, autocommit=True) as conn:
+    conn.add_notice_handler(notice)
+    conn.execute("SET LOCAL statement_timeout = '150ms'")
+    print("SET LOCAL без транзакции:", conn.execute(SHOW).fetchone()[0])
+    with conn.transaction():
+        conn.execute("SET LOCAL statement_timeout = '150ms'")
+        print("внутри transaction():   ", conn.execute(SHOW).fetchone()[0])
+    print("после блока:            ", conn.execute(SHOW).fetchone()[0])</code></pre>
+<pre><code class="language-text">сервер: WARNING 25P01 SET LOCAL can only be used in transaction blocks
+SET LOCAL без транзакции: 0
+внутри transaction():    150ms
+после блока:             0</code></pre>
+<p>Первая команда не сделала ничего: <code>execute()</code> прошёл без исключения, настройка
+осталась прежней, и без обработчика программа об этом не узнала бы. Код <code>25P01</code>
+относится к тому же классу <code>25</code>, «недопустимое состояние транзакции», что
+<code>25P02</code> и <code>25006</code> узла <a class="xref" href="7.6-app-sql.html">7.6</a>. Внутри блока <code>transaction()</code> тот же <code>SET LOCAL</code>
+подействовал и ушёл вместе с транзакцией. Обработчик, подключённый вызовом
+<code>conn.add_notice_handler()</code>, получает каждое уведомление сервера — <code>NOTICE</code> и
+<code>WARNING</code> — с теми же полями, что <code>diag</code> у исключения; в журнал сервиса их пишут
+так же, как ошибки.</p>
+<p><strong>Обязательная колонка в заполненной таблице.</strong> Миграция добавляет заказам
+канал оформления — колонку, без которой заказ не принимается:</p>
+<pre><code class="language-sql">ALTER TABLE orders ADD COLUMN channel text NOT NULL;</code></pre>
+<pre><code class="language-text">ERROR:  23502: column "channel" of relation "orders" contains null values</code></pre>
+<p>У заказов, которые уже лежат в таблице, в новой колонке нет значения — <code>NULL</code>,
+и <code>NOT NULL</code> им отказывает. Таблица не изменилась: команда отменена целиком.
+Колонку для старых строк добавляют со значением по умолчанию — его получат все
+существующие строки. Проверим, ничего не сохраняя, в видимой транзакции:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+meridian=*# ALTER TABLE orders ADD COLUMN channel text NOT NULL DEFAULT 'web';
+ALTER TABLE
+meridian=*# SELECT channel, count(*) FROM orders GROUP BY channel;
++---------+-------+
+| channel | count |
++---------+-------+
+| web     |   439 |
++---------+-------+
+
+meridian=*# ROLLBACK;
+ROLLBACK</code></pre>
+<p>Все 439 заказов получили <code>'web'</code>. Постоянное значение по умолчанию сервер
+не раскладывает по старым строкам: оно записано в каталоге, и старые строки
+получают его при чтении, поэтому таблица ради новой колонки не переписывается.
+Откат убрал колонку вместе со значением: DDL транзакционный (раздел <a class="xref" href="../4-tx/4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>).</p>
+<h2 id="775-проверьте-себя">7.7.5 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/7.7.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Какое значение <code>statement_timeout</code> у вашего соединения psql,
+где предела никто не задавал, и что оно означает? Сервис задал свой базовый
+предел крючком <code>configure</code>, а крючок <code>reset</code> его пула выполняет <code>RESET ALL</code>.
+С каким пределом пойдут команды заёмщика после первого возврата соединения
+в пул и чем это опасно?</p>
+<pre><code class="language-sql">SHOW statement_timeout;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/7.7.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Карточки клиентов 1, 25 и 30 показывали число заказов, и ORM
+спрашивал его отдельным запросом на каждого клиента:
+<code>SELECT count(*) FROM orders WHERE client_id = %s</code>. Запрос ниже заменил эти
+запросы одним, но у клиентов 25 и 30 цикл показывал одно число, а он —
+другое. Найдите ошибку.</p>
+<pre><code class="language-sql">SELECT cl.client_id, count(*) AS orders
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+GROUP BY cl.client_id
+ORDER BY cl.client_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/7.7.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Программы раздела <a class="xref" href="#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2</a> вставляли клиентов внутри
+откатываемой транзакции: первая задавала номер фикстуры явно, вторая брала
+его у счётчика и после отката вернула счётчик через <code>setval</code>. Совпадут ли
+у вас колонки запроса? Какой номер получил бы следующий клиент, если бы
+вторая программа <code>setval</code> не выполнила?</p>
+<pre><code class="language-sql">SELECT (SELECT last_value FROM pg_sequences
+        WHERE sequencename = 'clients_client_id_seq') AS last_value,
+       max(client_id) AS max_id
+FROM clients;</code></pre>
+<p><a href="../../solutions/7.7.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="776-задачи">7.7.6 Задачи</h2>
+<ol>
+<li>Партнёр прислал трёх новых клиентов. Вставьте их двумя способами —
+<code>executemany</code> с одной строкой <code>VALUES</code> и одной командой <code>INSERT</code> с тремя
+строками <code>VALUES</code>, — и посчитайте, сколько вызовов сделала программа
+и сколько результатов вернул сервер. <code>executemany</code> — метод курсора,
+курсор даёт <code>conn.cursor()</code>; с ключом <code>returning=True</code> курсор хранит
+результат каждого выполнения, а к следующему результату переходит
+<code>nextset()</code>. Счётчик из раздела <a class="xref" href="#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a> считает только вызовы <code>execute</code>.
+Программа не должна оставить следа. Контроль: до и после программы — по 300
+клиентов.</li>
+<li>Сервис отчётов на своём соединении ставит <code>statement_timeout</code>
+и <code>lock_timeout</code>. Напишите пул с крючком <code>reset</code>, после которого
+следующий заёмщик получает значения начала сеанса, и докажите это
+программой. Базовый <code>statement_timeout</code> сервиса — 5 с. Контроль: у следующего
+заёмщика <code>lock_timeout</code> — 0.</li>
+<li>Отчёт получает из интерфейса список хабов — 1, 2 и 3 — и считает заказы
+каждого отдельным запросом. Перепишите его одним запросом с <code>= ANY(%s)</code>
+и счётчиком запросов из раздела <a class="xref" href="#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a> покажите разницу. Что будет, если
+передать номера кортежем через <code>IN %s</code>? Контроль: у хаба 1 — 85 заказов,
+у хаба 2 — 36, у хаба 3 — 40.</li>
+<li>Напишите тест для списания остатка из раздела <a class="xref" href="7.4-robust-crud.html#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3</a> (<code>stock_qty = stock_qty - %s</code> с условием <code>stock_qty &gt;= %s</code>): фикстура — новый модуль
+с остатком 1, две попытки списать по одной штуке, ожидаемое число строк
+— 1 и 0. Тест не должен оставить следа ни в данных, ни в счётчиках.
+Контроль: до и после теста — 24 модуля и счётчик 24.</li>
+<li>Сервер сам закрывает соединение, которое молчит дольше предела
+<code>idle_session_timeout</code> (узел <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование»). Задайте
+этот предел соединениям пула — 1 с, ключом <code>options</code> — и покажите
+программой, что получает заёмщик соединения, пролежавшего в пуле
+полторы секунды, без ключа <code>check</code> и с ключом
+<code>check=ConnectionPool.check_connection</code> (раздел <a class="xref" href="#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>). Что получает
+следующий заёмщик в первом случае?</li>
+</ol>
+<h2 id="777-коротко">7.7.7 Коротко</h2>
+<ul>
+<li>Соединения держат открытыми и раздают пулом <code>ConnectionPool</code>; исчерпанный
+пул отвечает заёмщику <code>PoolTimeout</code>, и кода SQLSTATE у этой ошибки нет
+(раздел <a class="xref" href="#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>).</li>
+<li><code>SET</code> меняет настройку сеанса, и она переживает возврат соединения в пул;
+настройку под одну задачу ставят <code>SET LOCAL</code> в транзакции (раздел <a class="xref" href="#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>).</li>
+<li>Крючок <code>reset</code> выполняет <code>RESET ALL</code> и заканчивается <code>commit()</code>; базовые
+настройки задают ключом <code>options</code>: к ним <code>RESET ALL</code> и возвращает
+(раздел <a class="xref" href="#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>).</li>
+<li>Тест идёт внутри <code>conn.transaction(force_rollback=True)</code>: откат убирает
+строки фикстуры, но не счётчик, поэтому номера фикстуры задают явно или
+возвращают счётчик через <code>setval</code> (раздел <a class="xref" href="#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2</a>).</li>
+<li>Запрос за списком и ещё по запросу на каждый его элемент заменяют одним
+<code>LEFT JOIN</code>, а замечают такую ловушку счётчиком запросов (раздел <a class="xref" href="#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</li>
+<li><code>CREATE INDEX CONCURRENTLY</code> внутри транзакции не выполняется: этот шаг
+миграции идёт при <code>autocommit = True</code>, а годность индекса проверяют
+по <code>pg_index</code> (раздел <a class="xref" href="#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</li>
+<li>Миграция ставит предел ожидания блокировки первой командой своей транзакции,
+а сдавшуюся повторяет целиком (раздел <a class="xref" href="#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</li>
+</ul>
+<h2 id="что-дальше">Что дальше</h2>
+<p>Пул внутри сервиса делит соединения только между заёмщиками одного процесса.
+Предел соединений сервера, внешний пул PgBouncer и то, как в его транзакционном
+режиме <code>SET</code> одного клиента достаётся другому, разбирает узел <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части
+«Администрирование». Данные для тестового стенда и его сброс целиком — см. узел
+<a class="xref" href="7.1-fixtures.html">7.1</a>. Роль, с которой сервис подключается вместо <code>postgres</code>, и права ровно
+на свои таблицы разбирает узел <a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность».</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="7.6-app-sql.html">← 7.6 Драйвер</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/7.7.html">Решения задач</a> <a class="next" href="../8-admin/8.1-explain-analyze.html">8.1 Глубокий разбор плана →</a></nav>
+</body>
+</html>

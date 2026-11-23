@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.5 Панель выручки и когорт: витрины для BI — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="5.4-funnels-cohorts.html">← 5.4 Воронки, когорты, LTV и CAC</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/5.5.html">Решения задач</a> <a class="next" href="../6-data/6.1-recursive.html">6.1 Иерархии →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1700">Тикет MER-1700</a></li>
+<li><a href="#551-%D0%B4%D0%B0%D1%88%D0%B1%D0%BE%D1%80%D0%B4-%D1%81-%D1%82%D0%BE%D1%87%D0%BA%D0%B8-%D0%B7%D1%80%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B1%D0%B0%D0%B7%D1%8B">5.5.1 Дашборд с точки зрения базы</a></li>
+<li><a href="#552-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B8%D1%82%D0%BE%D0%B3%D0%B8">5.5.2 Плитка «Итоги»</a></li>
+<li><a href="#553-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B4%D0%B8%D0%BD%D0%B0%D0%BC%D0%B8%D0%BA%D0%B0-%D0%B2%D1%8B%D1%80%D1%83%D1%87%D0%BA%D0%B8">5.5.3 Плитка «Динамика выручки»</a></li>
+<li><a href="#554-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D1%85%D0%B0%D0%B1%D1%8B">5.5.4 Плитка «Хабы»</a></li>
+<li><a href="#555-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B2%D0%BE%D1%80%D0%BE%D0%BD%D0%BA%D0%B0">5.5.5 Плитка «Воронка»</a></li>
+<li><a href="#556-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D1%83%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D0%BD%D0%B8%D0%B5">5.5.6 Плитка «Удержание»</a></li>
+<li><a href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7 Сверка: почему числа расходятся</a></li>
+<li><a href="#558-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%BC%D0%B5%D0%B4%D0%BB%D0%B5%D0%BD%D0%BD%D0%B0%D1%8F">5.5.8 Почему плитка медленная</a></li>
+<li><a href="#559-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.5.9 Разбор ошибок</a></li>
+<li><a href="#5510-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">5.5.10 Проверьте себя</a></li>
+<li><a href="#5511-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">5.5.11 Задачи</a></li>
+<li><a href="#5512-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">5.5.12 Коротко</a></li>
+<li><a href="#%D0%B2%D0%B5%D1%85%D0%B0-bi-%D0%B8%D0%BD%D0%B6%D0%B5%D0%BD%D0%B5%D1%80">Веха: BI-инженер</a></li>
+</ol>
+</details>
+<main>
+<h1 id="55-панель-выручки-и-когорт-витрины-для-bi">5.5 Панель выручки и когорт: витрины для BI</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 5 · Аналитика → <strong>5.5</strong> · веха «BI-инженер»<br>
+<strong>Требует:</strong> <a href="5.4-funnels-cohorts.html">5.4</a>, <a href="../3-write/3.5-views.html">3.5</a><br>
+<strong>Справки на месте:</strong> EXPLAIN и планы выполнения (узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a>)<br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> слой витрин как контракт · плитки дашборда ·
+сверка метрик между источниками · <code>NULLIF</code> против деления на ноль ·
+медиана и перцентили: <code>percentile_cont</code>, <code>percentile_disc</code> · план плитки</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1700">Тикет MER-1700</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1700
+ОТ:         Финансовый директор
+КОМУ:       BI-инженер
+ПРИОРИТЕТ:  критический
+
+На правлении в понедельник нужна одна панель: выручка, динамика,
+хабы, воронка, удержание. Требование одно, но жёсткое: числа
+на разных плитках не должны противоречить друг другу.
+
+В прошлый раз коммерческий отдел показал выручку 27 млн,
+бухгалтерия по выписке платёжной системы — больше 36 млн,
+продуктовая команда — 132 покупателя, а служба поддержки — 139
+клиентов с заказами. Полчаса выясняли, кто прав. Прав был каждый.</code></pre>
+<p>Новая конструкция у последнего узла части одна — упорядоченные агрегаты для
+медианы и перцентилей (раздел <a class="xref" href="#552-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B8%D1%82%D0%BE%D0%B3%D0%B8">5.5.2</a>). В остальном он собирает всё, что вы
+умеете, в рабочий инструмент — и учит тому, чего не видно в отдельном запросе:
+как сделать, чтобы панель из пяти плиток не рассыпалась на пять разных правд.</p>
+<h2 id="551-дашборд-с-точки-зрения-базы">5.5.1 Дашборд с точки зрения базы</h2>
+<p>BI-инструмент — Superset, Metabase, Redash, самописная панель — устроен проще,
+чем кажется. Он умеет одно: выполнить запрос и нарисовать результат. Обычно это
+<code>SELECT * FROM что-то</code> с фильтрами, которые он подставит сам.</p>
+<p>Значит, работа BI-инженера — не «сделать красиво», а <strong>подготовить слой витрин,
+к которому такой запрос имеет смысл</strong>. Четыре правила этого слоя:</p>
+<p><strong>Одна плитка — одна витрина.</strong> Плитка должна получать данные одним обращением,
+без склейки на стороне инструмента.</p>
+<p><strong>Имена колонок — контракт.</strong> Их видит инструмент, на них ссылаются настройки
+графиков. Переименование колонки ломает каждую плитку, построенную на ней,
+а база об этом не предупредит: о графиках она не знает, и команда
+<code>ALTER VIEW … RENAME COLUMN</code> из узла <a class="xref" href="../3-write/3.5-views.html">3.5</a> выполнится без возражений. Поэтому
+колонки витрин называют латиницей, без пробелов и кавычек, и не трогают без
+нужды. Русские заголовки с процентами хороши в отчёте (<code>"от старта, %"</code>
+из узла <a class="xref" href="5.4-funnels-cohorts.html">5.4</a>), но в контракте они превращаются в цитирование через кавычки
+в каждом обращении.</p>
+<p><strong>Сортировка — дело потребителя.</strong> <code>ORDER BY</code> внутри представления допустим,
+но никакой гарантии не даёт: как только запрос обернут во внешний <code>SELECT</code>,
+порядок может измениться. Сортировку задаёт тот, кто рисует.</p>
+<p><strong>Базовый слой один.</strong> Все плитки считают от одного определения «что такое наш
+заказ». Это прямой ответ на тикет.</p>
+<p>Витрины дашборда в «Меридиане» получают префикс <code>dash_</code> вместо общего <code>v_</code>
+из узла <a class="xref" href="../3-write/3.5-views.html">3.5</a> — по нему BI-инструмент отличает свой слой от аналитических
+представлений, которые в него не выводятся. Это осознанное отступление от
+соглашения, а не его отмена: имя по-прежнему говорит, что перед вами
+не таблица.</p>
+<pre><code class="language-sql">CREATE VIEW dash_orders AS
+SELECT o.order_id, o.client_id, o.hub_id, o.status, o.total_amount,
+       o.placed_at, date_trunc('month', o.placed_at)::date AS month_start
+FROM orders AS o
+WHERE o.status &lt;&gt; 'cancelled';</code></pre>
+<p>Отменённые заказы отсечены <strong>один раз</strong>. Ни одна плитка ниже не повторяет это
+условие — и не сможет случайно его забыть.</p>
+<p>Второе определение панели — что идёт в выручку — так не вынесено: условие
+<code>status = 'delivered'</code> плитки ниже повторяют сами, в <code>FILTER</code> у каждого
+агрегата. Это отступление от правила раздела <a class="xref" href="../3-write/3.5-views.html#353-%D1%81%D0%BB%D0%BE%D0%B8-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD">3.5.3</a>, и чем оно грозит, видно
+по примеру оттуда: появится статус «вручено в пункте выдачи» — править придётся
+каждую плитку. Как вынести и это условие в базовый слой, спрашивает задача 8.</p>
+<h2 id="552-плитка-итоги">5.5.2 Плитка «Итоги»</h2>
+<p>Верхняя строка панели: несколько крупных чисел без графика. Такая плитка —
+витрина, возвращающая ровно одну строку.</p>
+<pre><code class="language-sql">CREATE VIEW dash_kpi AS
+SELECT count(*)                                                        AS orders_total,
+       count(*) FILTER (WHERE status = 'delivered')                    AS orders_delivered,
+       count(DISTINCT client_id)                                       AS clients_active,
+       sum(total_amount) FILTER (WHERE status = 'delivered')           AS revenue,
+       round(avg(total_amount) FILTER (WHERE status = 'delivered'), 2) AS avg_check
+FROM dash_orders;</code></pre>
+<pre><code class="language-sql">SELECT * FROM dash_kpi;</code></pre>
+<pre><code class="language-text">+--------------+------------------+----------------+-------------+-----------+
+| orders_total | orders_delivered | clients_active |   revenue   | avg_check |
++--------------+------------------+----------------+-------------+-----------+
+|          421 |              360 |            139 | 27019500.00 |  75054.17 |
++--------------+------------------+----------------+-------------+-----------+</code></pre>
+<p><code>FILTER</code> из узла <a class="xref" href="5.4-funnels-cohorts.html">5.4</a> здесь на своём месте: выручка считается только
+по доставленным заказам, а число заказов и клиентов — по всем неотменённым,
+и все пять чисел получаются одним проходом по базовому слою. Тот же результат
+дал бы <code>CASE</code> внутри агрегата из узла <a class="xref" href="../2-sql/2.2-case-coalesce.html">2.2</a>, но с <code>FILTER</code> условие «доставлен»
+записано прямо у агрегата и читается без арифметического трюка.</p>
+<p>Обратите внимание: <code>orders_total</code> — 421, а не 439. Восемнадцать отменённых
+заказов отсечены базовым слоем и в панель не попадут нигде.</p>
+<p>Средний чек на плитке — 75 054. Но среднее чувствительно к крайним значениям:
+первые заказы «Меридиана» были в разы дороже нынешних и тянут его вверх. Поэтому
+рядом со средним панель держит медиану — чек, не дороже которого половина
+заказов, — а то и верхний перцентиль:</p>
+<pre><code class="language-sql">SELECT round(avg(total_amount), 2) AS avg_check,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY total_amount)::numeric, 2)
+           AS median_check,
+       percentile_disc(0.9) WITHIN GROUP (ORDER BY total_amount) AS p90_check
+FROM dash_orders
+WHERE status = 'delivered';</code></pre>
+<pre><code class="language-text">+-----------+--------------+-----------+
+| avg_check | median_check | p90_check |
++-----------+--------------+-----------+
+|  75054.17 |     46600.00 | 189600.00 |
++-----------+--------------+-----------+</code></pre>
+<p><code>percentile_cont(0.5) WITHIN GROUP (ORDER BY total_amount)</code> — агрегат над
+упорядоченной группой: сервер сортирует чеки и берёт значение на половине пути,
+а если посередине стоят два чека — среднее между ними. Отвечает он числом с
+плавающей точкой, поэтому медиану приводят к <code>numeric</code> и округляют.
+<code>percentile_disc</code> усреднять не умеет и возвращает настоящий чек из данных:
+<code>p90_check</code> — чек из данных, дороже которого не больше десятой части заказов.
+Медиана, 46 600, меньше двух третей среднего: половина доставленных заказов не
+дороже 46 600, и «средний чек» на плитке описывает не типичную покупку, а
+несколько крупных, которые тянут его вверх.</p>
+<h2 id="553-плитка-динамика-выручки">5.5.3 Плитка «Динамика выручки»</h2>
+<p>График по месяцам. К самой выручке добавляем то, что от графика ждёт правление:
+изменение к прошлому месяцу и нарастающий итог.</p>
+<pre><code class="language-sql">CREATE VIEW dash_revenue_month AS
+WITH by_month AS (
+    SELECT month_start,
+           count(*)          FILTER (WHERE status = 'delivered') AS orders_cnt,
+           sum(total_amount) FILTER (WHERE status = 'delivered') AS revenue
+    FROM dash_orders
+    GROUP BY month_start
+)
+SELECT month_start, orders_cnt, revenue,
+       round(100.0 * (revenue - lag(revenue) OVER (ORDER BY month_start))
+             / nullif(lag(revenue) OVER (ORDER BY month_start), 0), 1) AS mom_pct,
+       sum(revenue) OVER (ORDER BY month_start
+                          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS revenue_cum
+FROM by_month;</code></pre>
+<pre><code class="language-sql">SELECT * FROM dash_revenue_month ORDER BY month_start;</code></pre>
+<pre><code class="language-text">+-------------+------------+------------+---------+-------------+
+| month_start | orders_cnt |  revenue   | mom_pct | revenue_cum |
++-------------+------------+------------+---------+-------------+
+| 2026-01-01  |         28 | 2793250.00 |         |  2793250.00 |
+| 2026-02-01  |         39 | 2305660.00 |   -17.5 |  5098910.00 |
+| 2026-03-01  |         64 | 4028435.00 |    74.7 |  9127345.00 |
+| 2026-04-01  |         49 | 3149120.00 |   -21.8 | 12276465.00 |
+| 2026-05-01  |         53 | 4979880.00 |    58.1 | 17256345.00 |
+| 2026-06-01  |         49 | 3621220.00 |   -27.3 | 20877565.00 |
+| 2026-07-01  |         52 | 4325505.00 |    19.4 | 25203070.00 |
+| 2026-08-01  |         26 | 1816430.00 |   -58.0 | 27019500.00 |
++-------------+------------+------------+---------+-------------+</code></pre>
+<p>Сначала CTE <code>by_month</code> считает выручку месяца, потом окна работают по готовой
+колонке <code>revenue</code>, и условие «доставлен» записано дважды, а не у каждого
+агрегата. Запись без CTE, <code>lag(sum(...)) OVER (...)</code>, тоже законна — оконные
+функции выполняются после <code>GROUP BY</code> (узел <a class="xref" href="5.1-windows.html">5.1</a>), и её показывает раздел <a class="xref" href="#558-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%BC%D0%B5%D0%B4%D0%BB%D0%B5%D0%BD%D0%BD%D0%B0%D1%8F">5.5.8</a>, —
+но условие в ней пришлось бы повторить у каждого агрегата.</p>
+<p><code>mom_pct</code> в январе пуст, и это правильно: предыдущего месяца нет, <code>lag</code> вернул
+<code>NULL</code>, любая арифметика с <code>NULL</code> дала <code>NULL</code>. Не заменяйте его нулём — «рост
+на 0 %» и «сравнивать не с чем» это разные утверждения, и на графике они
+выглядят по-разному.</p>
+<p>На другом конце ряда стоит <code>mom_pct = -58.0</code>, и обвала он не доказывает: август
+в данных неполный — заказы в нём кончаются двадцатым числом, и доставлена из
+них меньше половины (узел <a class="xref" href="5.3-frames.html">5.3</a>, раздел <a class="xref" href="5.3-frames.html#531-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E">5.3.1</a>). Плитка сравнивает неполный месяц
+с полным июлем, поэтому подпись у последней точки графика должна говорить, что
+месяц не закончен.</p>
+<p>К какому месяцу относить доставленный заказ — решение, а не данность. Плитка
+берёт месяц оформления, колонку <code>month_start</code> базового слоя, а бухгалтерия
+обычно считает по месяцу доставки или отгрузки. Из этого выбора следует, что
+прошлые месяцы на плитке переписываются: заказ, оформленный в июле и
+доставленный в августе, прибавит выручку июлю в тот день, когда его доставят.
+Поэтому подпись графика называет и дату, по которой выручка разложена по
+месяцам: «по месяцу оформления».</p>
+<p>А вот <code>revenue_cum</code> в августе равен <code>27019500.00</code> — ровно <code>revenue</code> из плитки
+«Итоги». Две плитки согласованы, и иначе быть не могло: обе складывают одни
+и те же строки базового слоя. Сверкой такое равенство ещё не назвать — почему,
+разберёт раздел <a class="xref" href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7</a>.</p>
+<h2 id="554-плитка-хабы">5.5.4 Плитка «Хабы»</h2>
+<p>Рейтинг с долей: где делается выручка и насколько сеть зависит от лидера.</p>
+<pre><code class="language-sql">CREATE VIEW dash_hub AS
+SELECT h.code AS hub_code, h.city,
+       count(*)            FILTER (WHERE d.status = 'delivered') AS orders_cnt,
+       sum(d.total_amount) FILTER (WHERE d.status = 'delivered') AS revenue,
+       rank() OVER (ORDER BY sum(d.total_amount)
+                    FILTER (WHERE d.status = 'delivered') DESC)  AS place,
+       round(100.0 * sum(d.total_amount) FILTER (WHERE d.status = 'delivered')
+             / nullif(sum(sum(d.total_amount) FILTER (WHERE d.status = 'delivered'))
+                          OVER (), 0), 1)                        AS share_pct
+FROM dash_orders AS d
+JOIN hubs AS h ON h.hub_id = d.hub_id
+GROUP BY h.code, h.city;</code></pre>
+<pre><code class="language-sql">SELECT * FROM dash_hub ORDER BY place;</code></pre>
+<pre><code class="language-text">+-------------+-----------------+------------+------------+-------+-----------+
+|  hub_code   |      city       | orders_cnt |  revenue   | place | share_pct |
++-------------+-----------------+------------+------------+-------+-----------+
+| MSK-CENTRAL | Москва          |         71 | 4627460.00 |     1 |      17.1 |
+| EKB-VIZ     | Екатеринбург    |         47 | 4307355.00 |     2 |      15.9 |
+| MSK-SOUTH   | Москва          |         60 | 3888862.50 |     3 |      14.4 |
+| SPB-NORTH   | Санкт-Петербург |         29 | 3077230.00 |     4 |      11.4 |
+| NSK-ACADEM  | Новосибирск     |         38 | 2874432.50 |     5 |      10.6 |
+| EKB-URAL    | Екатеринбург    |         33 | 2604347.50 |     6 |       9.6 |
+| SPB-VASILEO | Санкт-Петербург |         31 | 2511320.00 |     7 |       9.3 |
+| NSK-SIBERIA | Новосибирск     |         34 | 1979012.50 |     8 |       7.3 |
+| SPB-NEVSKY  | Санкт-Петербург |         17 | 1149480.00 |     9 |       4.3 |
++-------------+-----------------+------------+------------+-------+-----------+</code></pre>
+<p>Ключевая деталь — <code>OVER ()</code> с пустыми скобками в знаменателе: окно без
+<code>PARTITION BY</code> и без <code>ORDER BY</code> охватывает <strong>все</strong> строки результата, то есть
+даёт итог по сети. Так доля считается одним проходом, без отдельного запроса за
+общей суммой и без риска, что он окажется с другим фильтром.</p>
+<p>Сумма долей — 100 % (по напечатанным значениям 99,9 — эффект округления
+каждой доли до одного знака). Два хаба Москвы вместе дают 31,5 % выручки,
+два хаба Екатеринбурга — ещё четверть, а по числу точек у каждого из этих
+городов две девятых сети, то есть 22 %. Это первое, что стоит показать
+правлению после общей выручки.</p>
+<h2 id="555-плитка-воронка">5.5.5 Плитка «Воронка»</h2>
+<p>Воронку из узла <a class="xref" href="5.4-funnels-cohorts.html">5.4</a> переносим в витрину почти без изменений: имена колонок
+из отчётных становятся техническими, номер шага выходит в результат, сортировка
+уходит к потребителю, а оба знаменателя обёрнуты в <code>NULLIF</code> — зачем, разобрано
+в разделе <a class="xref" href="#559-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.5.9</a>.</p>
+<pre><code class="language-sql">CREATE VIEW dash_funnel AS
+WITH stages AS (
+    SELECT 1 AS step_no, 'Регистрация' AS step_name,
+           count(DISTINCT client_id) AS clients
+    FROM events WHERE event_type = 'signup'
+    UNION ALL SELECT 2, 'Каталог',         count(DISTINCT client_id) FROM events WHERE event_type = 'catalog_view'
+    UNION ALL SELECT 3, 'Карточка модуля', count(DISTINCT client_id) FROM events WHERE event_type = 'module_view'
+    UNION ALL SELECT 4, 'Корзина',         count(DISTINCT client_id) FROM events WHERE event_type = 'add_to_cart'
+    UNION ALL SELECT 5, 'Оформление',      count(DISTINCT client_id) FROM events WHERE event_type = 'checkout_start'
+    UNION ALL SELECT 6, 'Покупка',         count(DISTINCT client_id) FROM events WHERE event_type = 'purchase'
+)
+SELECT step_no, step_name, clients,
+       round(100.0 * clients / nullif(first_value(clients) OVER (ORDER BY step_no), 0), 1) AS from_start_pct,
+       round(100.0 * clients / nullif(lag(clients) OVER (ORDER BY step_no), 0), 1)         AS step_pct
+FROM stages;</code></pre>
+<pre><code class="language-sql">SELECT * FROM dash_funnel ORDER BY step_no;</code></pre>
+<pre><code class="language-text">+---------+-----------------+---------+----------------+----------+
+| step_no |    step_name    | clients | from_start_pct | step_pct |
++---------+-----------------+---------+----------------+----------+
+|       1 | Регистрация     |     291 |          100.0 |          |
+|       2 | Каталог         |     274 |           94.2 |     94.2 |
+|       3 | Карточка модуля |     247 |           84.9 |     90.1 |
+|       4 | Корзина         |     194 |           66.7 |     78.5 |
+|       5 | Оформление      |     175 |           60.1 |     90.2 |
+|       6 | Покупка         |     132 |           45.4 |     75.4 |
++---------+-----------------+---------+----------------+----------+</code></pre>
+<p>Колонка <code>step_no</code> нужна не для показа, а для сортировки: без неё инструмент
+выстроит этапы по алфавиту и воронка перестанет быть воронкой. Такие
+служебные колонки в витринах дашборда — норма.</p>
+<p>Витрина унаследовала и свойство самой воронки: она нестрогая (узел <a class="xref" href="5.4-funnels-cohorts.html">5.4</a>, раздел
+<a class="xref" href="5.4-funnels-cohorts.html#542-%D0%B2%D0%BE%D1%80%D0%BE%D0%BD%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BD%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D0%B8">5.4.2</a>) — этап засчитан каждому, у кого есть его событие, поэтому подпись плитки
+обязана об этом сказать; её текст — в разделе <a class="xref" href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7</a>.</p>
+<h2 id="556-плитка-удержание">5.5.6 Плитка «Удержание»</h2>
+<p>Когортная матрица из узла <a class="xref" href="5.4-funnels-cohorts.html">5.4</a>, но построенная <strong>на базовом слое</strong> — и в этом
+весь смысл упражнения. В исходном запросе условие <code>status &lt;&gt; 'cancelled'</code>
+повторялось дважды, в двух подзапросах. Здесь оно не повторяется нигде.</p>
+<pre><code class="language-sql">CREATE VIEW dash_cohort AS
+WITH first_order AS (
+    SELECT client_id, date_trunc('month', min(placed_at))::date AS cohort
+    FROM dash_orders
+    GROUP BY client_id
+),
+activity AS (
+    SELECT f.cohort, o.client_id,
+           (EXTRACT(year  FROM age(date_trunc('month', o.placed_at), f.cohort)) * 12
+          + EXTRACT(month FROM age(date_trunc('month', o.placed_at), f.cohort)))::int AS month_no
+    FROM first_order AS f
+    JOIN dash_orders AS o ON o.client_id = f.client_id
+),
+horizon AS (
+    SELECT max(month_start) AS last_month FROM dash_orders
+)
+SELECT a.cohort,
+       count(DISTINCT a.client_id) FILTER (WHERE a.month_no = 0) AS m0,
+       CASE WHEN a.cohort + INTERVAL '1 month' &lt;= h.last_month
+            THEN count(DISTINCT a.client_id) FILTER (WHERE a.month_no = 1) END AS m1,
+       CASE WHEN a.cohort + INTERVAL '2 months' &lt;= h.last_month
+            THEN count(DISTINCT a.client_id) FILTER (WHERE a.month_no = 2) END AS m2,
+       CASE WHEN a.cohort + INTERVAL '3 months' &lt;= h.last_month
+            THEN count(DISTINCT a.client_id) FILTER (WHERE a.month_no = 3) END AS m3,
+       CASE WHEN a.cohort + INTERVAL '4 months' &lt;= h.last_month
+            THEN count(DISTINCT a.client_id) FILTER (WHERE a.month_no &gt;= 4) END AS m4plus
+FROM activity AS a
+CROSS JOIN horizon AS h
+GROUP BY a.cohort, h.last_month;</code></pre>
+<pre><code class="language-sql">SELECT * FROM dash_cohort ORDER BY cohort;</code></pre>
+<pre><code class="language-text">+------------+----+----+----+----+--------+
+|   cohort   | m0 | m1 | m2 | m3 | m4plus |
++------------+----+----+----+----+--------+
+| 2026-01-01 | 29 | 17 | 14 | 11 |     20 |
+| 2026-02-01 | 21 | 14 | 12 | 12 |     13 |
+| 2026-03-01 | 35 | 13 |  9 |  7 |      9 |
+| 2026-04-01 | 16 | 10 |  8 |  8 |      5 |
+| 2026-05-01 | 10 |  5 |  4 |  3 |        |
+| 2026-06-01 | 11 |  5 |  5 |    |        |
+| 2026-07-01 | 10 |  5 |    |    |        |
+| 2026-08-01 |  7 |    |    |    |        |
++------------+----+----+----+----+--------+</code></pre>
+<p>Числа совпали с узлом <a class="xref" href="5.4-funnels-cohorts.html">5.4</a> до единицы, пустые ячейки тоже: базовый слой ничего не
+изменил, только убрал повторение условия. Отчётной даты витрина не знает, и
+последний месяц берёт из данных — из базового слоя, в CTE <code>horizon</code>. Это одна
+строка, и <code>CROSS JOIN</code> приставляет её к каждой строке <code>activity</code>; <code>h.last_month</code>
+стоит в <code>GROUP BY</code>, потому что <code>CASE</code> читает её вне агрегата (правило узла <a class="xref" href="../1-core/1.5-group-by.html">1.5</a>).
+Ячейка месяца, который для когорты наступает позже последнего месяца в данных,
+остаётся пустой. Пустая ячейка на плитке значит «до этого месяца данные ещё не
+дошли», ноль — «никто не вернулся», и правлению это разные утверждения — то же
+правило, что у <code>mom_pct</code> в разделе <a class="xref" href="#553-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B4%D0%B8%D0%BD%D0%B0%D0%BC%D0%B8%D0%BA%D0%B0-%D0%B2%D1%8B%D1%80%D1%83%D1%87%D0%BA%D0%B8">5.5.3</a>. Последняя заполненная ячейка поздней
+когорты, как и в узле <a class="xref" href="5.4-funnels-cohorts.html">5.4</a>, неполна: август в данных кончается двадцатым числом.
+Мартовская строка с её слабым <code>m1</code> — та самая промо-когорта из раздела <a class="xref" href="5.4-funnels-cohorts.html#543-%D0%BA%D0%BE%D0%B3%D0%BE%D1%80%D1%82%D0%BD%D1%8B%D0%B9-%D0%B0%D0%BD%D0%B0%D0%BB%D0%B8%D0%B7">5.4.3</a>:
+плитка удержания показывает её правлению каждый месяц, а не один раз в отчёте.</p>
+<h2 id="557-сверка-почему-числа-расходятся">5.5.7 Сверка: почему числа расходятся</h2>
+<p>Панель готова. Теперь то, ради чего написан тикет.</p>
+<p>Сначала о словах: проверить число панели можно двумя способами, и путать их
+нельзя. <strong>Проверка согласованности</strong> сравнивает плитки между собой. Они
+считаются по одному базовому слою, и часть их чисел обязана совпадать
+по построению. <strong>Сверка</strong> сравнивает число панели с тем же числом, которое
+ведёт другая система, — только она способна показать, что расходятся сами
+данные. Для панели «Меридиана» такие системы — платёжная (таблица <code>payments</code>)
+и журнал поведения на сайте (таблица <code>events</code>).</p>
+<p><strong>Согласованность плиток.</strong> Соберём в один запрос клиентские числа панели:
+132 покупателя продуктовой команды, 139 клиентов поддержки и две плитки,
+которые обязаны с последним совпасть:</p>
+<pre><code class="language-sql">SELECT (SELECT clients_active FROM dash_kpi)               AS kpi_clients,
+       (SELECT sum(m0) FROM dash_cohort)                   AS cohort_clients,
+       (SELECT clients FROM dash_funnel WHERE step_no = 6) AS funnel_buyers,
+       (SELECT count(DISTINCT client_id) FROM dash_orders) AS orders_clients;</code></pre>
+<pre><code class="language-text">+-------------+----------------+---------------+----------------+
+| kpi_clients | cohort_clients | funnel_buyers | orders_clients |
++-------------+----------------+---------------+----------------+
+|         139 |            139 |           132 |            139 |
++-------------+----------------+---------------+----------------+</code></pre>
+<p>Три числа из четырёх совпали — и это не совпадение, а следствие базового слоя.
+<code>kpi_clients</code> и <code>orders_clients</code> — одно и то же выражение,
+<code>count(DISTINCT client_id)</code> по <code>dash_orders</code>. Сумма столбца <code>m0</code> равна числу
+клиентов потому, что каждый клиент попадает ровно в одну когорту. Разойтись
+такие числа могут, только если сломана сама витрина: скажем, плитку переписали
+мимо базового слоя. Поэтому такую проверку выполняют после каждой правки
+витрин, как регрессионный тест. Ошибку в данных она не найдёт: заказ, которого
+не было, одинаково попадёт во все плитки, и равенства останутся равенствами.</p>
+<p>Четвёртое число, <code>funnel_buyers</code>, считается по другому источнику, и к нему мы
+вернёмся. Начнём с денег — с них начинается и тикет.</p>
+<p><strong>Сверка выручки с платёжной системой.</strong> Коммерческий отдел видит на панели
+27 млн, бухгалтерия по выписке платёжной системы — больше 36 млн. Поставим оба
+числа рядом:</p>
+<pre><code class="language-sql">SELECT (SELECT revenue FROM dash_kpi) AS dashboard_revenue,
+       (SELECT sum(amount) FROM payments
+        WHERE status = 'captured')    AS captured_total;</code></pre>
+<pre><code class="language-text">+-------------------+----------------+
+| dashboard_revenue | captured_total |
++-------------------+----------------+
+|       27019500.00 |    36525685.00 |
++-------------------+----------------+</code></pre>
+<p>Разница — 9 506 185 ₽. Первое объяснение, которое приходит в голову, —
+«наверное, предоплаты». Может быть, оно и верное, но пока это догадка: сколько
+в разнице предоплат, а сколько возвратов, отменённых или задвоенных платежей,
+из двух чисел не узнать. Разницу нужно разложить на части, и это тоже запрос.
+Приём знаком по узлу <a class="xref" href="../2-sql/2.1-full-cross-union.html">2.1</a>: <code>FULL JOIN</code> двух источников и разбор строк, которым
+не нашлось пары. Соединим базовый слой с платежами и сгруппируем строки
+по сочетанию статусов:</p>
+<pre><code class="language-sql">SELECT d.status AS order_status, p.status AS pay_status,
+       count(*)            AS cnt,
+       sum(d.total_amount) AS orders_sum,
+       sum(p.amount)       AS payments_sum,
+       count(*) FILTER (WHERE p.amount &lt;&gt; d.total_amount) AS mismatched
+FROM dash_orders AS d
+FULL JOIN payments AS p ON p.order_id = d.order_id
+GROUP BY d.status, p.status
+ORDER BY d.status NULLS LAST, p.status;</code></pre>
+<pre><code class="language-text">+--------------+------------+-----+-------------+--------------+------------+
+| order_status | pay_status | cnt | orders_sum  | payments_sum | mismatched |
++--------------+------------+-----+-------------+--------------+------------+
+| created      | pending    |   4 |   816680.00 |    816680.00 |          0 |
+| paid         | captured   |  16 |  4718820.00 |   4718820.00 |          0 |
+| assembling   | captured   |   6 |  1794950.00 |   1794950.00 |          0 |
+| in_transit   | captured   |  21 |  2992415.00 |   2992415.00 |          0 |
+| delivered    | captured   | 360 | 27019500.00 |  27019500.00 |          0 |
+| returned     | refunded   |  14 |  1626757.50 |   1626757.50 |          0 |
+|              | failed     |  18 |             |   1796885.00 |          0 |
++--------------+------------+-----+-------------+--------------+------------+</code></pre>
+<p><code>FULL JOIN</code> сохранил строки, которым пары не нашлось: у них пусто с одной
+стороны. Пустой <code>pay_status</code> означал бы заказ без платежа — таких нет. Пустой
+<code>order_status</code> — платёж, для которого в базовом слое нет заказа, и таких
+восемнадцать. Колонка <code>mismatched</code> считает пары, где сумма заказа не равна сумме
+платежа, и во всех строках она нулевая. Теперь каждая строка читается как факт:</p>
+<ul>
+<li><code>delivered</code> и <code>captured</code> — 360 заказов на 27 019 500 ₽. Это и есть выручка
+панели, и платёжная система подтверждает её до рубля;</li>
+<li><code>paid</code>, <code>assembling</code>, <code>in_transit</code> и <code>captured</code> — деньги получены, а заказы
+ещё не доставлены: 4 718 820 + 1 794 950 + 2 992 415 = 9 506 185 ₽, ровно
+та разница, с которой начали;</li>
+<li><code>returned</code> и <code>refunded</code> — 14 возвратов: деньги ушли обратно к клиентам;</li>
+<li><code>created</code> и <code>pending</code> — четыре оплаты, которые ещё не прошли;</li>
+<li>пустой статус заказа и <code>failed</code> — 18 неудавшихся платежей. Заказов
+у них в базовом слое нет, потому что это отменённые заказы, которые
+<code>dash_orders</code> отсёк: соедините платежи с <code>orders</code> вместо <code>dash_orders</code>,
+и все 18 найдут пару со статусом <code>cancelled</code>. Денег по ним не поступало.</li>
+</ul>
+<p>Правы оба отдела, и теперь это показано, а не предположено. Платёжная система
+считает деньги в момент поступления, панель — выручку по доставленным заказам,
+отнесённым к месяцу оформления, и 36 525 685 ₽ поступлений раскладываются на
+выручку и оплаченные, но ещё не доставленные заказы без остатка. Такую сверку
+стоит держать на панели отдельной плиткой, которая краснеет, когда поступления
+по доставленным заказам разойдутся с выручкой; её строит задача 5.</p>
+<p><strong>Сверка воронки с заказами.</strong> Теперь <code>funnel_buyers</code>: 132 покупателя против
+139 клиентов с заказами. И это <strong>не ошибка запроса</strong>. Воронка построена
+по таблице <code>events</code>, то есть по журналу поведения на сайте, а остальные
+плитки — по таблице <code>orders</code>, по фактическим заказам. Об этом предупреждал ещё
+узел <a class="xref" href="5.4-funnels-cohorts.html">5.4</a>: два источника, и сравнивать их можно, только назвав источник каждой
+цифры.</p>
+<p>Но сказать «два источника» — ещё не объяснить. Правдоподобная догадка есть и
+здесь: часть заказов оформляет менеджер, журнал сайта их не видит, вот и меньше.
+Догадка складная и именно поэтому опасная: её никто не проверял. Прежде чем в
+неё поверить, нужно сверить, <strong>кого</strong> и <strong>за какой период</strong> считает каждый
+источник.</p>
+<p>Сначала границы периода и число клиентов в каждом источнике:</p>
+<pre><code class="language-sql">SELECT 'events' AS source,
+       count(DISTINCT client_id) FILTER (WHERE event_type = 'purchase') AS clients,
+       min(occurred_at)::date AS date_from,
+       max(occurred_at)::date AS date_to
+FROM events
+UNION ALL
+SELECT 'orders',
+       count(DISTINCT client_id),
+       min(placed_at)::date,
+       max(placed_at)::date
+FROM dash_orders
+ORDER BY 1;</code></pre>
+<pre><code class="language-text">+--------+---------+------------+------------+
+| source | clients | date_from  |  date_to   |
++--------+---------+------------+------------+
+| events |     132 | 2025-01-14 | 2026-08-21 |
+| orders |     139 | 2026-01-09 | 2026-08-20 |
++--------+---------+------------+------------+</code></pre>
+<p>Затем пересечение множеств клиентов. <code>NOT EXISTS</code> из узла <a class="xref" href="../2-sql/2.3-subqueries-cte.html">2.3</a> здесь
+предпочтительнее <code>NOT IN</code>: колонка <code>events.client_id</code> допускает <code>NULL</code>, и
+появись в журнале хоть одна строка <code>purchase</code> без клиента, <code>NOT IN</code>
+с подзапросом без всякой ошибки вернул бы пустоту, а <code>NOT EXISTS</code> — нет.</p>
+<pre><code class="language-sql">SELECT (SELECT count(DISTINCT e.client_id)
+        FROM events AS e
+        WHERE e.event_type = 'purchase'
+          AND EXISTS (SELECT 1 FROM dash_orders AS d
+                      WHERE d.client_id = e.client_id))     AS in_both,
+       (SELECT count(DISTINCT e.client_id)
+        FROM events AS e
+        WHERE e.event_type = 'purchase'
+          AND NOT EXISTS (SELECT 1 FROM dash_orders AS d
+                          WHERE d.client_id = e.client_id)) AS buyers_only,
+       (SELECT count(DISTINCT d.client_id)
+        FROM dash_orders AS d
+        WHERE NOT EXISTS (SELECT 1 FROM events AS e
+                          WHERE e.client_id = d.client_id
+                            AND e.event_type = 'purchase')) AS orders_only;</code></pre>
+<pre><code class="language-text">+---------+-------------+-------------+
+| in_both | buyers_only | orders_only |
++---------+-------------+-------------+
+|     130 |           2 |           9 |
++---------+-------------+-------------+</code></pre>
+<p>Первый запрос отвечает, совпадают ли периоды двух источников. Нет: журнал
+покрывает время с января 2025 по август 2026 года, заказы — с января
+по август 2026-го. Журнал начинается на год раньше, потому что воронка идёт
+от регистрации, а первые клиенты зарегистрировались в январе 2025-го. Но
+до первого заказа в журнале записаны и несколько покупок, и откуда они —
+из тестового контура или со старой версии сайта, — ответит только владелец
+журнала: база этого не знает.</p>
+<p>Второй запрос — вложено ли одно множество клиентов в другое. Нет, и
+расхождение двустороннее: 130 клиентов есть в обоих источниках, двое
+отмечены одним журналом, а у девяти клиентов с заказами покупки в журнале
+нет. Разница 139 − 132 = 7 — это 9 − 2, итог двух отклонений в разные
+стороны. Если бы всё объясняла догадка про заказы через менеджера, покупатели
+воронки целиком входили бы в клиентов с заказами и <code>buyers_only</code> был бы равен
+нулю. Он не ноль, поэтому каждую группу разбирают отдельно, своим запросом.</p>
+<p>Девять клиентов «только в заказах» — как они платят и бывают ли на сайте
+вообще:</p>
+<pre><code class="language-sql">SELECT count(DISTINCT d.client_id)                    AS clients,
+       count(*)                                       AS orders,
+       count(*) FILTER (WHERE p.method = 'corporate') AS corporate_paid,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM events AS e
+                                      WHERE e.client_id = d.client_id)) AS with_site_events
+FROM dash_orders AS d
+JOIN payments AS p ON p.order_id = d.order_id
+WHERE NOT EXISTS (SELECT 1 FROM events AS e
+                  WHERE e.client_id = d.client_id
+                    AND e.event_type = 'purchase');</code></pre>
+<pre><code class="language-text">+---------+--------+----------------+------------------+
+| clients | orders | corporate_paid | with_site_events |
++---------+--------+----------------+------------------+
+|       9 |     41 |             41 |                0 |
++---------+--------+----------------+------------------+</code></pre>
+<p>Девять клиентов сделали 41 заказ, и все 41 оплачены по корпоративному счёту
+(<code>corporate</code>), а событий сайта у них нет ни одного — ни покупки, ни
+регистрации, ни просмотра. Это корпоративные клиенты: их заказы оформляет
+менеджер. Для этой группы догадка верна, и теперь это показано,
+а не предположено.</p>
+<p>Двое «только в журнале» — чем закончилась их покупка:</p>
+<pre><code class="language-sql">SELECT e.client_id, e.occurred_at AS purchase_at, o.placed_at,
+       o.status AS order_status, p.status AS pay_status
+FROM events AS e
+JOIN orders AS o ON o.client_id = e.client_id
+JOIN payments AS p ON p.order_id = o.order_id
+WHERE e.event_type = 'purchase'
+  AND NOT EXISTS (SELECT 1 FROM dash_orders AS d
+                  WHERE d.client_id = e.client_id)
+ORDER BY e.client_id;</code></pre>
+<pre><code class="language-text">+-----------+------------------------+------------------------+--------------+------------+
+| client_id |      purchase_at       |       placed_at        | order_status | pay_status |
++-----------+------------------------+------------------------+--------------+------------+
+|        29 | 2026-01-10 04:33:00+00 | 2026-01-10 04:33:00+00 | cancelled    | failed     |
+|        34 | 2026-03-21 05:26:00+00 | 2026-03-21 05:26:00+00 | cancelled    | failed     |
++-----------+------------------------+------------------------+--------------+------------+</code></pre>
+<p>У клиентов 29 и 34 покупка записана в журнале в ту же минуту, что и заказ,
+но платёж не прошёл, и заказ отменён. Базовый слой отменённые заказы
+отсекает, а журнал отмену не видит: событие <code>purchase</code> записано в момент
+оформления и после отмены никуда не делось. Эту группу догадка не предсказывала
+вовсе.</p>
+<p>Отсюда два вывода, оба практических.</p>
+<p><strong>Первый: расхождение надо не прятать, а объяснять — сверкой, а не догадкой.</strong>
+Подпись под плиткой «Итоги» — «выручка по доставленным заказам; поступления
+платёжной системы больше на сумму оплаченных, но ещё не доставленных» — экономит
+те самые полчаса на правлении. Так же работает подпись под воронкой: «считается
+по журналу сайта: корпоративных клиентов, чьи заказы оформляет менеджер, в ней
+нет, а покупки, заказ по которым потом отменён, — есть; этап засчитан каждому, у
+кого есть его событие: покупатели «Купить сейчас» входят в оформление, минуя
+корзину». Подпись «заказы вне сайта в неё не попадают» без сверки была бы
+догадкой — и неполной: вторую группу она не называет вовсе.</p>
+<p><strong>Второй: метрики из разных источников нельзя делить друг на друга.</strong>
+«Конверсия в покупку» как отношение заказов к событиям корзины даст число,
+которое ничего не означает. Внутри одного источника — можно; между
+источниками — только после явной сверки, кто и что считает.</p>
+<p>Именно это, а не оконные функции, отличает BI-инженера от человека, умеющего
+писать <code>SELECT</code>.</p>
+<h2 id="558-почему-плитка-медленная">5.5.8 Почему плитка медленная</h2>
+<p>Согласованная панель бесполезна, если плитка открывается минуту. Ускорить
+плитку инструмент не может: он только присылает запрос, а как его выполнить,
+решает сервер. Это решение можно посмотреть, не выполняя запроса, и читать
+его BI-инженеру приходится самому.</p>
+<blockquote>
+<p><strong>Справка на месте: EXPLAIN.</strong> <code>EXPLAIN</code> перед запросом печатает его план —
+какими способами сервер собирается читать таблицы, — а сам запрос
+не выполняет. План читают снизу вверх. <code>Seq Scan</code> — чтение таблицы подряд,
+строка <code>Filter</code> под ним — условие, которое проверяется у каждой прочитанной
+строки. <code>Bitmap Index Scan</code> со строкой <code>Index Cond</code> — поиск по индексу:
+условие отвечает сам индекс, и лишние строки не читаются. <code>cost</code> — оценка
+в условных единицах. Подробно — узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> части «Транзакции и индексы».</p>
+</blockquote>
+<p>Инструмент редко обращается к витрине напрямую. Фильтр, который пользователь
+выбрал на плитке, он дописывает снаружи, обернув витрину подзапросом с именем
+вроде <code>virtual_table</code>. Плитка «заказы за июнь» приходит на сервер так:</p>
+<pre><code class="language-sql">EXPLAIN SELECT order_id, status, total_amount
+FROM (SELECT * FROM dash_orders) AS virtual_table
+WHERE month_start = DATE '2026-06-01';</code></pre>
+<pre><code class="language-text">Seq Scan on orders o  (cost=0.00..13.78 rows=2 width=14)
+  Filter: ((status &lt;&gt; 'cancelled'::order_status) AND ((date_trunc('month'::text, placed_at))::date = '2026-06-01'::date))</code></pre>
+<p>Подзапрос и витрину сервер раскрыл: в плане их нет, осталось одно чтение
+<code>orders</code> (буква <code>o</code> — псевдоним из определения <code>dash_orders</code>), и фильтр плитки
+опустился к нему, в ту же строку <code>Filter</code>, что и условие самой витрины. Это
+хорошо: как бы инструмент ни оборачивал витрину, лишней работы обёртка не
+добавляет. Плохо другое — условие стоит в <code>Filter</code> над <code>Seq Scan</code>. Сервер читает
+все заказы и у каждого вычисляет <code>date_trunc('month', placed_at)::date</code>, хотя по
+моменту оформления в схеме есть индекс <code>orders_placed_at_idx</code>. Взять его нельзя:
+в условии стоит не сама колонка, а вычисление над ней (подробно — узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> части
+«Транзакции и индексы», раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>). Индекс — отдельная структура рядом с
+таблицей: значения <code>placed_at</code> лежат в нём по порядку со ссылками на строки,
+поэтому диапазон по самой колонке он находит сразу, а значений <code>date_trunc(…)</code> в
+нём нет.</p>
+<p>Та же выборка, записанная диапазоном по самому моменту оформления:</p>
+<pre><code class="language-sql">EXPLAIN SELECT order_id, status, total_amount
+FROM (SELECT * FROM dash_orders) AS virtual_table
+WHERE placed_at &gt;= TIMESTAMPTZ '2026-06-01 00:00:00+00'
+  AND placed_at &lt;  TIMESTAMPTZ '2026-07-01 00:00:00+00';</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on orders o  (cost=4.85..10.83 rows=53 width=14)
+  Recheck Cond: ((placed_at &gt;= '2026-06-01 00:00:00+00'::timestamp with time zone) AND (placed_at &lt; '2026-07-01 00:00:00+00'::timestamp with time zone))
+  Filter: (status &lt;&gt; 'cancelled'::order_status)
+  -&gt;  Bitmap Index Scan on orders_placed_at_idx  (cost=0.00..4.83 rows=56 width=0)
+        Index Cond: ((placed_at &gt;= '2026-06-01 00:00:00+00'::timestamp with time zone) AND (placed_at &lt; '2026-07-01 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Фильтр плитки ушёл в <code>Index Cond</code>: заказы июня отдал индекс по моменту
+оформления, узел <code>Bitmap Heap Scan</code> над ним дочитал их строки из таблицы
+(<code>Recheck Cond</code> — условие индекса, которое этот узел умеет перепроверить у
+прочитанных строк), и условие витрины <code>status &lt;&gt; 'cancelled'</code> проверяется уже
+только у них. Отсюда правило слоя витрин: фильтр плитки настраивают диапазоном
+«от и до» по колонке, которую витрина отдаёт как есть, — здесь <code>placed_at</code>, — а
+не равенством вычисленному месяцу. Колонка <code>month_start</code> в витрине остаётся: по
+ней группируют и подписывают ось, но не фильтруют.</p>
+<p>Построить индекс по выражению витрины, <code>date_trunc('month', placed_at)::date</code>,
+сервер откажется с кодом <code>42P17</code>: индекс обязан давать для строки одно значение
+всегда, а <code>date_trunc</code> над моментом с часовым поясом считает границы месяца в
+поясе сеанса (узел <a class="xref" href="../2-sql/2.4-dates.html">2.4</a>), и у разных сеансов один и тот же заказ может попасть в
+разные месяцы. Месяц становится пригодным для индекса, когда пояс закреплён в
+самом выражении, — например,
+<code>date_trunc('month', placed_at AT TIME ZONE 'UTC')::date</code>. Тогда и витрина, и
+фильтр плитки обязаны записать месяц ровно тем же выражением, иначе индекс по
+нему снова не возьмут.</p>
+<p>Фильтр опускается не всегда. Плитка «Динамика выручки» за один месяц:</p>
+<pre><code class="language-sql">EXPLAIN SELECT * FROM dash_revenue_month
+WHERE month_start = DATE '2026-06-01';</code></pre>
+<pre><code class="language-text">Subquery Scan on dash_revenue_month  (cost=31.05..67.13 rows=1 width=108)
+  Filter: (dash_revenue_month.month_start = '2026-06-01'::date)
+  -&gt;  WindowAgg  (cost=31.05..61.98 rows=412 width=108)
+        Window: w2 AS (ORDER BY ((date_trunc('month'::text, o.placed_at))::date) ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+        -&gt;  WindowAgg  (cost=30.99..50.65 rows=412 width=76)
+              Window: w1 AS (ORDER BY ((date_trunc('month'::text, o.placed_at))::date))
+              -&gt;  GroupAggregate  (cost=30.94..44.47 rows=412 width=44)
+                    Group Key: ((date_trunc('month'::text, o.placed_at))::date)
+                    -&gt;  Sort  (cost=30.94..32.00 rows=421 width=14)
+                          Sort Key: ((date_trunc('month'::text, o.placed_at))::date)
+                          -&gt;  Seq Scan on orders o  (cost=0.00..12.59 rows=421 width=14)
+                                Filter: (status &lt;&gt; 'cancelled'::order_status)</code></pre>
+<p>Здесь фильтр стоит на самом верху, в узле <code>Subquery Scan</code>, который читает
+готовый результат витрины, — над <code>WindowAgg</code>, узлами оконных функций. Сервер
+посчитал витрину за все месяцы и только потом оставил июнь. Так и должно
+быть. Изменение к прошлому месяцу, <code>mom_pct</code>, берёт выручку мая через <code>lag</code>,
+и окажись июнь отобран раньше окна, мая у <code>lag</code> не нашлось бы. Это видно,
+если отобрать месяц до окна самим:</p>
+<pre><code class="language-sql">SELECT month_start,
+       sum(total_amount) FILTER (WHERE status = 'delivered') AS revenue,
+       lag(sum(total_amount) FILTER (WHERE status = 'delivered'))
+           OVER (ORDER BY month_start) AS prev_revenue
+FROM dash_orders
+WHERE month_start = DATE '2026-06-01'
+GROUP BY month_start;</code></pre>
+<pre><code class="language-text">+-------------+------------+--------------+
+| month_start |  revenue   | prev_revenue |
++-------------+------------+--------------+
+| 2026-06-01  | 3621220.00 |              |
++-------------+------------+--------------+</code></pre>
+<p>Выручка июня та же, что в витрине, а предыдущего месяца нет: окно видело одну
+строку. Поэтому витрину, где окно идёт по всем строкам — без <code>PARTITION BY</code> по
+колонке фильтра, — сервер считает целиком, и плитка за один месяц стоит столько
+же, сколько за все. Фильтр по колонке из <code>PARTITION BY</code> он под окно опускает:
+секции окна друг от друга не зависят, и отбросить чужие секции до подсчёта
+безопасно. На восьми месяцах это незаметно. Когда станет заметно, витрину
+считают заранее — материализованным представлением из узла <a class="xref" href="../3-write/3.5-views.html">3.5</a>.</p>
+<p>Последнее правило — не о скорости. Инструменту дают отдельную роль базы,
+которой разрешено только читать витрины: тогда ни ошибка в настройке плитки,
+ни чужой запрос через инструмент ничего в базе не изменят. Как заводят такую
+роль, разбирает узел <a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность».</p>
+<h2 id="559-разбор-ошибок">5.5.9 Разбор ошибок</h2>
+<p><strong>Деление на ноль в конверсии.</strong></p>
+<p>Панель считает конверсии, а конверсия — это деление. Пока в знаменателе есть
+события, всё хорошо; в тот день, когда их не окажется, плитка упадёт целиком.</p>
+<pre><code class="language-sql">SELECT round(100.0 * count(*) FILTER (WHERE event_type = 'purchase')
+             / count(*) FILTER (WHERE event_type = 'refund_request'), 1) AS ratio
+FROM events;</code></pre>
+<pre><code class="language-text">ERROR:  22012: division by zero</code></pre>
+<p>Возвратов в журнале нет вовсе, знаменатель равен нулю. Лечение — <code>NULLIF</code>
+из узла <a class="xref" href="../2-sql/2.2-case-coalesce.html">2.2</a>: он превращает ноль в <code>NULL</code>, а деление на <code>NULL</code> даёт <code>NULL</code>.</p>
+<pre><code class="language-sql">SELECT round(100.0 * count(*) FILTER (WHERE event_type = 'purchase')
+             / nullif(count(*) FILTER (WHERE event_type = 'refund_request'), 0), 1) AS ratio
+FROM events;</code></pre>
+<pre><code class="language-text">+-------+
+| ratio |
++-------+
+|       |
++-------+</code></pre>
+<p>Плитка покажет пустое значение вместо падения — для дашборда это единственно
+верное поведение. Возьмите за правило: <strong>каждый знаменатель в витрине обёрнут в
+<code>NULLIF</code></strong>, даже если сегодня он заведомо не ноль. Именно так обёрнуты оба
+знаменателя в <code>dash_funnel</code>: <code>count</code> для пустого этапа даёт 0, а не <code>NULL</code>, и
+без <code>NULLIF</code> витрина упала бы целиком. В <code>dash_hub</code> и <code>dash_revenue_month</code>
+знаменатель — выручка <code>sum … FILTER</code>, которая без подходящих строк даёт <code>NULL</code>,
+а не ноль, но правило одно для всех витрин: обёрнуты и они.</p>
+<p><strong>Дублирующееся имя колонки.</strong></p>
+<pre><code class="language-sql">CREATE VIEW dash_broken AS
+SELECT h.hub_id, h.code, d.hub_id
+FROM dash_orders AS d JOIN hubs AS h ON h.hub_id = d.hub_id;</code></pre>
+<pre><code class="language-text">ERROR:  42701: column "hub_id" specified more than once</code></pre>
+<p>Для обычного <code>SELECT</code> две одноимённые колонки допустимы: то же соединение
+без <code>CREATE VIEW</code> выполнится и вернёт две колонки <code>hub_id</code>.</p>
+<pre><code class="language-sql">SELECT h.hub_id, d.hub_id
+FROM dash_orders AS d JOIN hubs AS h ON h.hub_id = d.hub_id
+ORDER BY d.order_id
+LIMIT 1;</code></pre>
+<pre><code class="language-text">+--------+--------+
+| hub_id | hub_id |
++--------+--------+
+|      6 |      6 |
++--------+--------+</code></pre>
+<p>Ошибка <code>42702</code> из узла <a class="xref" href="../1-core/1.6-joins.html">1.6</a> здесь не возникает: она относится к имени <em>без</em>
+префикса таблицы, а в этом запросе обе колонки уточнены. Для витрины же
+одноимённые колонки недопустимы: у представления есть контракт, а в контракте не
+может быть двух полей с одним именем. Отсюда практическое правило: <code>SELECT *</code> в
+определении витрины над соединением почти всегда ошибка. Колонки перечисляют
+явно и дают им уникальные имена.</p>
+<p>Родственная ловушка не даёт ошибки и потому опаснее. Витрина
+<code>CREATE VIEW dash_x AS SELECT count(*) FROM orders</code> создастся как ни в чём
+не бывало, а колонка в ней будет называться <code>count</code>. Инструмент покажет график
+с подписью «count», и никто не вспомнит, что там посчитано. Имя колонки
+в витрине — всегда явное <code>AS</code>.</p>
+<h2 id="5510-проверьте-себя">5.5.10 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/5.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Плитка возвратов считает по хабам число и сумму возвращённых
+заказов, обе колонки — через <code>FILTER</code>. Предскажите, что покажут эти колонки у
+хаба, где возвратов не было. Одинаково ли поведут себя число и сумма?</p>
+<pre><code class="language-sql">SELECT h.code AS hub_code,
+       count(*)            FILTER (WHERE d.status = 'returned') AS returned_cnt,
+       sum(d.total_amount) FILTER (WHERE d.status = 'returned') AS returned_sum
+FROM dash_orders AS d
+JOIN hubs AS h ON h.hub_id = d.hub_id
+GROUP BY h.code
+ORDER BY h.code;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/5.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Новую плитку «Клиенты» написали прямо по таблице заказов, и её
+число не сошлось с «Итогами». Найдите ошибку: каких клиентов плитка считает
+лишними и почему витрины над базовым слоем их не видят?</p>
+<pre><code class="language-sql">SELECT count(DISTINCT o.client_id)           AS tile_clients,
+       (SELECT clients_active FROM dash_kpi) AS kpi_clients
+FROM orders AS o;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/5.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Аналитик сложил число активных клиентов по месяцам и сравнил
+сумму с «Итогами». Совпадут ли числа? Сумма столбца <code>m0</code> в разделе <a class="xref" href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7</a>
+с числом клиентов совпала — чем отличается эта сумма? Какое правило узла <a class="xref" href="../2-sql/2.3-subqueries-cte.html">2.3</a>
+о <code>count(DISTINCT …)</code> здесь работает?</p>
+<pre><code class="language-sql">WITH monthly AS (
+    SELECT month_start, count(DISTINCT client_id) AS clients
+    FROM dash_orders
+    GROUP BY month_start
+)
+SELECT sum(clients)                          AS sum_monthly_clients,
+       (SELECT clients_active FROM dash_kpi) AS kpi_clients
+FROM monthly;</code></pre>
+<p><a href="../../solutions/5.5.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="5511-задачи">5.5.11 Задачи</h2>
+<ol>
+<li>Добавьте в <code>dash_kpi</code> долю отменённых заказов. Учтите: базовый слой их уже
+отсёк — откуда возьмёте число?</li>
+<li>Постройте плитку «топ-10 модулей по выручке»: артикул, название, продано
+штук, выручка, доля в выручке каталога. Знаменатель оберните в <code>NULLIF</code>,
+а сумму выручки всех модулей сверьте с <code>revenue</code> из <code>dash_kpi</code> — главы или
+задачи 1. Контроль: у <code>NM-7001</code> — 253 и 2 196 520,00.</li>
+<li>Постройте плитку «дроны»: хаб, число дронов, средний заряд, число машин
+на обслуживании. Одним запросом, через <code>FILTER</code>. Контроль: 9 строк;
+у <code>MSK-SOUTH</code> — 23,5 и 1.</li>
+<li>Добавьте в <code>dash_revenue_month</code> скользящее среднее выручки за три месяца
+(рамка <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code> из узла <a class="xref" href="5.3-frames.html">5.3</a>). Объясните,
+почему в январе оно совпадает с самой выручкой, а в феврале — это среднее
+только двух месяцев, и как пометить в витрине точки, где рамка ещё
+неполна.</li>
+<li>Постройте плитку сверки выручки с платёжной системой. Она возвращает одну
+строку: выручку панели (<code>revenue</code> из <code>dash_kpi</code> — главы или задачи 1),
+сумму поступивших (<code>captured</code>) платежей по доставленным заказам, число
+поступивших платежей, для которых в базовом слое нет заказа, число
+поступивших платежей по возвращённым заказам и логический признак
+«сошлось». Объясните, почему равенства клиентских чисел из начала раздела
+<a class="xref" href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7</a> для такой плитки не годятся.</li>
+<li>Проверьте, что произойдёт с плиткой <code>dash_hub</code>, если в сети появится хаб
+без единого заказа. Какое значение окажется в <code>share_pct</code> и устроит ли оно
+правление?</li>
+<li>Постройте когортную матрицу не по числу клиентов, а по выручке, и сверьте
+её сумму с <code>revenue</code> из <code>dash_kpi</code> — главы или задачи 1. Какой вопрос
+бизнеса она отвечает, на который не отвечает матрица удержания? Контроль:
+8 строк; у <code>2026-07-01</code> — 1 063 750,00 и 14 100,00.</li>
+<li>Найдите в панели — витринах главы и задач 1–7 — все места, где число
+зависит от определения «наш заказ», и убедитесь, что все они идут через
+<code>dash_orders</code>, а не через <code>orders</code>. Затем найдите, сколько раз повторено
+условие «доставлен», и покажите, как вынести его в <code>dash_orders</code> колонкой,
+чтобы числа панели не изменились.</li>
+<li>Проверьте по плану, опускается ли фильтр по хабу в плитке «Хабы»
+(<code>dash_hub</code> главы или задачи 8):
+<code>SELECT * FROM dash_hub WHERE hub_code = 'SPB-NORTH'</code>. Объясните, почему
+сервер поступил именно так и что случилось бы с <code>place</code> и <code>share_pct</code>,
+поступи он иначе.</li>
+<li>Плитка «Заказы за неделю» присылает к <code>dash_orders</code> (главы или задачи 8)
+фильтр <code>placed_at::date BETWEEN DATE '2026-06-15' AND DATE '2026-06-21'</code>.
+Покажите её план, перепишите фильтр диапазоном по <code>placed_at</code> так, чтобы
+в плане появился <code>Index Cond</code>, и проверьте, что заказов в обеих выборках
+поровну.</li>
+<li>Правление спрашивает, где средний чек хаба держится на нескольких крупных
+заказах. Постройте над <code>dash_orders</code> главы или задачи 8 плитку «Чеки
+по хабам»: код хаба, средний и медианный чек доставленных заказов. Затем
+одной строкой перечислите через запятую коды хабов, где средний чек вдвое
+больше медианного или ещё больше (строки склеивает агрегат
+<code>string_agg(колонка, ', ' ORDER BY колонка)</code>).</li>
+</ol>
+<p>Задачи решаются на базе в том виде, в каком её оставила глава: разборы
+опираются на все шесть витрин <code>dash_</code>. Их вместе с витринами задач удаляет
+раздел «Уборка» в конце решений. Если задачи вы не решаете, выполните эту
+уборку сразу после главы.</p>
+<h2 id="5512-коротко">5.5.12 Коротко</h2>
+<ul>
+<li>Все плитки считают от одного базового слоя: что такое «наш заказ», записано
+один раз в <code>dash_orders</code>, и плитка, написанная мимо него, разойдётся
+с соседними (разделы <a class="xref" href="#551-%D0%B4%D0%B0%D1%88%D0%B1%D0%BE%D1%80%D0%B4-%D1%81-%D1%82%D0%BE%D1%87%D0%BA%D0%B8-%D0%B7%D1%80%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B1%D0%B0%D0%B7%D1%8B">5.5.1</a> и <a class="xref" href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7</a>).</li>
+<li>Имена колонок витрины — контракт: их задают явно через <code>AS</code>, иначе колонка
+назовётся по функции, а повтор имени даст <code>42701</code> (разделы <a class="xref" href="#551-%D0%B4%D0%B0%D1%88%D0%B1%D0%BE%D1%80%D0%B4-%D1%81-%D1%82%D0%BE%D1%87%D0%BA%D0%B8-%D0%B7%D1%80%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B1%D0%B0%D0%B7%D1%8B">5.5.1</a> и <a class="xref" href="#559-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.5.9</a>).</li>
+<li>Плитка из нескольких чисел — одна строка с агрегатами под <code>FILTER</code>, а рядом
+со средним чеком держат медиану <code>percentile_cont(0.5)</code>: среднее тянут вверх
+крупные заказы (раздел <a class="xref" href="#552-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B8%D1%82%D0%BE%D0%B3%D0%B8">5.5.2</a>).</li>
+<li>Пустое изменение к прошлому месяцу и пустую ячейку ненаступившего месяца
+когорты нулём не заменяют: это другое утверждение (разделы <a class="xref" href="#553-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%B4%D0%B8%D0%BD%D0%B0%D0%BC%D0%B8%D0%BA%D0%B0-%D0%B2%D1%8B%D1%80%D1%83%D1%87%D0%BA%D0%B8">5.5.3</a> и <a class="xref" href="#556-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D1%83%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D0%BD%D0%B8%D0%B5">5.5.6</a>).</li>
+<li>Равенство плиток между собой ловит только поломку витрин; расхождение
+с другой системой раскладывают на части через <code>FULL JOIN</code> и объясняют
+сверкой, а не догадкой (раздел <a class="xref" href="#557-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D1%80%D0%B0%D1%81%D1%85%D0%BE%D0%B4%D1%8F%D1%82%D1%81%D1%8F">5.5.7</a>).</li>
+<li>Фильтр плитки задают диапазоном по колонке, которую витрина отдаёт как есть:
+условие на вычисленный месяц сервер проверяет у каждой строки, а отбор над
+окном выполняет только после подсчёта окна (раздел <a class="xref" href="#558-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%BC%D0%B5%D0%B4%D0%BB%D0%B5%D0%BD%D0%BD%D0%B0%D1%8F">5.5.8</a>).</li>
+<li>Каждый знаменатель витрины обёрнут в <code>NULLIF</code>: деление на ноль роняет плитку
+с <code>22012</code>, а пустое значение она покажет (раздел <a class="xref" href="#559-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.5.9</a>).</li>
+</ul>
+<h2 id="веха-bi-инженер">Веха: BI-инженер</h2>
+<p>Этим узлом заканчивается маршрут BI-инженера (список узлов — в оглавлении,
+раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>»). Вы готовы к SQL-части этой работы: витрины,
+представления и запросы панели. Что вы теперь умеете и как это называется
+на рынке:</p>
+<table>
+<thead>
+<tr><th>Узел</th><th>Навык</th></tr>
+</thead>
+<tbody>
+<tr><td>1.0–1.6</td><td>Выборка, фильтры, агрегаты и группировка, соединения</td></tr>
+<tr><td>2.1–2.2</td><td>Полные соединения, объединения, ветвление логики</td></tr>
+<tr><td>2.3–2.4</td><td>Подзапросы, CTE, работа со временем</td></tr>
+<tr><td>3.1</td><td>Изменение данных</td></tr>
+<tr><td>3.5</td><td>Представления и материализованные витрины</td></tr>
+<tr><td>5.1–5.3</td><td>Оконные функции, ранжирование, рамки</td></tr>
+<tr><td>5.4</td><td>Воронки, когорты, LTV и CAC — <strong>продуктовый аналитик</strong></td></tr>
+<tr><td>5.5</td><td>Панель как согласованный контракт — <strong>BI-инженер</strong></td></tr>
+</tbody>
+</table>
+<p>В книге для этой роли есть ещё: узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> части «Транзакции и индексы» —
+индексы целиком: как их строят, какие бывают, почему планировщик выбирает
+тот или иной способ чтения и как сверить его оценку с фактом (раздел <a class="xref" href="#558-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%BB%D0%B8%D1%82%D0%BA%D0%B0-%D0%BC%D0%B5%D0%B4%D0%BB%D0%B5%D0%BD%D0%BD%D0%B0%D1%8F">5.5.8</a>
+взял оттуда только чтение плана);
+узел <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> части «Инженерия данных» — загрузка данных, где витрина перестаёт
+быть только текстом запроса и обновляется последним шагом загрузки, а раздел
+<a class="xref" href="../6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a> выгружает результат запроса в CSV на машину аналитика; узел <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a>
+части «Администрирование» — почему оценка плана расходится с фактом и что с этим
+делать.</p>
+<p>Вне книги роли нужны: Superset или Metabase, моделирование хранилища,
+планировщик заданий.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="5.4-funnels-cohorts.html">← 5.4 Воронки, когорты, LTV и CAC</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/5.5.html">Решения задач</a> <a class="next" href="../6-data/6.1-recursive.html">6.1 Иерархии →</a></nav>
+</body>
+</html>

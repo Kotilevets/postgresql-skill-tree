@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.6 Соединение таблиц: INNER JOIN, LEFT JOIN — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="1.5-group-by.html">← 1.5 Группировка данных</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/1.6.html">Решения задач</a> <a class="next" href="../2-sql/2.1-full-cross-union.html">2.1 FULL и CROSS JOIN, UNION →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1204">Тикет MER-1204</a></li>
+<li><a href="#161-inner-join-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B8%D0%B5-%D0%B2-%D0%BE%D0%B1%D0%B5%D0%B8%D1%85-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D1%85">1.6.1 INNER JOIN: строки, совпавшие в обеих таблицах</a></li>
+<li><a href="#162-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%B5">1.6.2 Соединение и группировка вместе</a></li>
+<li><a href="#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3 Что теряется при INNER JOIN</a></li>
+<li><a href="#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4 LEFT JOIN: сохранить все строки левой таблицы</a></li>
+<li><a href="#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5 Ловушка: COUNT после LEFT JOIN</a></li>
+<li><a href="#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6 Три таблицы через таблицу связи</a></li>
+<li><a href="#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7 Разбор ошибок</a></li>
+<li><a href="#168-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">1.6.8 Проверьте себя</a></li>
+<li><a href="#169-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">1.6.9 Задачи</a></li>
+<li><a href="#1610-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">1.6.10 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="16-соединение-таблиц-inner-join-left-join">1.6 Соединение таблиц: INNER JOIN, LEFT JOIN</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 1 · Основы → <strong>1.6</strong><br>
+<strong>Требует:</strong> <a href="1.5-group-by.html">1.5</a><br>
+<strong>Открывает:</strong> <a href="../2-sql/2.1-full-cross-union.html">2.1</a> FULL и CROSS JOIN, UNION; <a href="../3-write/3.1-dml.html">3.1</a> Изменение данных;
+<a href="../9-sec/9.0-server-access.html">9.0</a> Вход на сервер; <a href="../9-sec/9.1-dcl.html">9.1</a> Управление доступом<br>
+<strong>Навыки узла:</strong> <code>JOIN</code> · <code>ON</code> · псевдонимы таблиц · <code>LEFT JOIN</code> ·
+поведение агрегатов при внешнем соединении · соединение трёх и более таблиц ·
+условие в <code>ON</code> и в <code>WHERE</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1204">Тикет MER-1204</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1204
+ОТ:         Финансовый контроль + Отдел удержания
+КОМУ:       Аналитик
+ПРИОРИТЕТ:  высокий
+
+1. В отчёте по категориям вместо названий стоят номера. Верните названия.
+2. Отдел удержания просит список клиентов, которые зарегистрировались,
+   но не сделали ни одного заказа. Их нужно найти всех, а не тех,
+   кто попался под руку.</code></pre>
+<p>Данные «Меридиана» разложены по пятнадцати таблицам, и зачем — разобрано
+в узле <a class="xref" href="1.0-data-model.html">1.0</a>: каждый факт хранится в одном месте, название категории — один раз
+в <code>module_categories</code>, а модули хранят только её номер. Плата за такую
+организацию — необходимость собирать данные обратно. Инструмент для этого
+называется соединением.</p>
+<h2 id="161-inner-join-строки-совпавшие-в-обеих-таблицах">1.6.1 INNER JOIN: строки, совпавшие в обеих таблицах</h2>
+<p>Названия категорий лежат в <code>module_categories</code>, товары — в <code>neuromodules</code>.
+Связь между ними — колонка <code>category_id</code>, которая есть в обеих таблицах.</p>
+<pre><code class="language-sql">SELECT m.article,
+       m.title,
+       c.name AS "категория"
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id
+WHERE m.generation = 6
+ORDER BY m.article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+---------------------------+
+| article |       title        |         категория         |
++---------+--------------------+---------------------------+
+| NM-2003 | Кортекс-6 Инженер  | Профессиональные импланты |
+| NM-2004 | Кортекс-6 Аналитик | Профессиональные импланты |
++---------+--------------------+---------------------------+</code></pre>
+<p>Разберём запрос по частям.</p>
+<p><code>FROM neuromodules AS m</code> — берём первую таблицу и даём ей короткое имя <code>m</code>.
+Псевдонимы таблиц не обязательны, но при соединении становятся необходимостью:
+без них каждое обращение к колонке превращается в <code>neuromodules.category_id</code>.</p>
+<p><code>JOIN module_categories AS c</code> — присоединяем вторую таблицу.</p>
+<p><code>ON c.category_id = m.category_id</code> — условие соединения. Оно отвечает
+на вопрос «какая строка первой таблицы какой строке второй соответствует».
+Сервер берёт каждую строку из <code>neuromodules</code>, ищет в <code>module_categories</code>
+строки с тем же <code>category_id</code> и склеивает их в одну.</p>
+<p><code>m.article</code>, <code>c.name</code> — теперь колонки нужно уточнять именем таблицы, иначе
+непонятно, из какой они. Для <code>article</code> уточнение формально излишне — такая
+колонка есть только в одной таблице, — но писать префикс всюду полезно:
+запрос читается однозначно и не сломается, когда в другой таблице появится
+колонка с тем же именем.</p>
+<p>Слово <code>INNER</code> перед <code>JOIN</code> подразумевается и обычно опускается. Мы тоже будем
+его опускать.</p>
+<h2 id="162-соединение-и-группировка-вместе">1.6.2 Соединение и группировка вместе</h2>
+<p>Первое требование тикета выполняется добавлением <code>JOIN</code> в отчёт из прошлого
+узла:</p>
+<pre><code class="language-sql">SELECT c.name AS "категория",
+       count(*)             AS "позиций",
+       round(avg(m.price), 2) AS "средняя цена"
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id
+GROUP BY c.category_id, c.name
+ORDER BY "средняя цена" DESC;</code></pre>
+<pre><code class="language-text">+---------------------------+---------+--------------+
+|         категория         | позиций | средняя цена |
++---------------------------+---------+--------------+
+| Профессиональные импланты |       4 |    265350.00 |
+| Медицинские импланты      |       3 |     98033.33 |
+| Тактильные модули         |       3 |     73300.00 |
+| Зрение                    |       3 |     67700.00 |
+| Базовые импланты          |       3 |     41683.33 |
+| Слух                      |       2 |     34950.00 |
+| Аккумуляторы              |       3 |     17300.00 |
+| Преобразователи           |       1 |     12300.00 |
+| Крепления                 |       2 |      5425.00 |
++---------------------------+---------+--------------+</code></pre>
+<p>Тот же разрез по категориям, что в узле <a class="xref" href="1.5-group-by.html">1.5</a>, но читаемый человеком. Колонка
+<code>c.name</code> стоит в <code>GROUP BY</code>, потому что она есть в <code>SELECT</code> без агрегата, —
+правило узла <a class="xref" href="1.5-group-by.html">1.5</a> действует и для колонок присоединённой таблицы. Группируют
+при этом по ключу, а название выводят рядом: название категории не обязано
+быть уникальным, и группа по одному <code>c.name</code> слила бы две категории с одинаковым
+названием. В логическом порядке запроса (узел <a class="xref" href="1.5-group-by.html">1.5</a>, раздел <a class="xref" href="1.5-group-by.html#155-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">1.5.5</a>) соединение —
+часть шага <code>FROM</code>, первого из всех: из двух таблиц собирается одна широкая,
+и лишь к ней применяются отбор, группировка и сортировка.</p>
+<h2 id="163-что-теряется-при-inner-join">1.6.3 Что теряется при INNER JOIN</h2>
+<p>У обычного соединения есть свойство, которое легко проглядеть: <strong>строка, для
+которой не нашлось пары, в результат не попадает</strong>. Сколько категорий
+в справочнике?</p>
+<pre><code class="language-sql">SELECT count(*) AS "категорий"
+FROM module_categories;</code></pre>
+<pre><code class="language-text">+-----------+
+| категорий |
++-----------+
+|        13 |
++-----------+</code></pre>
+<p>Категорий тринадцать, а в отчёте выше — девять. Ни одна строка <code>neuromodules</code>
+не совпала с четырьмя категориями по <code>category_id</code>, и соединение их отбросило;
+какие это категории, найдёт раздел <a class="xref" href="#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<p>Это корневые категории: товары лежат в их подкатегориях, а прямо в них — нет.
+Для отчёта по товарам их отсутствие правильно. Но если бы это были категории,
+в которых товар закончился, потеря незаметно исказила бы картину.</p>
+<p>На втором пункте тикета та же потеря уже не безобидна. Возьмём трёх клиентов —
+1, 25 и 30 — и соединим их с заказами обычным <code>JOIN</code>:</p>
+<pre><code class="language-sql">SELECT cl.client_id,
+       cl.display_name,
+       o.order_id,
+       o.status,
+       o.total_amount
+FROM clients AS cl
+JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+ORDER BY cl.client_id, o.order_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+----------+------------+--------------+
+| client_id | display_name  | order_id |   status   | total_amount |
++-----------+---------------+----------+------------+--------------+
+|         1 | Анна Смирнова |       24 | in_transit |    122040.00 |
+|         1 | Анна Смирнова |       48 | returned   |    135600.00 |
+|         1 | Анна Смирнова |      268 | delivered  |     51550.00 |
+|         1 | Анна Смирнова |      330 | delivered  |     50100.00 |
++-----------+---------------+----------+------------+--------------+</code></pre>
+<p>Все четыре строки — про клиента 1. Клиентов 25 и 30 в выдаче нет: заказов у них
+нет, и соединению не с чем было склеить их строки. А отдел удержания просит
+найти именно таких клиентов — обычное соединение теряет ровно их.</p>
+<p>Запомните как рабочую привычку: <strong>увидев <code>JOIN</code>, спросите себя, что произойдёт
+со строками без пары</strong>. Если ответ «их не должно быть в отчёте» — всё верно.
+Если «они должны быть, но с нулём» — нужно внешнее соединение.</p>
+<h2 id="164-left-join-сохранить-все-строки-левой-таблицы">1.6.4 LEFT JOIN: сохранить все строки левой таблицы</h2>
+<p><code>LEFT JOIN</code> берёт все строки левой таблицы — той, что стоит слева от него, —
+и подставляет к ним совпадения из правой. Пока таблиц две, левая — это таблица
+из <code>FROM</code>; в цепочке соединений левая — всё, что собрано раньше (раздел <a class="xref" href="#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6</a>).
+Если совпадения нет, колонки правой таблицы заполняются <code>NULL</code>.</p>
+<p>Второе требование тикета — клиенты без заказов. Возьмём тех же трёх клиентов,
+что в разделе <a class="xref" href="#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a>, но соединим их с заказами внешним соединением:</p>
+<pre><code class="language-sql">SELECT cl.client_id,
+       cl.display_name,
+       o.order_id,
+       o.status,
+       o.total_amount
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+ORDER BY cl.client_id, o.order_id;</code></pre>
+<pre><code class="language-text">+-----------+----------------+----------+------------+--------------+
+| client_id |  display_name  | order_id |   status   | total_amount |
++-----------+----------------+----------+------------+--------------+
+|         1 | Анна Смирнова  |       24 | in_transit |    122040.00 |
+|         1 | Анна Смирнова  |       48 | returned   |    135600.00 |
+|         1 | Анна Смирнова  |      268 | delivered  |     51550.00 |
+|         1 | Анна Смирнова  |      330 | delivered  |     50100.00 |
+|        25 | Юрий Бекетов   |          |            |              |
+|        30 | Галина Ушакова |          |            |              |
++-----------+----------------+----------+------------+--------------+</code></pre>
+<p>Рисунок 1 ставит рядом обе выдачи. Сверху — пары: строка клиента 1 нашла четыре
+заказа, у клиентов 25 и 30 пары нет. Снизу — что из этого оставляет каждое
+соединение: обычный <code>JOIN</code> из раздела <a class="xref" href="#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a> — только пары, четыре строки, а
+<code>LEFT JOIN</code> добавляет к ним клиентов без пары с пустой правой частью — всего
+шесть строк.</p>
+<figure><a href="../img/joins-pairs.svg"><img src="../img/joins-pairs.svg" alt="Клиенты 1, 25 и 30 и их заказы: четыре пары у одного клиента; JOIN оставляет четыре строки, LEFT JOIN — шесть"></a><figcaption>Рисунок 1. JOIN оставляет пары, LEFT JOIN — ещё и строки без пары.</figcaption></figure>
+<p>Три вещи видны сразу.</p>
+<p>У Анны Смирновой <strong>четыре</strong> строки, потому что у неё четыре заказа. Соединение
+не сохраняет число строк левой таблицы — оно размножает их по числу совпадений.
+Это важнее, чем кажется: если посчитать <code>count(*)</code> по такому результату,
+получится число строк соединения — здесь шесть, — а не число клиентов:
+у клиента с заказами по строке на каждый заказ, у клиента без заказов одна
+строка с пустой правой частью. На этом спотыкаются чаще всего — см. <a class="xref" href="#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<p>У Юрия Бекетова и Галины Ушаковой — <code>NULL</code> во всех колонках заказа. Заказов
+нет, но сами клиенты в выдаче остались. Именно это и отличает <code>LEFT JOIN</code> от
+обычного соединения.</p>
+<p>Отсюда способ найти всех клиентов без заказов: соединить внешним соединением
+и оставить строки, где правая часть пуста. Таких клиентов много, и весь список
+книга печатать не станет — покажем его часть, московских клиентов премиального
+уровня:</p>
+<pre><code class="language-sql">SELECT cl.client_id, cl.display_name, cl.city, cl.registered_at
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE o.order_id IS NULL
+  AND cl.tier = 'premium'
+  AND cl.city = 'Москва'
+ORDER BY cl.client_id;</code></pre>
+<pre><code class="language-text">+-----------+-----------------+--------+------------------------+
+| client_id |  display_name   |  city  |     registered_at      |
++-----------+-----------------+--------+------------------------+
+|        41 | Софья Карпова   | Москва | 2025-12-08 10:25:00+00 |
+|        96 | Тимофей Денисов | Москва | 2026-02-10 01:20:00+00 |
+|       151 | Кира Яковлева   | Москва | 2026-03-21 16:08:00+00 |
+|       162 | Ярослав Щукин   | Москва | 2026-03-28 23:49:00+00 |
+|       250 | Матвей Соболев  | Москва | 2026-06-19 16:06:00+00 |
++-----------+-----------------+--------+------------------------+</code></pre>
+<p>Пять московских премиальных клиентов без единого заказа — только часть ответа.
+Второму пункту тикета отвечает тот же запрос без условий на уровень и город: он
+вернёт всех клиентов без заказов, а сколько их, скажет <code>count(*)</code>:</p>
+<pre><code class="language-sql">SELECT count(*) AS "клиентов без заказов"
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE o.order_id IS NULL;</code></pre>
+<pre><code class="language-text">+----------------------+
+| клиентов без заказов |
++----------------------+
+|                  159 |
++----------------------+</code></pre>
+<p>Сто пятьдесят девять клиентов из трёхсот — столько строк в ответе на второй
+пункт тикета. <code>count(*)</code> считает здесь именно клиентов: после условия
+<code>o.order_id IS NULL</code> у каждого из них в соединении ровно одна строка —
+с пустой правой частью.</p>
+<p>Условие <code>o.order_id IS NULL</code> работает потому, что <code>order_id</code> — обязательная
+колонка: в настоящей строке заказа она пустой быть не может, и <code>NULL</code> там
+означает ровно одно — пары не нашлось.</p>
+<h3 id="условие-в-on-и-в-where-при-left-join">Условие в ON и в WHERE при LEFT JOIN</h3>
+<p>Отдел удержания уточнил второй пункт: клиентов показать с их <strong>доставленными</strong>
+заказами, а клиента без таких заказов — строкой с пустой правой частью. Первое,
+что приходит в голову, — дописать условие на статус в <code>WHERE</code>:</p>
+<pre><code class="language-sql">SELECT cl.client_id, cl.display_name, o.order_id, o.status
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+  AND o.status = 'delivered'
+ORDER BY cl.client_id, o.order_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+----------+-----------+
+| client_id | display_name  | order_id |  status   |
++-----------+---------------+----------+-----------+
+|         1 | Анна Смирнова |      268 | delivered |
+|         1 | Анна Смирнова |      330 | delivered |
++-----------+---------------+----------+-----------+</code></pre>
+<p>Клиенты 25 и 30 пропали. Соединение их собрало — строками с пустым <code>status</code>,
+как в первой рамке раздела <a class="xref" href="#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>. Но <code>WHERE</code> проверяет условие <strong>после</strong>
+соединения (узел <a class="xref" href="1.5-group-by.html">1.5</a>, раздел <a class="xref" href="1.5-group-by.html#155-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">1.5.5</a>), а сравнение пустоты с <code>'delivered'</code> даёт
+«неизвестно» (узел <a class="xref" href="1.3-like-null.html">1.3</a>, раздел <a class="xref" href="1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>): строка ушла вместе с клиентом,
+и <code>LEFT JOIN</code> стал обычным <code>JOIN</code>. Условие в <code>ON</code> решает другое — <strong>какие
+заказы присоединить</strong>, а не каких клиентов оставить:</p>
+<pre><code class="language-sql">SELECT cl.client_id, cl.display_name, o.order_id, o.status
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+                     AND o.status = 'delivered'
+WHERE cl.client_id IN (1, 25, 30)
+ORDER BY cl.client_id, o.order_id;</code></pre>
+<pre><code class="language-text">+-----------+----------------+----------+-----------+
+| client_id |  display_name  | order_id |  status   |
++-----------+----------------+----------+-----------+
+|         1 | Анна Смирнова  |      268 | delivered |
+|         1 | Анна Смирнова  |      330 | delivered |
+|        25 | Юрий Бекетов   |          |           |
+|        30 | Галина Ушакова |          |           |
++-----------+----------------+----------+-----------+</code></pre>
+<p>Правило: <strong>при <code>LEFT JOIN</code> условие на правую таблицу ставят в <code>ON</code>, на левую —
+в <code>WHERE</code></strong>. Исключение одно — <code>o.order_id IS NULL</code> выше: оно стоит в <code>WHERE</code>
+нарочно, потому что ищет именно строки без пары, и работает лишь на колонке,
+которая в настоящей строке не бывает пустой. А условие на левую таблицу
+в <code>ON</code> не отберёт ни одной её строки: <code>LEFT JOIN</code> сохранит их все, и тем, что
+условию не отвечают, просто не найдёт пары. Поэтому оно стоит в <code>WHERE</code>.</p>
+<h2 id="165-ловушка-count-после-left-join">1.6.5 Ловушка: COUNT после LEFT JOIN</h2>
+<p>Самая частая ошибка при внешнем соединении. Сравните две колонки:</p>
+<pre><code class="language-sql">SELECT cl.client_id,
+       cl.display_name,
+       count(*)           AS "count(*)",
+       count(o.order_id)  AS "count(o.order_id)"
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+GROUP BY cl.client_id, cl.display_name
+ORDER BY cl.client_id;</code></pre>
+<pre><code class="language-text">+-----------+----------------+----------+-------------------+
+| client_id |  display_name  | count(*) | count(o.order_id) |
++-----------+----------------+----------+-------------------+
+|         1 | Анна Смирнова  |        4 |                 4 |
+|        25 | Юрий Бекетов   |        1 |                 0 |
+|        30 | Галина Ушакова |        1 |                 0 |
++-----------+----------------+----------+-------------------+</code></pre>
+<p>У клиентов без заказов <code>count(*)</code> показывает <strong>единицу</strong>. Формально сервер прав:
+строка в результате соединения есть, она одна, он её и посчитал. Но по смыслу
+это неверно — заказов у Юрия Бекетова ноль.</p>
+<p><code>count(o.order_id)</code> даёт правильный ответ, потому что считает непустые значения,
+а <code>order_id</code> у несуществующего заказа пуст. Правило из узла <a class="xref" href="1.4-aggregates.html">1.4</a> —
+«<code>NULL</code> в агрегате не участвует» — здесь работает на нас.</p>
+<p>Формулировка на всю дальнейшую работу: <strong>после <code>LEFT JOIN</code> считайте ключ
+правой таблицы — колонку, которая в настоящей строке не бывает пустой:
+<code>count(o.order_id)</code>, а не <code>count(*)</code></strong>. Ошибка тихая: отчёт выглядит
+правдоподобно, просто у части клиентов вместо нуля стоит единица. Колонка,
+которая бывает пуста и у настоящих строк, ошибётся в другую сторону: строки
+с пустой ячейкой она пропустит и насчитает меньше, чем есть (задача 6).</p>
+<p>Теперь можно найти четыре категории, потерянные в <a class="xref" href="#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a>: сохранить все
+категории внешним соединением и оставить те, у которых число позиций —
+именно <code>count(m.module_id)</code>, а не <code>count(*)</code> — равно нулю. Левой таблицей
+здесь стоит <code>module_categories</code>: сохранить нужно её строки.</p>
+<pre><code class="language-sql">SELECT c.category_id,
+       c.name AS "категория",
+       count(m.module_id) AS "позиций"
+FROM module_categories AS c
+LEFT JOIN neuromodules AS m ON m.category_id = c.category_id
+GROUP BY c.category_id, c.name
+HAVING count(m.module_id) = 0
+ORDER BY c.category_id;</code></pre>
+<pre><code class="language-text">+-------------+-----------------+---------+
+| category_id |    категория    | позиций |
++-------------+-----------------+---------+
+|           1 | Нейроинтерфейсы |       0 |
+|           5 | Сенсорика       |       0 |
+|           9 | Энергетика      |       0 |
+|          12 | Аксессуары      |       0 |
++-------------+-----------------+---------+</code></pre>
+<p>Условие на агрегат стоит в <code>HAVING</code>, а <code>c.name</code> перечислен в <code>GROUP BY</code> рядом
+с <code>c.category_id</code> — оба правила из узла <a class="xref" href="1.5-group-by.html">1.5</a>. Замените <code>count(m.module_id)</code>
+на <code>count(*)</code>, и запрос не вернёт ни одной строки: у каждой корневой
+категории есть одна строка соединения с пустой правой частью.</p>
+<h2 id="166-три-таблицы-через-таблицу-связи">1.6.6 Три таблицы через таблицу связи</h2>
+<p>Заказ и модуль связаны «многие ко многим» (раздел <a class="xref" href="1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>): в заказе бывает
+много модулей, модуль входит во много заказов, и между ними стоит таблица
+связи <code>order_items</code> — каждая её строка есть позиция заказа со ссылкой и на
+заказ, и на модуль. Поэтому вопрос «какие модули покупала Анна Смирнова»
+требует двух соединений подряд: заказы → позиции → модули.</p>
+<pre><code class="language-sql">SELECT o.order_id, o.status, m.article, m.title, oi.qty
+FROM orders AS o
+JOIN order_items AS oi ON oi.order_id = o.order_id
+JOIN neuromodules AS m ON m.module_id = oi.module_id
+WHERE o.client_id = 1
+ORDER BY o.order_id, m.article;</code></pre>
+<pre><code class="language-text">+----------+------------+---------+----------------+-----+
+| order_id |   status   | article |     title      | qty |
++----------+------------+---------+----------------+-----+
+|       24 | in_transit | NM-4002 | Оптик-3 Спектр |   2 |
+|       48 | returned   | NM-4002 | Оптик-3 Спектр |   2 |
+|      268 | delivered  | NM-1003 | Синапс-4 Лайт  |   1 |
+|      268 | delivered  | NM-7001 | Ячейка-А12     |   2 |
+|      330 | delivered  | NM-5002 | Эхо-3 Диапазон |   1 |
+|      330 | delivered  | NM-7001 | Ячейка-А12     |   1 |
++----------+------------+---------+----------------+-----+</code></pre>
+<p>Каждый следующий <code>JOIN</code> приставляет таблицу ко всему, что собрано слева:
+первый склеивает заказы с позициями, второй — каждую позицию с её модулем,
+и в его <code>ON</code> уже можно сослаться на <code>oi</code>. При внешнем соединении в цепочке
+«левая таблица» — тоже всё собранное слева (раздел <a class="xref" href="#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>). У строки без пары
+колонки правой таблицы пусты, и обычный <code>JOIN</code> следующего звена, если оно
+цепляется за них, пары не найдёт: строка пропадёт, и внешнее соединение
+станет обычным. Поэтому звенья, которые цепляются за правую таблицу
+<code>LEFT JOIN</code>, тоже пишут через <code>LEFT JOIN</code>.</p>
+<p>Заказов у Анны четыре (раздел <a class="xref" href="#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a>), а строк шесть: строка заказа
+повторилась по числу его позиций — заказы 268 и 330 стоят дважды. Дважды
+стоит и «Ячейка-А12»: её покупали в двух заказах. Список модулей без повторов
+даёт <code>DISTINCT</code> из узла <a class="xref" href="1.3-like-null.html">1.3</a>, а «покупала» — это ещё и отбор доставленных
+заказов; так устроена задача 7.</p>
+<p>К отчёту по категориям из первого пункта тикета финансовый контроль просит
+добавить выручку. Выручкой в отчётах «Меридиана» считают сумму доставленных
+заказов: неврученный заказ ещё могут отменить, а возвращённый выручкой уже
+не считается. Категория лежит через три соединения от заказа — четыре таблицы:</p>
+<pre><code class="language-sql">SELECT c.name                      AS "категория",
+       count(*)                    AS "позиций",
+       count(DISTINCT o.client_id) AS "клиентов",
+       sum(oi.qty * oi.unit_price) AS "выручка"
+FROM orders AS o
+JOIN order_items AS oi ON oi.order_id = o.order_id
+JOIN neuromodules AS m ON m.module_id = oi.module_id
+JOIN module_categories AS c ON c.category_id = m.category_id
+WHERE o.status = 'delivered'
+GROUP BY c.category_id, c.name
+ORDER BY "выручка" DESC;</code></pre>
+<pre><code class="language-text">+---------------------------+---------+----------+------------+
+|         категория         | позиций | клиентов |  выручка   |
++---------------------------+---------+----------+------------+
+| Медицинские импланты      |      46 |       16 | 7373910.00 |
+| Профессиональные импланты |      12 |        9 | 5227875.00 |
+| Базовые импланты          |      89 |       74 | 3616032.50 |
+| Аккумуляторы              |     168 |       90 | 3503460.00 |
+| Слух                      |      58 |       47 | 2346695.00 |
+| Тактильные модули         |      54 |       45 | 1885640.00 |
+| Зрение                    |      17 |       15 | 1708770.00 |
+| Крепления                 |     170 |      102 | 1295617.50 |
+| Преобразователи           |       2 |        2 |   61500.00 |
++---------------------------+---------+----------+------------+</code></pre>
+<p>Три колонки считают три разных вещи. <code>count(*)</code> считает строки соединения,
+то есть позиции: у аккумуляторов их 168. Клиентов за ними 90 — многие
+покупали аккумуляторы не в одном заказе, а различных клиентов считает
+<code>count(DISTINCT o.client_id)</code> из узла <a class="xref" href="1.4-aggregates.html">1.4</a>. Выручка складывается из позиций:
+в каждой строке <code>qty * unit_price</code>, потом сумма, как у склада в деньгах
+в узле <a class="xref" href="1.4-aggregates.html">1.4</a>.</p>
+<p>Почему выручку взяли из позиций, а не из <code>total_amount</code> заказа? Сначала
+доставленные заказы без всяких соединений:</p>
+<pre><code class="language-sql">SELECT count(*)            AS "заказов",
+       sum(o.total_amount) AS "сумма заказов"
+FROM orders AS o
+WHERE o.status = 'delivered';</code></pre>
+<pre><code class="language-text">+---------+---------------+
+| заказов | сумма заказов |
++---------+---------------+
+|     360 |   27019500.00 |
++---------+---------------+</code></pre>
+<p>Теперь те же заказы, соединённые с позициями, и обе суммы рядом:</p>
+<pre><code class="language-sql">SELECT count(*)                    AS "строк",
+       sum(o.total_amount)         AS "sum(o.total_amount)",
+       sum(oi.qty * oi.unit_price) AS "sum(oi.qty * oi.unit_price)"
+FROM orders AS o
+JOIN order_items AS oi ON oi.order_id = o.order_id
+WHERE o.status = 'delivered';</code></pre>
+<pre><code class="language-text">+-------+---------------------+-----------------------------+
+| строк | sum(o.total_amount) | sum(oi.qty * oi.unit_price) |
++-------+---------------------+-----------------------------+
+|   616 |         56053327.50 |                 27019500.00 |
++-------+---------------------+-----------------------------+</code></pre>
+<p>После соединения с позициями <code>total_amount</code> заказа повторился в каждой его
+строке: 360 заказов дали 616 строк, и сумма выросла вдвое с лишним. Сумма
+позиций совпала с суммой заказов — заказ и складывается из своих позиций.
+Отсюда правило: <strong>после соединения с таблицей связи складывают колонки самой
+таблицы связи; колонку заказа — только до соединения</strong>.</p>
+<p>Когда связующие колонки называются одинаково, условие пишут короче:
+<code>JOIN order_items AS oi USING (order_id)</code> значит то же, что
+<code>ON oi.order_id = o.order_id</code>, только <code>order_id</code> в выдаче <code>SELECT *</code> будет
+одна. Такую запись вы встретите и в чужих запросах, и дальше в книге; в этом
+узле условие пишут через <code>ON</code> — в нём видно, что с чем связано.</p>
+<h3 id="вопросы-перед-каждым-соединением">Вопросы перед каждым соединением</h3>
+<p>Прежде чем писать <code>JOIN</code>, ответьте себе на четыре вопроса. Они закрывают почти
+все ошибки соединений.</p>
+<p><strong>Что связывает таблицы?</strong> Обычно это пара «первичный ключ — внешний ключ»
+из раздела <a class="xref" href="1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>: колонка, значение которой у каждой строки своё и потому
+однозначно на неё указывает (<code>module_categories.category_id</code>), и колонка другой
+таблицы, которая это значение повторяет (<code>neuromodules.category_id</code>). Ссылки
+таблицы перечисляет её описание <code>\d</code>, а как их объявляют — узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>. Если
+связующей колонки нет, соединять нечего.</p>
+<p><strong>Нужны ли строки без пары?</strong> Нужны — <code>LEFT JOIN</code>, и внешними тогда пишут
+и звенья, которые цепляются за его правую таблицу; не нужны — обычный <code>JOIN</code>.</p>
+<p><strong>Не размножатся ли строки?</strong> Если одной строке слева соответствует несколько
+справа, строки левой таблицы будут повторяться: заказ — по числу позиций,
+клиент — по числу заказов. Для отчёта по позициям это правильно; клиентов
+тогда считают <code>count(DISTINCT …)</code>, а сумму заказа берут из позиций.</p>
+<p><strong>Где стоит условие на правую таблицу?</strong> При <code>LEFT JOIN</code> — в <code>ON</code>, иначе
+строки без пары пропадут (раздел <a class="xref" href="#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>).</p>
+<h2 id="167-разбор-ошибок">1.6.7 Разбор ошибок</h2>
+<p>Забытое условие <code>ON</code> — синтаксическая ошибка, и это хорошо: сервер не даёт
+случайно склеить всё со всем.</p>
+<pre><code class="language-sql">SELECT m.article, c.name
+FROM neuromodules AS m
+JOIN module_categories AS c;</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error at or near ";"
+LINE 3: JOIN module_categories AS c;
+                                   ^</code></pre>
+<p>Сервер дочитал до точки с запятой и не нашёл обязательного <code>ON</code>.</p>
+<p>Вторая ошибка возникает, когда колонка с одинаковым именем есть в обеих
+таблицах, а префикс не указан:</p>
+<pre><code class="language-sql">SELECT category_id, m.title
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id;</code></pre>
+<pre><code class="language-text">ERROR:  42702: column reference "category_id" is ambiguous
+LINE 1: SELECT category_id, m.title
+               ^</code></pre>
+<p>Код <code>42702</code> означает «неоднозначная ссылка на колонку». <code>category_id</code> есть
+и в <code>m</code>, и в <code>c</code>, и сервер не угадывает. Лечится префиксом: <code>m.category_id</code>
+или <code>c.category_id</code>. Именно ради этого мы с самого начала пишем префиксы всюду.</p>
+<p>Третья ошибка подстерегает на первом пункте тикета, если идти от отчёта
+узла <a class="xref" href="1.5-group-by.html">1.5</a>. Он группировал по <code>category_id</code>, и кажется, что достаточно
+присоединить справочник и вывести название:</p>
+<pre><code class="language-sql">SELECT m.category_id,
+       c.name   AS "категория",
+       count(*) AS "позиций"
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id
+GROUP BY m.category_id;</code></pre>
+<pre><code class="language-text">ERROR:  42803: column "c.name" must appear in the GROUP BY clause or be used in an aggregate function
+LINE 2:        c.name   AS "категория",
+               ^</code></pre>
+<p>Код тот же, что в разделе <a class="xref" href="1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a>, а случай другой. Там у категории было четыре
+разных названия модулей. Здесь название у категории одно, и во всех строках
+группы оно одинаковое. Но сервер этого не выводит: группа задана колонкой
+<code>m.category_id</code>, а <code>c.name</code> в <code>GROUP BY</code> нет. Исправить можно тремя способами.</p>
+<p>Первый — перечислить <code>c.name</code> в <code>GROUP BY</code>, как в разделах <a class="xref" href="#162-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%B5">1.6.2</a> и <a class="xref" href="#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<p>Второй — сказать серверу, что значение в группе одно, агрегатом <code>any_value()</code>
+(узел <a class="xref" href="1.5-group-by.html">1.5</a>, раздел <a class="xref" href="1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a>). Но он верит на слово: поставьте его на <code>m.title</code>, и
+сервер без ошибки выведет одно из четырёх названий модулей категории 3, без
+правила, по которому выбрано название.</p>
+<p>Третий — группировать по ключу справочника, <code>c.category_id</code>, а не по колонке
+<code>m.category_id</code>:</p>
+<pre><code class="language-sql">SELECT c.category_id,
+       c.name   AS "категория",
+       count(*) AS "позиций"
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id
+GROUP BY c.category_id
+ORDER BY c.category_id;</code></pre>
+<pre><code class="language-text">+-------------+---------------------------+---------+
+| category_id |         категория         | позиций |
++-------------+---------------------------+---------+
+|           2 | Базовые импланты          |       3 |
+|           3 | Профессиональные импланты |       4 |
+|           4 | Медицинские импланты      |       3 |
+|           6 | Зрение                    |       3 |
+|           7 | Слух                      |       2 |
+|           8 | Тактильные модули         |       3 |
+|          10 | Аккумуляторы              |       3 |
+|          11 | Преобразователи           |       1 |
+|          13 | Крепления                 |       2 |
++-------------+---------------------------+---------+</code></pre>
+<p>Это разрез из раздела <a class="xref" href="1.5-group-by.html#151-group-by-%D1%80%D0%B0%D0%B7%D0%B1%D0%B8%D1%82%D1%8C-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BD%D0%B0-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">1.5.1</a>, теперь с названиями. Сервер принял <code>c.name</code> без
+<code>GROUP BY</code>, потому что <code>c.category_id</code> — первичный ключ <code>module_categories</code>:
+у одного значения ключа одна строка справочника, а значит, одно название.
+Про <code>m.category_id</code>, колонку модулей, этого не скажешь. Группа по первичному
+ключу отвечает за все колонки своей таблицы — единственное исключение
+из правила узла <a class="xref" href="1.5-group-by.html">1.5</a>.</p>
+<h2 id="168-проверьте-себя">1.6.8 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/1.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Хабов в базе меньше, чем дронов. Сколько строк вернёт запрос
+ниже — по строке на хаб, по строке на дрона или больше? Изменится ли ответ,
+если считать <code>count(d.drone_id)</code>, а не <code>count(*)</code>?</p>
+<pre><code class="language-sql">SELECT count(*) AS rows_cnt
+FROM hubs AS h
+LEFT JOIN drones AS d ON d.hub_id = h.hub_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/1.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Отделу закупок нужно для каждой категории число дорогих позиций
+(условие <code>m.price &gt; 100000</code>), а у категорий без таких позиций — ноль. Запрос
+ниже вернул не все категории. Какие пропали, что их отбросило и куда
+перенести условие на цену?</p>
+<pre><code class="language-sql">SELECT c.category_id, c.name, count(m.module_id) AS "дорогих"
+FROM module_categories AS c
+LEFT JOIN neuromodules AS m ON m.category_id = c.category_id
+WHERE m.price &gt; 100000
+GROUP BY c.category_id, c.name
+ORDER BY c.category_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/1.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Какая из двух колонок запроса больше и что означает их
+разность? Какое правило узла <a class="xref" href="1.4-aggregates.html">1.4</a> делает вторую колонку числом заказов?</p>
+<pre><code class="language-sql">SELECT count(*) AS join_rows, count(o.order_id) AS orders_cnt
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/1.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-4">Вопрос 4</a>.</strong> Финансовый контроль сложил выручку доставленных заказов
+по городам хабов запросом ниже. Цифры вышли заметно больше, чем у бухгалтерии.
+Что их раздуло и как посчитать верно?</p>
+<pre><code class="language-sql">SELECT h.city,
+       sum(o.total_amount) AS "выручка"
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+JOIN order_items AS oi ON oi.order_id = o.order_id
+WHERE o.status = 'delivered'
+GROUP BY h.city
+ORDER BY h.city;</code></pre>
+<p><a href="../../solutions/1.6.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="169-задачи">1.6.9 Задачи</h2>
+<ol>
+<li>Выведите артикул, название модуля и название его категории для всех позиций
+дороже 100 000 ₽. Контроль: 6 строк; у <code>NM-3003</code> — «Медицинские импланты».</li>
+<li>Отдел удержания просит разбить клиентов без заказов по городам: выведите
+город и число таких клиентов, города — по убыванию этого числа. Контроль:
+4 строки, в сумме 159; первая строка — «Москва» и 62.</li>
+<li>Посчитайте число заказов по каждому городу клиента. Контроль: 4 строки,
+в сумме 439.</li>
+<li>Выведите для каждой категории название и число позиций, <strong>включая
+категории без товара</strong>. Какое соединение здесь нужно? Контроль: 13 строк,
+в сумме 24.</li>
+<li>В таблице <code>deliveries</code> есть колонка <code>drone_id</code>, у части доставок она пуста —
+заказ везёт курьер. Выведите доставки со статусом <code>in_flight</code> вместе
+с серийным номером дрона, сохранив в выдаче и курьерские доставки.
+Контроль: 21 строка; у доставки 33 — <code>DR-NSK-0001</code>.</li>
+<li>Посчитайте для каждого дрона число его доставок, включая дроны без
+доставок: сначала через <code>count(*)</code>, затем через <code>count</code> ключа правой
+таблицы, а третьей колонкой — <code>count(d.courier_id)</code>, где <code>d</code> — доставки.
+У каких дронов разойдутся первые два числа и почему третье — ноль у всех?
+Контроль: 16 строк, в сумме <code>count(d.delivery_id)</code> — 345.</li>
+<li>Какие модули покупала клиентка Жанна Белова (номер 7) в доставленных
+заказах? Каждый модуль — один раз; упорядочьте по артикулу. Контроль:
+5 строк; первая строка — <code>NM-2003</code> и «Кортекс-6 Инженер».</li>
+<li>Выручка доставленных заказов по поколениям модулей: поколение, штук
+и выручка, по возрастанию поколения. Контроль: 6 строк, в сумме
+<code>выручка</code> — 27 019 500,00; первая строка — 1 и 536.</li>
+<li>Отдел удержания просит отчёт по городам: число премиальных клиентов
+«Меридиана» (<code>клиентов</code>), число тех из них, кто получил хотя бы один
+доставленный заказ, число таких заказов и их сумму по позициям
+(<code>выручка</code>). Клиенты без доставленных заказов в первом счёте участвуют.
+Города упорядочьте по алфавиту. Контроль: 4 строки; в сумме <code>клиентов</code> —
+31; в сумме <code>выручка</code> — 5 688 050,00; первая строка — «Екатеринбург» и 5.</li>
+</ol>
+<h2 id="1610-коротко">1.6.10 Коротко</h2>
+<ul>
+<li><code>JOIN … ON</code> приставляет к строке строки другой таблицы, совпавшие
+по условию, а строка без пары пропадает молча (разделы <a class="xref" href="#161-inner-join-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B8%D0%B5-%D0%B2-%D0%BE%D0%B1%D0%B5%D0%B8%D1%85-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D1%85">1.6.1</a> и <a class="xref" href="#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a>).</li>
+<li><code>LEFT JOIN</code> сохраняет все строки левой таблицы, колонки правой у строки
+без пары пусты, а строка левой повторяется по числу совпадений
+(раздел <a class="xref" href="#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>).</li>
+<li>Условие на правую таблицу при <code>LEFT JOIN</code> ставят в <code>ON</code>: в <code>WHERE</code> оно
+отбросит строки без пары; исключение — поиск строк без пары,
+<code>o.order_id IS NULL</code> (раздел <a class="xref" href="#164-left-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B2%D1%81%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BB%D0%B5%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">1.6.4</a>).</li>
+<li>После <code>LEFT JOIN</code> считают ключ правой таблицы, <code>count(o.order_id)</code>, а не
+<code>count(*)</code>: у строки без пары <code>count(*)</code> даст единицу (раздел <a class="xref" href="#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>).</li>
+<li>Каждый следующий <code>JOIN</code> приставляет таблицу ко всему, что собрано слева;
+таблица связи <code>order_items</code> размножает строку заказа по числу позиций
+(раздел <a class="xref" href="#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6</a>).</li>
+<li>После соединения с таблицей связи сумму берут по её колонкам,
+<code>sum(oi.qty * oi.unit_price)</code>, а клиентов считают
+<code>count(DISTINCT o.client_id)</code> (раздел <a class="xref" href="#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6</a>).</li>
+<li>Группируют по ключу, название выводят рядом; колонку из обеих таблиц пишут
+с префиксом, иначе сервер ответит <code>42702</code> (разделы <a class="xref" href="#162-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%B5">1.6.2</a> и <a class="xref" href="#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Часть «Основы» пройдена: выборка, отбор, агрегаты, группы и соединения. Дальше —
+остальные соединения, объединения и подзапросы (часть «Сложные запросы», начиная
+с узла <a class="xref" href="../2-sql/2.1-full-cross-union.html">2.1</a>), изменение данных (узел <a class="xref" href="../3-write/3.1-dml.html">3.1</a> части «Изменение данных и структура»),
+вход на сервер, роли и права (узлы <a class="xref" href="../9-sec/9.0-server-access.html">9.0</a> и <a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность»). Какие узлы
+нужны вашей роли, показывает оглавление, раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>».</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="1.5-group-by.html">← 1.5 Группировка данных</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/1.6.html">Решения задач</a> <a class="next" href="../2-sql/2.1-full-cross-union.html">2.1 FULL и CROSS JOIN, UNION →</a></nav>
+</body>
+</html>

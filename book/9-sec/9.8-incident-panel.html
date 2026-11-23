@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.8 Панель инцидентов информационной безопасности — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="9.7-rls-perimeter.html">← 9.7 Периметр доступа</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.8.html">Решения задач</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2601">Тикет MER-2601</a></li>
+<li><a href="#981-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80-%D0%B8-%D1%80%D0%B5%D0%B5%D1%81%D1%82%D1%80">9.8.1 Периметр и реестр</a></li>
+<li><a href="#982-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BA%D0%B0%D0%BA-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.8.2 Проверка как представление</a></li>
+<li><a href="#983-%D1%81%D0%BA%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B5%D0%B9">9.8.3 Сканирование одной функцией</a></li>
+<li><a href="#984-%D0%B4%D1%80%D0%B5%D0%B9%D1%84">9.8.4 Дрейф</a></li>
+<li><a href="#985-%D0%B8%D1%81%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%B8%D1%81%D1%82%D0%BE%D1%80%D0%B8%D1%8F">9.8.5 Исправления и история</a></li>
+<li><a href="#986-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D1%81%D1%82%D0%B5%D1%80%D0%B5%D1%82%D1%8C">9.8.6 Журнал нельзя стереть</a></li>
+<li><a href="#987-%D0%BA%D1%82%D0%BE-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C">9.8.7 Кто смотрит панель</a></li>
+<li><a href="#988-%D0%BD%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B1%D1%81%D0%BB%D1%83%D0%B6%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F">9.8.8 Ночная роль обслуживания</a></li>
+<li><a href="#989-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.8.9 Уборка</a></li>
+<li><a href="#9810-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.8.10 Проверьте себя</a></li>
+<li><a href="#9811-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">9.8.11 Задачи</a></li>
+<li><a href="#9812-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">9.8.12 Коротко</a></li>
+<li><a href="#%D0%B2%D0%B5%D1%85%D0%B0-%D0%B8%D0%BD%D0%B6%D0%B5%D0%BD%D0%B5%D1%80-%D0%BF%D0%BE-%D0%B1%D0%B5%D0%B7%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%BE%D1%81%D1%82%D0%B8">Веха: Инженер по безопасности</a></li>
+</ol>
+</details>
+<main>
+<h1 id="98-панель-инцидентов-информационной-безопасности">9.8 Панель инцидентов информационной безопасности</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 9 · Безопасность → <strong>9.8</strong> · веха «Инженер по безопасности»<br>
+<strong>Требует:</strong> <a href="9.7-rls-perimeter.html">9.7</a><br>
+<strong>Справки на месте:</strong> VACUUM / ANALYZE (узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a>);
+FILTER (WHERE ...) (узел <a class="xref" href="../5-bi/5.4-funnels-cohorts.html">5.4</a>) — в решениях<br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> реестр чувствительных данных · проверка как представление ·
+журнал инцидентов с историей · сканирование одной функцией ·
+панель, которая проверяет саму себя · опись прав роли: <code>pg_shdepend</code> и
+<code>pg_get_acl</code> · роль обслуживания, которая молча пропускает таблицы</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2601">Тикет MER-2601</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2601
+ОТ:         Руководитель службы ИБ
+КОМУ:       Инженер по безопасности
+ПРИОРИТЕТ:  высокий
+
+Аудит по MER-2510 прошёл. Но доказательство было получено руками
+и действительно на день проверки.
+
+Нужна панель: каждое утро она отвечает, закрыт ли периметр,
+а всё, что ответило «нет», попадает в журнал инцидентов —
+с историей, которую нельзя стереть.
+
+Панель смотрит служба ИБ, у которой нет прав суперпользователя
+и не должно быть.</code></pre>
+<p>В узле <a class="xref" href="9.7-rls-perimeter.html">9.7</a> периметр проверялся вручную: шесть путей, шесть запросов.
+Панель — это те же запросы, оформленные как объекты базы: <strong>представления</strong>
+для проверок, <strong>таблица</strong> для находок и <strong>функция</strong>, которая одним вызовом
+превращает первое во второе.</p>
+<h2 id="981-периметр-и-реестр">9.8.1 Периметр и реестр</h2>
+<p>Периметр из узла <a class="xref" href="9.7-rls-perimeter.html">9.7</a>, в сокращённом виде — четыре роли, права
+на колонки, изоляция строк:</p>
+<pre><code class="language-sql">CREATE ROLE mer_storefront LOGIN;
+CREATE ROLE mer_courier    LOGIN;
+CREATE ROLE mer_support    LOGIN;
+CREATE ROLE mer_analyst    LOGIN;
+GRANT USAGE ON SCHEMA public
+    TO mer_storefront, mer_courier, mer_support, mer_analyst;
+
+GRANT SELECT (client_id, display_name, city, tier) ON clients TO mer_support;
+GRANT SELECT (order_id, hub_id, status, client_id) ON orders TO mer_courier;
+GRANT SELECT ON orders TO mer_analyst;
+GRANT SELECT, INSERT ON orders TO mer_storefront;
+
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+CREATE POLICY clients_support ON clients
+    FOR SELECT TO mer_support USING (city = 'Москва');
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY orders_open ON orders
+    FOR ALL TO mer_analyst, mer_storefront, mer_courier USING (true);</code></pre>
+<p>Функций <code>hub_of</code> и маски в сокращённом периметре нет, поэтому курьер здесь
+видит все заказы. Панели это не мешает: ни одна её проверка не смотрит
+на строки заказов.</p>
+<p>Первое, чего не было в 9.7, — <strong>реестр</strong>: список колонок, которые считаются
+чувствительными. Пока он жил в голове проверяющего, панель построить нельзя — ей
+нужна таблица:</p>
+<pre><code class="language-sql">CREATE TABLE pii_columns (
+    table_name  text NOT NULL,
+    column_name text NOT NULL,
+    category    text NOT NULL,
+    PRIMARY KEY (table_name, column_name)
+);
+
+INSERT INTO pii_columns VALUES
+    ('clients',         'phone',    'контакт'),
+    ('clients',         'email',    'контакт'),
+    ('biometric_scans', 'template', 'биометрия'),
+    ('employees',       'salary',   'зарплата');</code></pre>
+<p>Второе — журнал находок. Инцидент определяется парой «какая проверка —
+какой объект», и это ограничение уникальности: одна и та же дыра,
+найденная дважды, остаётся одним инцидентом.</p>
+<pre><code class="language-sql">CREATE TABLE sec_incidents (
+    incident_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    check_name  text NOT NULL,
+    object_name text NOT NULL,
+    detail      text NOT NULL,
+    status      text NOT NULL DEFAULT 'open',
+    UNIQUE (check_name, object_name)
+);</code></pre>
+<h2 id="982-проверка-как-представление">9.8.2 Проверка как представление</h2>
+<p>Каждая проверка — представление с одинаковыми тремя колонками: имя
+проверки, объект, пояснение. Пустой результат означает «чисто».</p>
+<p>Первая проверка — чувствительная колонка из реестра доступна прикладной
+роли. Это матрица прав из <a class="xref" href="9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>, только реестр и список ролей теперь
+читаются из таблиц:</p>
+<pre><code class="language-sql">CREATE VIEW chk_pii_grants AS
+SELECT 'pii_grant' AS check_name,
+       r.rolname || ' → ' || p.table_name || '.' || p.column_name AS object_name,
+       p.category AS detail
+FROM pii_columns AS p
+CROSS JOIN pg_roles AS r
+WHERE r.rolname LIKE 'mer\_%'
+  AND has_column_privilege(r.rolname, p.table_name, p.column_name, 'SELECT');</code></pre>
+<p>Вторая — представление, работающее от имени владельца и открытое хоть кому-то.
+Признак «открыто» — право <code>SELECT</code> хотя бы у одной учебной роли, на всё
+представление или хоть на одну его колонку: о колоночном праве
+<code>has_table_privilege</code> не знает, поэтому спрашиваем <code>has_any_column_privilege</code>,
+как и в пятой проверке ниже; признак «от имени владельца» — опция
+<code>security_invoker</code> не включена, в каком бы написании её ни задали (<code>on</code>, <code>true</code>,
+<code>1</code>). Сравнивать <code>reloptions</code> с текстом нельзя: сервер хранит опцию так, как её
+написали, — поэтому список разбирается через <code>pg_options_to_table</code>, как в <a class="xref" href="9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>.
+Материализованное представление работает от имени владельца всегда: его строки
+отобрал запрос владельца, а опции <code>security_invoker</code> у него нет. Чек-лист <a class="xref" href="9.7-rls-perimeter.html#9710-%D1%87%D0%B5%D0%BA-%D0%BB%D0%B8%D1%81%D1%82-%D0%B0%D1%83%D0%B4%D0%B8%D1%82%D0%BE%D1%80%D0%B0">9.7.10</a>
+открывает снимок только тем, кому положены все его строки, но этого каталог не
+знает, поэтому для панели находка — любое право учебной роли на снимок, а
+законно ли оно, решает тот, кто разбирает инцидент:</p>
+<pre><code class="language-sql">CREATE VIEW chk_owner_views AS
+SELECT 'owner_view' AS check_name,
+       c.relname AS object_name,
+       CASE WHEN c.relkind = 'm' THEN 'материализованное, есть GRANT'
+            ELSE 'security_invoker выключен, есть GRANT'
+       END AS detail
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('v', 'm') AND n.nspname = 'public'
+  AND EXISTS (SELECT 1 FROM pg_roles AS r
+              WHERE r.rolname LIKE 'mer\_%'
+                AND has_any_column_privilege(r.rolname, c.oid, 'SELECT'))
+  AND NOT EXISTS (SELECT 1 FROM pg_options_to_table(c.reloptions) AS o
+                  WHERE o.option_name = 'security_invoker'
+                    AND o.option_value::boolean);</code></pre>
+<p>Испытаем проверку на материализованном представлении — в транзакции, которую тут
+же откатим. Колонку <code>phone</code> роли поддержки не выдали вовсе, а политика
+<code>clients_support</code> оставляет ей одну Москву; снимок, собранный владельцем, отдал
+бы ей телефоны всех клиентов:</p>
+<pre><code class="language-sql">BEGIN;
+CREATE MATERIALIZED VIEW mv_client_phones AS
+SELECT client_id, city, phone FROM clients;
+GRANT SELECT ON mv_client_phones TO mer_support;
+SELECT * FROM chk_owner_views;
+ROLLBACK;</code></pre>
+<pre><code class="language-text">+------------+------------------+-------------------------------+
+| check_name |   object_name    |            detail             |
++------------+------------------+-------------------------------+
+| owner_view | mv_client_phones | материализованное, есть GRANT |
++------------+------------------+-------------------------------+</code></pre>
+<p>Обычного представления с такой дырой в базе сейчас нет, поэтому строка одна.</p>
+<p>Третья — функция с правами владельца без закреплённого пути поиска или
+с правом вызова у всех. Пустой <code>proacl</code> означает права по умолчанию,
+то есть <code>EXECUTE</code> у <code>PUBLIC</code>, но право могли выдать и явно — поэтому
+спрашиваем сервер через <code>has_function_privilege('public', …)</code>, как
+в 9.1 спрашивали про роли. Точно так же <code>proconfig</code> непуст, если
+закреплён любой параметр, — ищем в нём именно <code>search_path</code>. Хранится
+он массивом строк вида <code>параметр=значение</code>: <code>array_to_string</code> склеивает
+их в одну строку через запятую, а <code>LIKE</code> ищет в ней <code>search_path=</code>:</p>
+<pre><code class="language-sql">CREATE VIEW chk_definer AS
+SELECT 'definer' AS check_name,
+       p.proname AS object_name,
+       CASE
+           WHEN coalesce(array_to_string(p.proconfig, ','), '') NOT LIKE '%search_path=%'
+                THEN 'search_path не закреплён'
+           ELSE 'EXECUTE у PUBLIC'
+       END AS detail
+FROM pg_proc AS p
+JOIN pg_namespace AS n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.prosecdef
+  AND (coalesce(array_to_string(p.proconfig, ','), '') NOT LIKE '%search_path=%'
+       OR has_function_privilege('public', p.oid, 'EXECUTE'));</code></pre>
+<p>Четвёртая — роль, для которой периметра нет, кроме единственной известной, и
+все, кто до такой роли дотягивается. Это самая длинная проверка панели, и
+целиком сразу её не пишут: её собирают вопрос за вопросом, и каждый следующий
+находит то, чего не видел предыдущий. Кто обходит политики сам? Это атрибут роли
+в <code>pg_roles</code> — первая часть. Кто получит атрибут, не имея его? По членству
+атрибуты не наследуются, но <code>SET ROLE</code> отдаёт их целиком, а может ли роль
+переключиться, отвечает <code>pg_has_role</code> с видом <code>'SET'</code> (<a class="xref" href="9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>), — вторая часть.
+Кого политики не касаются вовсе? Владельца таблицы реестра и всех, кто действует
+его правами (<a class="xref" href="9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>), — третья часть. Каждую часть сначала пишут отдельным
+запросом и испытывают на роли, заведённой нарочно, а уже потом объединяют
+<code>UNION ALL</code>: так видно, какая часть что ловит. Последний вопрос — кто дотянется,
+выдав роль себе, — разбирает врезка после кода. Собранная проверка:</p>
+<pre><code class="language-sql">CREATE VIEW chk_bypass AS
+SELECT 'bypass' AS check_name,
+       rolname AS object_name,
+       CASE WHEN rolsuper THEN 'суперпользователь' ELSE 'BYPASSRLS' END AS detail
+FROM pg_roles
+WHERE (rolsuper OR rolbypassrls) AND rolname &lt;&gt; 'postgres'
+UNION ALL
+SELECT 'bypass' AS check_name,
+       m.rolname || ' → ' || g.rolname AS object_name,
+       CASE WHEN pg_has_role(m.oid, g.oid, 'SET') THEN 'может SET ROLE '
+            ELSE 'может выдать себе SET ROLE ' END || g.rolname AS detail
+FROM pg_roles AS g
+JOIN pg_roles AS m ON m.oid &lt;&gt; g.oid
+WHERE (g.rolsuper OR g.rolbypassrls) AND NOT m.rolsuper
+  AND EXISTS (SELECT 1 FROM pg_roles AS r
+              WHERE (r.oid = m.oid
+                     OR (NOT r.rolsuper
+                         AND pg_has_role(m.oid, r.oid, 'MEMBER WITH ADMIN OPTION')))
+                AND pg_has_role(r.oid, g.oid, 'SET'))
+UNION ALL
+SELECT DISTINCT 'bypass' AS check_name,
+       m.rolname || ' → ' || c.relname AS object_name,
+       CASE WHEN pg_has_role(m.oid, c.relowner, 'USAGE')
+                 OR pg_has_role(m.oid, c.relowner, 'SET')
+            THEN 'права владельца ' ELSE 'может выдать себе права владельца ' END
+           || o.rolname
+           || CASE WHEN c.relforcerowsecurity THEN ', FORCE снимет сам'
+                   ELSE ', FORCE выключен' END AS detail
+FROM pii_columns AS p
+JOIN pg_class AS c ON c.relname = p.table_name
+JOIN pg_roles AS o ON o.oid = c.relowner
+CROSS JOIN pg_roles AS m
+WHERE c.relrowsecurity AND NOT m.rolsuper
+  AND EXISTS (SELECT 1 FROM pg_roles AS r
+              WHERE (r.oid = m.oid
+                     OR (NOT r.rolsuper
+                         AND pg_has_role(m.oid, r.oid, 'MEMBER WITH ADMIN OPTION')))
+                AND (pg_has_role(r.oid, c.relowner, 'USAGE')
+                     OR pg_has_role(r.oid, c.relowner, 'SET')));</code></pre>
+<p>Цепочку членств вторая часть звено за звеном не разбирает: <code>pg_has_role</code>
+отвечает за всю цепочку сразу, и роль, которая переключается в суперпользователя
+через промежуточную группу, попадёт в находки так же, как прямой член. Третья
+берёт только таблицы реестра с включённой изоляцией строк — таблицу без изоляции
+вовсе ловит пятая проверка, — а действует правами владельца роль по наследованию
+(<code>'USAGE'</code>) или через <code>SET ROLE</code>. <code>FORCE</code> здесь не спасает: он подчиняет
+политикам и владельца, и всех, кто действует его правами, но снять его может
+каждый из них (<a class="xref" href="9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>). Поэтому на <code>FORCE</code> часть смотрит только ради пояснения —
+«FORCE выключен» или «FORCE снимет сам», — а находку даёт при любом его
+значении. Сам владелец в находки тоже попадает: для <code>pg_has_role</code> роль всегда
+член самой себя. Суперпользователей обе последние части пропускают: остальных
+уже назвала первая, а <code>postgres</code> — та самая единственная известная роль.</p>
+<blockquote>
+<p><strong>Для администратора: право выдать роль себе.</strong> Обе последние части ловят и
+того, кто до такой роли ещё не дотянулся, но дотянется сам. Кроме наследования
+и переключения, у членства есть третий признак — <code>admin_option</code>, право
+выдавать роль другим (<code>GRANT … WITH ADMIN TRUE</code>). Держатель этого права выдаёт
+роль и самому себе — одной командой <code>GRANT</code>, уже с наследованием или
+переключением, даже если своё членство получил без них. Такое членство — с
+правом выдавать, но без наследования и переключения — получает, например, роль
+с атрибутом <code>CREATEROLE</code> (он разрешает заводить роли, не будучи
+суперпользователем) в каждой роли, которую создала, в том числе в
+роли-владельце таблиц приложения, если завела её она. Поэтому части спрашивают
+<code>pg_has_role</code> не только о самой роли <code>m</code>, но и о каждой роли <code>r</code>, которую <code>m</code>
+вправе выдавать: такое право называет вид <code>'MEMBER WITH ADMIN OPTION'</code>, и
+цепочку членств он тоже проходит сам. Находка, до которой роль дотянется
+только так, начинается в пояснении словами «может выдать себе». Роль с
+атрибутом <code>SUPERUSER</code> в <code>r</code> не берётся: выдать её может только
+суперпользователь.</p>
+</blockquote>
+<p>Пятая — таблица с чувствительными данными, которую прикладная роль читает
+без изоляции строк:</p>
+<pre><code class="language-sql">CREATE VIEW chk_rls_off AS
+SELECT DISTINCT 'rls_off' AS check_name,
+       r.rolname || ' → ' || p.table_name AS object_name,
+       'RLS выключен' AS detail
+FROM pii_columns AS p
+JOIN pg_class AS c ON c.relname = p.table_name
+CROSS JOIN pg_roles AS r
+WHERE r.rolname LIKE 'mer\_%'
+  AND NOT c.relrowsecurity
+  AND has_any_column_privilege(r.rolname, p.table_name, 'SELECT');</code></pre>
+<p>Шестая — права по умолчанию из <a class="xref" href="9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>: правило, которое выдаст роли права
+на объекты, которых ещё нет. Первая проверка его не видит: она спрашивает
+о колонках, которые уже есть, а правило до первой новой таблицы не выдаёт
+ни одного права. Это строка «Таблица, созданная завтра» чек-листа <a class="xref" href="9.7-rls-perimeter.html#9710-%D1%87%D0%B5%D0%BA-%D0%BB%D0%B8%D1%81%D1%82-%D0%B0%D1%83%D0%B4%D0%B8%D1%82%D0%BE%D1%80%D0%B0">9.7.10</a>.</p>
+<p>Проверку и здесь собирают по шагам — от сырого каталога к находке. Правила лежат
+в <code>pg_default_acl</code>, по строке на правило: чьё оно (<code>defaclrole</code>), в какой схеме
+действует (<code>defaclnamespace</code>), на какой вид объектов (<code>defaclobjtype</code>) и что
+выдаёт (<code>defaclacl</code>). Шаг первый — простой <code>SELECT</code> из каталога. Второй —
+<code>aclexplode</code> раскладывает список прав на строки «кому — что», и из них остаются
+учебные роли и <code>PUBLIC</code>. Третий — отнять встроенное: то, что сервер даёт новому
+объекту сам, называет <code>acldefault</code>. Каждый шаг испытывают на правиле, заведённом
+нарочно, — для одной роли и для <code>PUBLIC</code>, с <code>IN SCHEMA</code> и без, — и смотрят,
+сколько строк осталось. Проверка целиком:</p>
+<pre><code class="language-sql">CREATE VIEW chk_default_grants AS
+SELECT DISTINCT 'default_grant' AS check_name,
+       coalesce(r.rolname, 'PUBLIC') || ' → '
+           || coalesce(n.nspname, CASE WHEN d.defaclobjtype IN ('n', 'L')
+                                       THEN 'вся база' ELSE 'все схемы' END)
+           || ' (' || CASE d.defaclobjtype
+                          WHEN 'r' THEN 'таблицы'
+                          WHEN 'S' THEN 'последовательности'
+                          WHEN 'f' THEN 'функции'
+                          WHEN 'T' THEN 'типы'
+                          WHEN 'n' THEN 'схемы'
+                          WHEN 'L' THEN 'большие объекты'
+                      END
+           || ' ' || pg_get_userbyid(d.defaclrole) || ')' AS object_name,
+       'права на объекты, которых ещё нет' AS detail
+FROM pg_default_acl AS d
+LEFT JOIN pg_namespace AS n ON n.oid = d.defaclnamespace
+CROSS JOIN aclexplode(d.defaclacl) AS a
+LEFT JOIN pg_roles AS r ON r.oid = a.grantee
+WHERE (a.grantee = 0 OR r.rolname LIKE 'mer\_%')
+  AND NOT EXISTS (SELECT 1
+                  FROM aclexplode(acldefault(
+                           CASE d.defaclobjtype WHEN 'S' THEN 's'
+                                ELSE d.defaclobjtype END,
+                           d.defaclrole)) AS b
+                  WHERE b.grantee = a.grantee
+                    AND b.privilege_type = a.privilege_type);</code></pre>
+<p>Права правила хранятся массивом <code>defaclacl</code> из записей вида
+<code>mer_analyst=r/postgres</code> (<a class="xref" href="9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>). Разбирать его как текст не нужно: функция
+<code>aclexplode</code> раскладывает массив на строки — кому выдано (<code>grantee</code>), что
+(<code>privilege_type</code>) и кем. В скобках находка называет, на какие будущие объекты
+действует правило: их вид и владельца — роль, которая эти объекты создаст
+(<a class="xref" href="9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>). Вид правило хранит буквой в <code>defaclobjtype</code>, и <code>CASE</code> переводит её
+в слово. Без вида и владельца разные правила слились бы в один инцидент, а
+снимается каждое своей командой: правило другого владельца — с <code>FOR ROLE</code>,
+правила одного владельца на таблицы и на последовательности в одной схеме —
+порознь, <code>ON TABLES</code> и <code>ON SEQUENCES</code>.</p>
+<blockquote>
+<p><strong>Для администратора: четыре оговорки.</strong> Остальное в проверке — четыре
+оговорки, и без любой из них она пропускает дыру, поднимает ложную тревогу или
+ломает сканирование. Получатель <code>0</code> — это <code>PUBLIC</code>: в <code>pg_roles</code> такой роли
+нет, и обычное соединение молча выбросило бы самое широкое правило, «всем».
+Правило без <code>IN SCHEMA</code> действует во всех схемах и вместо схемы хранит <code>0</code> —
+поэтому внешним сделано и соединение со схемами, а вместо пустого имени схемы
+в находку попадает «все схемы». Пусто оно и у правил на схемы и большие
+объекты, но по другой причине: эти объекты сами ни в какой схеме не лежат,
+<code>IN SCHEMA</code> у таких правил не бывает, и вместо схемы в находке стоит «вся
+база».</p>
+<p>Правило без <code>IN SCHEMA</code> к тому же хранит права целиком — и те, что сервер даёт
+новому объекту сам: владельцу все, а на функции и типы ещё и <code>PUBLIC</code> —
+<code>EXECUTE</code> и <code>USAGE</code>. Поэтому строка чек-листа <a class="xref" href="9.7-rls-perimeter.html#9710-%D1%87%D0%B5%D0%BA-%D0%BB%D0%B8%D1%81%D1%82-%D0%B0%D1%83%D0%B4%D0%B8%D1%82%D0%BE%D1%80%D0%B0">9.7.10</a> и требует «не выдаёт прав
+сверх встроенных», а не «прав нет ни у кого, кроме владельца»: по второму
+признаку общее правило, выдавшее роли право на функции, подняло бы заодно
+ложную тревогу «<code>PUBLIC</code> → все схемы (функции postgres)». Проверка сравнивает
+права правила со встроенными — их для вида объекта и владельца возвращает
+<code>acldefault</code> — и оставляет (<code>NOT EXISTS</code>) только выданное сверх них. Права
+владельца отсекает то же сравнение, иначе роль миграций, для которой правило
+заведено с <code>FOR ROLE</code>, сама попала бы в находки. Вид <code>acldefault</code> называет
+буквой, как <code>defaclobjtype</code>, только последовательность у неё <code>s</code>, а не <code>S</code>:
+без замены роль миграций с общим правилом на последовательности попала бы в
+находки со своими <code>SELECT</code> и <code>UPDATE</code>.</p>
+<p>Наконец, <code>DISTINCT</code>: правило на <code>SELECT</code> и <code>INSERT</code> раскладывается в две
+строки с одной и той же находкой, а инцидент — пара «проверка — объект»
+(<a class="xref" href="#981-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80-%D0%B8-%D1%80%D0%B5%D0%B5%D1%81%D1%82%D1%80">9.8.1</a>). Две одинаковые находки за один проход функция из <a class="xref" href="#983-%D1%81%D0%BA%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B5%D0%B9">9.8.3</a> не примет
+вовсе: <code>ON CONFLICT</code> не обновляет одну строку дважды (<code>21000</code>).</p>
+</blockquote>
+<p>Шесть проверок собираются в одну — объединением:</p>
+<pre><code class="language-sql">CREATE VIEW sec_checks AS
+    SELECT * FROM chk_pii_grants
+    UNION ALL SELECT * FROM chk_owner_views
+    UNION ALL SELECT * FROM chk_definer
+    UNION ALL SELECT * FROM chk_bypass
+    UNION ALL SELECT * FROM chk_rls_off
+    UNION ALL SELECT * FROM chk_default_grants;</code></pre>
+<pre><code class="language-sql">SELECT * FROM sec_checks ORDER BY 1, 2;</code></pre>
+<pre><code class="language-text">+------------+-------------+--------+
+| check_name | object_name | detail |
++------------+-------------+--------+
++------------+-------------+--------+</code></pre>
+<p>Сокращённый периметр чист — панель подтверждает это одним запросом вместо
+шести. Новая проверка добавляется одной строкой <code>UNION ALL</code>, и ни одна
+из существующих не меняется.</p>
+<h2 id="983-сканирование-одной-функцией">9.8.3 Сканирование одной функцией</h2>
+<p>Представление отвечает «как сейчас». Журналу нужно больше: открыть новые
+находки, закрыть исчезнувшие и не потерять историю. Это работа функции:</p>
+<pre><code class="language-sql">CREATE FUNCTION sec_scan() RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+    n_open integer;
+BEGIN
+    INSERT INTO sec_incidents (check_name, object_name, detail)
+    SELECT check_name, object_name, detail
+    FROM sec_checks
+    ORDER BY check_name, object_name
+    ON CONFLICT (check_name, object_name)
+    DO UPDATE SET status = 'open', detail = EXCLUDED.detail;
+
+    UPDATE sec_incidents AS i
+    SET status = 'closed'
+    WHERE i.status = 'open'
+      AND NOT EXISTS (SELECT 1 FROM sec_checks AS s
+                      WHERE s.check_name = i.check_name
+                        AND s.object_name = i.object_name);
+
+    SELECT count(*) INTO n_open FROM sec_incidents WHERE status = 'open';
+    RETURN n_open;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION sec_scan() FROM PUBLIC;</code></pre>
+<p>Три шага. Вставка с <code>ON CONFLICT</code> — раздел <a class="xref" href="../3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>: новая находка становится
+инцидентом, старая, найденная снова, остаётся открытой. <code>DO UPDATE</code>,
+а не <code>DO NOTHING</code>, нужен ради закрытого инцидента: если дыру закрыли,
+а через месяц открыли снова, строка с тем же <code>incident_id</code> возвращается
+в <code>open</code>, и по журналу видно, что это рецидив, а не новая находка; заодно
+обновляется <code>detail</code>. Обновление закрывает всё открытое, чего в текущих
+проверках уже нет. Возврат — число открытых инцидентов, то есть ответ
+на вопрос из тикета.</p>
+<p>Функция объявлена с правами владельца и закреплённым путём — по правилам
+узла <a class="xref" href="9.6-audit-triggers.html">9.6</a>, потому что вызывать её будет роль без права писать в журнал.
+Право вызова у <code>PUBLIC</code> отозвано сразу.</p>
+<p>Владелец здесь — <code>postgres</code>, как во всей учебной главе (оговорка раздела <a class="xref" href="9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>).
+На рабочем сервере <code>sec_scan()</code> отдают отдельной роли с правом читать проверки —
+представление <code>sec_checks</code> и всё, что оно читает, — и писать в журнал
+инцидентов; суперпользователь ей не нужен.</p>
+<pre><code class="language-sql">SELECT sec_scan() AS "открытых инцидентов";</code></pre>
+<pre><code class="language-text">+---------------------+
+| открытых инцидентов |
++---------------------+
+|                   0 |
++---------------------+</code></pre>
+<h2 id="984-дрейф">9.8.4 Дрейф</h2>
+<p>Периметр не ломают злоумышленники — его размывают будни. За одну неделю
+в базе появляется:</p>
+<pre><code class="language-sql">-- разработчик: представление «для удобства», как в 9.7.6
+CREATE VIEW client_contacts AS
+    SELECT client_id, display_name, phone FROM clients;
+GRANT SELECT ON client_contacts TO mer_support;
+
+-- аналитику «временно» нужен телефон и таблица сотрудников
+GRANT SELECT (phone) ON clients TO mer_analyst;
+GRANT SELECT ON employees TO mer_analyst;
+-- а чтобы не просить права на каждую новую витрину — сразу на все будущие
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO mer_analyst;
+
+-- интеграция, которой «мешали политики»
+CREATE ROLE mer_etl LOGIN BYPASSRLS;
+
+-- функция выгрузки, написанная без узла 9.6
+CREATE FUNCTION export_clients() RETURNS bigint
+LANGUAGE sql SECURITY DEFINER
+AS $$ SELECT count(*) FROM clients $$;</code></pre>
+<p>Каждое действие по отдельности кто-то обосновал. Панель считает иначе:</p>
+<pre><code class="language-sql">SELECT sec_scan() AS "открытых инцидентов";</code></pre>
+<pre><code class="language-text">+---------------------+
+| открытых инцидентов |
++---------------------+
+|                   7 |
++---------------------+</code></pre>
+<pre><code class="language-sql">SELECT incident_id, check_name, object_name, detail, status
+FROM sec_incidents
+ORDER BY incident_id;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-----------------------------------------+---------------------------------------+--------+
+| incident_id |  check_name   |               object_name               |                detail                 | status |
++-------------+---------------+-----------------------------------------+---------------------------------------+--------+
+|           1 | bypass        | mer_etl                                 | BYPASSRLS                             | open   |
+|           2 | default_grant | mer_analyst → public (таблицы postgres) | права на объекты, которых ещё нет     | open   |
+|           3 | definer       | export_clients                          | search_path не закреплён              | open   |
+|           4 | owner_view    | client_contacts                         | security_invoker выключен, есть GRANT | open   |
+|           5 | pii_grant     | mer_analyst → clients.phone             | контакт                               | open   |
+|           6 | pii_grant     | mer_analyst → employees.salary          | зарплата                              | open   |
+|           7 | rls_off       | mer_analyst → employees                 | RLS выключен                          | open   |
++-------------+---------------+-----------------------------------------+---------------------------------------+--------+</code></pre>
+<p>Шесть действий — семь инцидентов: право на всю таблицу <code>employees</code> открыло
+аналитику и зарплату, и чтение без изоляции строк, то есть сработали две
+проверки сразу. Так и должно быть: проверки независимы и не знают
+друг о друге.</p>
+<p>Инцидент 2 не похож на остальные: правило пока не выдало аналитику ни одного
+права — после него в <code>public</code> не создано ни одной таблицы. Но первая же
+таблица, которую <code>postgres</code> там создаст, откроется аналитику без единого
+<code>GRANT</code> (<a class="xref" href="9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>), а в реестре её не будет, и три проверки, которые идут
+от реестра, её не заметят. Проверка прав по умолчанию ловит дверь раньше, чем
+через неё кто-то прошёл.</p>
+<p>Панель отвечает на вопрос «что не так». Разбирая дрейф, задают и обратный:
+что у роли есть <strong>целиком</strong> — например, у аналитика, которому за неделю
+выдали больше всех? Тот же вопрос встаёт перед <code>DROP ROLE</code>: в <a class="xref" href="9.1-dcl.html#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a> сервер
+ответил на него отказом <code>2BP01</code> и перечислил в <code>DETAIL</code> права роли. Этот
+список он берёт из каталога <code>pg_shdepend</code>, где записана каждая связь объекта
+с ролью: право, владение, упоминание в политике. Прочитать его можно
+и заранее, не удаляя роль.</p>
+<p>Объект в <code>pg_shdepend</code> назван тремя числами: каталог, в котором он записан
+(<code>classid</code>), номер объекта в этом каталоге (<code>objid</code>) и номер колонки
+(<code>objsubid</code>, ноль — объект целиком). По этим трём числам <code>pg_describe_object</code>
+называет объект словами, а функция <code>pg_get_acl</code> возвращает список прав на сам
+объект — у тех объектов, у которых такой список бывает: у таблицы это <code>relacl</code>
+из <a class="xref" href="9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>, у колонки, схемы и функции — свои колонки своих каталогов. У политики
+и у правила прав по умолчанию своего списка нет, и функция возвращает <code>NULL</code> —
+это видно ниже. Из списка <code>aclexplode</code> (<a class="xref" href="#982-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BA%D0%B0%D0%BA-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.8.2</a>) оставляет элемент самой роли —
+внешним соединением, чтобы объект без списка не пропал из описи:</p>
+<pre><code class="language-sql">SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS "объект",
+       a.privilege_type AS "право"
+FROM pg_shdepend AS d
+JOIN pg_roles AS r ON r.oid = d.refobjid
+LEFT JOIN aclexplode(pg_get_acl(d.classid, d.objid, d.objsubid)) AS a
+       ON a.grantee = r.oid
+WHERE r.rolname = 'mer_analyst'
+  AND d.dbid IN (0, (SELECT oid FROM pg_database
+                     WHERE datname = current_database()))
+ORDER BY 1, 2;</code></pre>
+<pre><code class="language-text">+---------------------------------------------------------------------------------+--------+
+|                                     объект                                      | право  |
++---------------------------------------------------------------------------------+--------+
+| column phone of table clients                                                   | SELECT |
+| default privileges on new relations belonging to role postgres in schema public |        |
+| policy orders_open on table orders                                              |        |
+| schema public                                                                   | USAGE  |
+| table employees                                                                 | SELECT |
+| table orders                                                                    | SELECT |
++---------------------------------------------------------------------------------+--------+</code></pre>
+<p>Каталог <code>pg_shdepend</code> общий для кластера, как и сами роли (<a class="xref" href="9.1-dcl.html#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a>): в нём
+связи из всех баз. Условие на <code>dbid</code> оставляет связи текущей базы и объектов
+самого кластера — например, самой базы: у таких <code>dbid</code> равен нулю. А опись
+<code>postgres</code> пуста, хотя все таблицы принадлежат ему: связи суперпользователя,
+созданного вместе с кластером, сервер не записывает.</p>
+<p>Шесть строк — те же шесть, что перечислил бы <code>DETAIL</code> отказа <code>DROP ROLE</code>,
+только с правом у каждой. Право на колонку — отдельная строка: у колонки свой
+список. <code>SELECT</code> на <code>orders</code> и <code>USAGE</code> на схему выдал периметр <a class="xref" href="#981-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80-%D0%B8-%D1%80%D0%B5%D0%B5%D1%81%D1%82%D1%80">9.8.1</a>, телефон
+и <code>employees</code> — неделя дрейфа.</p>
+<p>Две пустые ячейки — не «прав нет». Политика <code>orders_open</code> называет аналитика
+(<a class="xref" href="#981-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80-%D0%B8-%D1%80%D0%B5%D0%B5%D1%81%D1%82%D1%80">9.8.1</a>), но списка прав у политики не бывает, и <code>pg_get_acl</code> возвращает
+<code>NULL</code>. Правило по умолчанию аналитику право даёт — <code>SELECT</code> на будущие
+таблицы, — но и для него функция возвращает <code>NULL</code>: <code>defaclacl</code> в каталоге
+<code>pg_default_acl</code> — не права на само правило, а то, что оно выдаст будущим
+таблицам, и этот список функция не читает. Что в правиле,
+разбирает проверка <code>chk_default_grants</code> из <a class="xref" href="#982-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BA%D0%B0%D0%BA-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.8.2</a>; опись показывает только,
+что оно есть.</p>
+<p>Двух вещей опись не видит вовсе. Первая — членство: права группы (<a class="xref" href="9.1-dcl.html#917-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%BE-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2">9.1.7</a>)
+и предопределённой роли (<a class="xref" href="9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>) приходят через <code>pg_auth_members</code>, а
+в <code>pg_shdepend</code> о них ни строки, поэтому роль с <code>pg_read_all_data</code> в описи
+чиста, хотя читает все таблицы. Вторая — атрибуты: опись <code>mer_etl</code> пуста, хотя
+именно эта роль обходит изоляцию строк, — <code>BYPASSRLS</code> записан в самой роли,
+в <code>pg_roles</code>, и его ловит проверка <code>chk_bypass</code>. Панель и опись друг друга
+не заменяют: панель знает, что искать, опись — что выдано поштучно.</p>
+<h2 id="985-исправления-и-история">9.8.5 Исправления и история</h2>
+<p>Каждый инцидент закрывается механизмом своего узла:</p>
+<pre><code class="language-sql">ALTER VIEW client_contacts SET (security_invoker = on);
+REVOKE SELECT (phone) ON clients FROM mer_analyst;
+REVOKE SELECT ON employees FROM mer_analyst;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM mer_analyst;
+ALTER ROLE mer_etl NOBYPASSRLS;
+ALTER FUNCTION export_clients() SET search_path = pg_catalog, public, pg_temp;
+REVOKE EXECUTE ON FUNCTION export_clients() FROM PUBLIC;</code></pre>
+<p>Право по умолчанию снимается той же командой, что его завело: на тот же вид
+объектов и для той же роли, что названы в скобках, и с тем же <code>IN SCHEMA</code>.
+Правила не касается команда <code>REVOKE SELECT ON ALL TABLES IN SCHEMA public</code>: она
+отзывает права на таблицы, которые уже есть. А та же команда
+<code>ALTER DEFAULT PRIVILEGES</code>, но без <code>IN SCHEMA</code>, снимает другое, общее для всех
+схем правило. После любой из этих двух ошибок инцидент 2 остался бы открытым.</p>
+<pre><code class="language-sql">SELECT sec_scan() AS "открытых инцидентов";</code></pre>
+<pre><code class="language-text">+---------------------+
+| открытых инцидентов |
++---------------------+
+|                   0 |
++---------------------+</code></pre>
+<pre><code class="language-sql">SELECT incident_id, check_name, object_name, status
+FROM sec_incidents
+ORDER BY incident_id;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-----------------------------------------+--------+
+| incident_id |  check_name   |               object_name               | status |
++-------------+---------------+-----------------------------------------+--------+
+|           1 | bypass        | mer_etl                                 | closed |
+|           2 | default_grant | mer_analyst → public (таблицы postgres) | closed |
+|           3 | definer       | export_clients                          | closed |
+|           4 | owner_view    | client_contacts                         | closed |
+|           5 | pii_grant     | mer_analyst → clients.phone             | closed |
+|           6 | pii_grant     | mer_analyst → employees.salary          | closed |
+|           7 | rls_off       | mer_analyst → employees                 | closed |
++-------------+---------------+-----------------------------------------+--------+</code></pre>
+<p>Открытых — ноль, но строк — по-прежнему семь. Журнал не забывает: через месяц
+по нему видно, что дыра с телефоном у аналитика <strong>была</strong> и что её закрыли. Когда
+именно, этот журнал не скажет: времени открытия и закрытия в нём нет, их
+добавляет задача 3. Это и отличает журнал инцидентов от проверки: проверка знает
+только настоящее.</p>
+<h2 id="986-журнал-нельзя-стереть">9.8.6 Журнал нельзя стереть</h2>
+<p>История ценна ровно до тех пор, пока её нельзя подчистить. Права из узла
+<a class="xref" href="9.1-dcl.html">9.1</a> защитят журнал от прикладных ролей, но не от владельца. Владельца
+останавливает триггер из узлов <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a> и <a class="xref" href="../7-dev/7.3-triggers-practice.html">7.3</a> — на удаление и на очистку таблицы:</p>
+<pre><code class="language-sql">CREATE FUNCTION protect_incidents() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'журнал инцидентов не удаляется' USING ERRCODE = 'P0001';
+END;
+$$;
+
+CREATE TRIGGER sec_incidents_keep
+    BEFORE DELETE OR TRUNCATE ON sec_incidents
+    FOR EACH STATEMENT EXECUTE FUNCTION protect_incidents();</code></pre>
+<pre><code class="language-sql">DELETE FROM sec_incidents WHERE incident_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  P0001: журнал инцидентов не удаляется</code></pre>
+<p>Это не абсолютная защита. Триггер стоит только на удаление и очистку:
+<code>UPDATE</code> он пропускает, и владелец может переписать <code>status</code>
+или <code>object_name</code> любой строки, не трогая триггера. Снять или выключить
+сам триггер — команда DDL, её запишет серверный аудит из узла <a class="xref" href="9.5-pgaudit.html">9.5</a>
+с классом <code>ddl</code>. А суперпользователю — владелец здесь и есть <code>postgres</code> —
+не нужна и она: после <code>SET session_replication_role = replica</code> обычные
+триггеры в его сеансе не срабатывают (раздел <a class="xref" href="../7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>), а эта команда относится к
+классу <code>misc_set</code>, не к <code>ddl</code>. Поэтому журнал инцидентов доказателен только
+вместе с серверным аудитом, который пишет и запись в эту таблицу (класс
+<code>write</code>), и команды <code>SET</code> (класс <code>misc_set</code>). Слой за слоем — так и устроен
+периметр.</p>
+<h2 id="987-кто-смотрит-панель">9.8.7 Кто смотрит панель</h2>
+<p>Служба ИБ получает свою роль. Ей нужно читать журнал и проверки
+и запускать сканирование — и ничего больше:</p>
+<pre><code class="language-sql">CREATE ROLE mer_ciso LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_ciso;
+GRANT SELECT ON sec_incidents, sec_checks TO mer_ciso;
+GRANT EXECUTE ON FUNCTION sec_scan() TO mer_ciso;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_ciso;</code></pre>
+<pre><code class="language-sql">SELECT sec_scan() AS "открытых инцидентов";</code></pre>
+<pre><code class="language-text">+---------------------+
+| открытых инцидентов |
++---------------------+
+|                   1 |
++---------------------+</code></pre>
+<p>Один. Только что было ноль — и с тех пор в базе появилась одна роль
+и три команды <code>GRANT</code>.</p>
+<pre><code class="language-sql">SELECT check_name, object_name, detail
+FROM sec_incidents
+WHERE status = 'open';</code></pre>
+<pre><code class="language-text">+------------+-------------+---------------------------------------+
+| check_name | object_name |                detail                 |
++------------+-------------+---------------------------------------+
+| owner_view | sec_checks  | security_invoker выключен, есть GRANT |
++------------+-------------+---------------------------------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p><strong>Панель нашла саму себя.</strong> Представление <code>sec_checks</code> работает от имени
+владельца и только что было открыто новой роли — ровно то, что ловит
+вторая проверка. Исключений для «своих» объектов у неё нет, и это
+правильно: представление над реестром и каталогом сегодня, завтра —
+над чем угодно.</p>
+<p>Лечение — как в <a class="xref" href="9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>: перевести представления панели в режим вызывающего.
+Но здесь роль и должна видеть то, что под ними, поэтому ей выдаются права
+на шесть проверок и на реестр:</p>
+<pre><code class="language-sql">ALTER VIEW sec_checks         SET (security_invoker = on);
+ALTER VIEW chk_pii_grants     SET (security_invoker = on);
+ALTER VIEW chk_owner_views    SET (security_invoker = on);
+ALTER VIEW chk_definer        SET (security_invoker = on);
+ALTER VIEW chk_bypass         SET (security_invoker = on);
+ALTER VIEW chk_rls_off        SET (security_invoker = on);
+ALTER VIEW chk_default_grants SET (security_invoker = on);
+
+GRANT SELECT ON pii_columns,
+      chk_pii_grants, chk_owner_views, chk_definer, chk_bypass, chk_rls_off,
+      chk_default_grants
+    TO mer_ciso;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_ciso;</code></pre>
+<pre><code class="language-sql">SELECT sec_scan() AS "открытых инцидентов";</code></pre>
+<pre><code class="language-text">+---------------------+
+| открытых инцидентов |
++---------------------+
+|                   0 |
++---------------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "проверок с находками" FROM sec_checks;</code></pre>
+<pre><code class="language-text">+----------------------+
+| проверок с находками |
++----------------------+
+|                    0 |
++----------------------+</code></pre>
+<p>Роль читает панель своими правами, запускает сканирование через функцию
+с правами владельца — и не может стереть ни строки:</p>
+<pre><code class="language-sql">DELETE FROM sec_incidents WHERE incident_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table sec_incidents</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">SELECT incident_id, check_name, object_name, status
+FROM sec_incidents
+ORDER BY incident_id;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-----------------------------------------+--------+
+| incident_id |  check_name   |               object_name               | status |
++-------------+---------------+-----------------------------------------+--------+
+|           1 | bypass        | mer_etl                                 | closed |
+|           2 | default_grant | mer_analyst → public (таблицы postgres) | closed |
+|           3 | definer       | export_clients                          | closed |
+|           4 | owner_view    | client_contacts                         | closed |
+|           5 | pii_grant     | mer_analyst → clients.phone             | closed |
+|           6 | pii_grant     | mer_analyst → employees.salary          | closed |
+|           7 | rls_off       | mer_analyst → employees                 | closed |
+|           8 | owner_view    | sec_checks                              | closed |
++-------------+---------------+-----------------------------------------+--------+</code></pre>
+<p>Восемь инцидентов, все закрыты, история цела. Восьмой — про саму панель —
+останется в журнале как напоминание: для своих объектов исключений у панели
+нет. Видеть всё она от этого не стала: шесть проверок знают шесть правил,
+и дыру, для которой правила нет, панель пропустит молча. Один такой случай
+разбирает следующий раздел.</p>
+<h2 id="988-ночная-роль-обслуживания">9.8.8 Ночная роль обслуживания</h2>
+<p>Панель ищет роли, которые могут <strong>больше</strong>, чем задумано. Бывает и обратное:
+роль может меньше, чем от неё ждут, и говорит об этом лишь предупреждением,
+которое легко пропустить. Пример — ночное задание обслуживания. В <a class="xref" href="9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a> для
+него завели роль с правом <code>MAINTAIN</code>: очищать таблицу и собирать по ней
+статистику, не читая её. Та роль ушла с уборкой узла <a class="xref" href="9.1-dcl.html">9.1</a>; заведём её заново:</p>
+<pre><code class="language-sql">CREATE ROLE mer_maint LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_maint;
+GRANT MAINTAIN ON drone_telemetry TO mer_maint;</code></pre>
+<blockquote>
+<p><strong>Справка на месте: VACUUM.</strong> <code>VACUUM</code> и <code>ANALYZE</code> — команды обслуживания
+таблицы: первая убирает мёртвые версии строк, оставшиеся после изменений
+и удалений, вторая собирает статистику, по которой планировщик выбирает
+план; <code>VACUUM ANALYZE</code> делает то и другое одной командой. Здесь важно
+только одно: кто вправе их выполнять. Подробно — узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части
+«Администрирование».</p>
+</blockquote>
+<p>Задание выполняет <code>VACUUM ANALYZE</code>: сначала для телеметрии, ради которой роль
+заводили, затем для <code>clients</code> — её в задание дописали позже, а право выдать
+забыли. Вот что задание получает от сервера, а запросом перед <code>RESET ROLE</code>
+проверим, что роль по-прежнему не читает телеметрию:</p>
+<pre><code class="language-text">meridian=# SET ROLE mer_maint;
+SET
+meridian=&gt; VACUUM ANALYZE drone_telemetry;
+VACUUM
+meridian=&gt; VACUUM ANALYZE clients;
+WARNING:  01000: permission denied to vacuum "clients", skipping it
+VACUUM
+meridian=&gt; SELECT count(*) FROM drone_telemetry;
+ERROR:  42501: permission denied for table drone_telemetry
+meridian=&gt; RESET ROLE;
+RESET</code></pre>
+<p>Обе команды обслуживания закончились одним и тем же тегом <code>VACUUM</code>. Вторая
+пропустила <code>clients</code> целиком — и очистку, и статистику, — но сказала об этом
+предупреждением (<code>WARNING</code>), а не ошибкой, и о завершении доложила так же, как
+первая, сделавшая работу. Для планировщика задание прошло успешно: psql выводит
+предупреждение в поток ошибок, а завершается с кодом 0 — даже с настройкой
+<code>ON_ERROR_STOP</code>, которая обрывает сценарий на первой ошибке. Если задание не
+читает собственный вывод, ночной проход месяцами минует <code>clients</code> — таблице
+остаётся одна автоочистка со своими порогами (раздел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a> части
+«Администрирование»), — а журнал заданий каждое утро зелёный. <code>VACUUM</code> без имени
+таблицы под этой ролью выдаёт такое предупреждение на каждую таблицу базы, кроме
+<code>drone_telemetry</code>, и на таблицы каталога тоже — и заканчивается тем же тегом
+<code>VACUUM</code>.</p>
+<p>Запрос перед <code>RESET ROLE</code> — не часть задания, а вторая половина права: роль
+обслуживает телеметрию, но не читает её (<code>42501</code>), как и показал запрос
+в <a class="xref" href="9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>.</p>
+<p>Утреннее сканирование об этой ночи не скажет ничего:</p>
+<pre><code class="language-sql">SELECT sec_scan() AS "открытых инцидентов";</code></pre>
+<pre><code class="language-text">+---------------------+
+| открытых инцидентов |
++---------------------+
+|                   0 |
++---------------------+</code></pre>
+<p>Молчит оно по делу, и своей проверки для такой роли панель не получает.
+Каждая её проверка сравнивает права с правилом, известным заранее:
+чувствительную колонку не читает прикладная роль, представление не работает
+от имени владельца. У роли обслуживания такого правила в каталоге нет — какие
+таблицы задание обязано обслуживать, знает только само задание. Проверка
+«<code>MAINTAIN</code> не на всех таблицах» поднимала бы тревогу и на <code>mer_maint</code>,
+которой одна таблица выдана намеренно, а ложная тревога каждое утро приучает
+не читать журнал. Пропуск ловят там, где он виден: в выводе задания, где
+предупреждение считается провалом. Роли, которой положено обслуживать всё,
+выдают <code>pg_maintain</code> из <a class="xref" href="9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a> — чем это оборачивается для описи из <a class="xref" href="#984-%D0%B4%D1%80%D0%B5%D0%B9%D1%84">9.8.4</a>,
+разбирает задача 8.</p>
+<h2 id="989-уборка">9.8.9 Уборка</h2>
+<p>Панель, периметр и роли узла убираем. Задачам панель нужна снова, и в их
+решениях она восстановлена одной командой.</p>
+<pre><code class="language-sql">DROP TRIGGER IF EXISTS sec_incidents_keep ON sec_incidents;
+DROP FUNCTION IF EXISTS protect_incidents();
+DROP VIEW IF EXISTS sec_checks, chk_pii_grants, chk_owner_views, chk_definer,
+          chk_bypass, chk_rls_off, chk_default_grants, client_contacts;
+DROP FUNCTION IF EXISTS sec_scan();
+DROP FUNCTION IF EXISTS export_clients();
+DROP TABLE IF EXISTS sec_incidents, pii_columns;
+DROP POLICY IF EXISTS clients_support ON clients;
+DROP POLICY IF EXISTS orders_open ON orders;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+
+DROP OWNED BY mer_storefront, mer_courier, mer_support, mer_analyst, mer_etl, mer_ciso,
+              mer_maint;
+DROP ROLE IF EXISTS mer_storefront, mer_courier, mer_support, mer_analyst, mer_etl, mer_ciso,
+                    mer_maint;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "учебных ролей осталось"
+FROM pg_roles WHERE rolname LIKE 'mer\_%';</code></pre>
+<pre><code class="language-text">+------------------------+
+| учебных ролей осталось |
++------------------------+
+|                      0 |
++------------------------+</code></pre>
+<h2 id="9810-проверьте-себя">9.8.10 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в решениях к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/9.8.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Проверка <code>chk_default_grants</code> сравнивает права правила
+со встроенными — с теми, что сервер даёт новому объекту сам (раздел <a class="xref" href="#982-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BA%D0%B0%D0%BA-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.8.2</a>).
+Предскажите, сколько встроенных прав получает <code>PUBLIC</code> на новую таблицу
+и на новую функцию и сколько прав в каждом списке всего.</p>
+<pre><code class="language-sql">SELECT 'таблица' AS "объект",
+       sum(CASE WHEN a.grantee = 0 THEN 1 ELSE 0 END) AS "у PUBLIC",
+       count(*) AS "всего"
+FROM aclexplode(acldefault('r', 'postgres'::regrole)) AS a
+UNION ALL
+SELECT 'функция',
+       sum(CASE WHEN a.grantee = 0 THEN 1 ELSE 0 END),
+       count(*)
+FROM aclexplode(acldefault('f', 'postgres'::regrole)) AS a
+ORDER BY 1;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.8.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Аудитор выясняет, кому открыта новая функция <code>postgres</code>,
+и соединяет разобранный список прав с <code>pg_roles</code>, чтобы вместо номеров ролей
+увидеть имена. Запрос вернул одного <code>postgres</code>. Кого аудитор потерял
+и почему?</p>
+<pre><code class="language-sql">SELECT r.rolname AS "кому", a.privilege_type AS "право"
+FROM aclexplode(acldefault('f', 'postgres'::regrole)) AS a
+JOIN pg_roles AS r ON r.oid = a.grantee
+ORDER BY 1;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.8.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#986-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D1%81%D1%82%D0%B5%D1%80%D0%B5%D1%82%D1%8C">9.8.6</a> суперпользователь обходил защитный триггер
+журнала командой <code>SET session_replication_role = replica</code>. По правилу
+узла <a class="xref" href="9.5-pgaudit.html">9.5</a> о колонке <code>context</code> решите, кто вправе выполнить эту команду
+в своём сеансе и запишет ли её журнал сервера с классами <code>ddl</code> и <code>role</code>.</p>
+<pre><code class="language-sql">SELECT name, setting, context
+FROM pg_settings
+WHERE name = 'session_replication_role';</code></pre>
+<p><a href="../../solutions/9.8.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="9811-задачи">9.8.11 Задачи</h2>
+<ol>
+<li>Добавьте седьмую проверку: таблица из реестра, у которой изоляция строк
+включена, но нет ни одной политики. Испытайте панель на <code>employees</code>:
+выдайте аналитику право читать её целиком, включите на ней изоляцию
+строк без политик и запросите все находки панели. Чем такая таблица
+отличается от таблицы с выключенной изоляцией — для приложения и для
+аудитора? Контроль: 3 строки.</li>
+<li>Проверка <code>chk_definer</code> называет только одну причину, даже когда их две.
+Перепишите её так, чтобы функция без пути <strong>и</strong> с правом у <code>PUBLIC</code> давала
+два инцидента с разными <code>object_name</code>. Объединение <code>sec_checks</code> пересоберите
+с седьмой проверкой из задачи 1.</li>
+<li>Журнал не хранит время открытия и закрытия. Добавьте две колонки и заполняйте
+их в <code>sec_scan()</code> — она сканирует панель вместе с седьмой проверкой из
+задачи 1. Моменты у каждого запуска свои: покажите запросом, что колонки
+заполнены, так, чтобы результат не зависел от того, когда вы его выполнили.</li>
+<li>Роль <code>mer_ciso</code> может вызвать <code>sec_scan()</code> из задачи 3 хоть тысячу раз
+подряд. Найдите, что при этом происходит с журналом, и решите, нужна ли
+защита.</li>
+<li>Постройте по журналу сводку в духе узла <a class="xref" href="../2-sql/2.2-case-coalesce.html">2.2</a> — условный агрегат
+с <code>CASE</code> внутри <code>sum</code>: сколько инцидентов открывала каждая проверка
+и какая доля из них закрыта. Выполните её в момент, когда панель
+нашла саму себя (<a class="xref" href="#987-%D0%BA%D1%82%D0%BE-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C">9.8.7</a>, до перевода представлений в режим
+вызывающего): у какой единственной проверки доля меньше единицы?
+Контроль: 6 строк, в сумме <code>инцидентов</code> — 8.</li>
+<li>Панель проверяет схему <code>public</code>. Заведите схему <code>staging</code> с представлением
+над <code>clients</code>, откройте его любой роли и покажите, что панель молчит.
+Исправьте проверки. Опора — задача 1 (седьмая проверка), задача 3
+(сканирование с колонками времени) и задача 4: её вызовы сдвинули номера
+новых инцидентов.</li>
+<li>Ответьте на тикет: какие объекты составляют панель, какие права нужны службе
+ИБ и что именно она увидит утром — одним запросом. Панель — та, что вышла из
+задачи 1 (седьмая проверка), задачи 2 (разделённая <code>chk_definer</code>), задачи 3
+(колонки времени) и задачи 6 (проверки во всех схемах и схема <code>staging</code>).</li>
+<li>Ночной роли <code>mer_maint</code> из <a class="xref" href="#988-%D0%BD%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B1%D1%81%D0%BB%D1%83%D0%B6%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F">9.8.8</a> решили выдать <code>pg_maintain</code>, чтобы
+задание больше не пропускало таблиц. Заведите роль заново (её удалила
+уборка), составьте её опись запросом из <a class="xref" href="#984-%D0%B4%D1%80%D0%B5%D0%B9%D1%84">9.8.4</a> до выдачи и после
+и сравните с тем, что о таблицах схемы <code>public</code> отвечает
+<code>has_table_privilege</code>. Чего опись не видит? Выведите роль
+из эксплуатации тремя шагами из <a class="xref" href="9.1-dcl.html#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a> так, чтобы её работу приняла новая
+роль: что преемнику нужно выдать сверх найденного описью?</li>
+</ol>
+<h2 id="9812-коротко">9.8.12 Коротко</h2>
+<ul>
+<li>Реестр чувствительных колонок — таблица, а каждая проверка — представление
+с одинаковыми колонками, где пустой результат значит «чисто»; новая проверка
+встаёт в панель строкой <code>UNION ALL</code> (разделы <a class="xref" href="#981-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80-%D0%B8-%D1%80%D0%B5%D0%B5%D1%81%D1%82%D1%80">9.8.1</a> и <a class="xref" href="#982-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BA%D0%B0%D0%BA-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.8.2</a>).</li>
+<li>Права правила по умолчанию сравнивают со встроенными из <code>acldefault</code>,
+а получателя <code>PUBLIC</code> сохраняет внешнее соединение с <code>pg_roles</code>: в каталоге
+ролей его нет (раздел <a class="xref" href="#982-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%BA%D0%B0%D0%BA-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.8.2</a>).</li>
+<li>Сканирование одной функцией: <code>ON CONFLICT … DO UPDATE</code> открывает
+и переоткрывает инциденты, а исчезнувшие закрываются, а не удаляются —
+журнал хранит историю (разделы <a class="xref" href="#983-%D1%81%D0%BA%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B5%D0%B9">9.8.3</a> и <a class="xref" href="#985-%D0%B8%D1%81%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%B8%D1%81%D1%82%D0%BE%D1%80%D0%B8%D1%8F">9.8.5</a>).</li>
+<li>Опись роли собирают по <code>pg_shdepend</code> с <code>pg_get_acl</code>; членства в ней нет,
+а атрибуты стоят в самой роли, в <code>pg_roles</code> (раздел <a class="xref" href="#984-%D0%B4%D1%80%D0%B5%D0%B9%D1%84">9.8.4</a>).</li>
+<li>Триггер на удаление и очистку бережёт журнал и от владельца, но изменение
+строк он пропускает, а суперпользователь обходит его без DDL: доказательной
+историю делает только серверный аудит (раздел <a class="xref" href="#986-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D1%81%D1%82%D0%B5%D1%80%D0%B5%D1%82%D1%8C">9.8.6</a>).</li>
+<li>Панель подчиняется своим же проверкам: её представления работают в режиме
+вызывающего, а сканирует функция с правами владельца (раздел <a class="xref" href="#987-%D0%BA%D1%82%D0%BE-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C">9.8.7</a>).</li>
+<li>Роль без права на таблицу получает от <code>VACUUM</code> предупреждение и тот же тег
+<code>VACUUM</code>: пропуск ищут в выводе задания, а не в панели (раздел <a class="xref" href="#988-%D0%BD%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B1%D1%81%D0%BB%D1%83%D0%B6%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F">9.8.8</a>).</li>
+</ul>
+<h2 id="веха-инженер-по-безопасности">Веха: Инженер по безопасности</h2>
+<p>Этим узлом заканчивается маршрут инженера по безопасности (список узлов — в
+оглавлении, раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>»). Вы готовы к SQL-части этой работы: вход
+на сервер, роли и права, политики изоляции строк, инъекции, шифрование, аудит,
+проверка периметра. Что дал каждый узел маршрута в части «Безопасность»:</p>
+<table>
+<thead>
+<tr><th>Узел</th><th>Навык</th></tr>
+</thead>
+<tbody>
+<tr><td>9.0</td><td>Вход на сервер: <code>pg_hba.conf</code>, пароли и TLS</td></tr>
+<tr><td>9.1</td><td>Роли и права: <code>GRANT</code>, <code>REVOKE</code>, групповые роли</td></tr>
+<tr><td>9.2</td><td>Изоляция строк: политики <code>RLS</code> и их проверка</td></tr>
+<tr><td>9.3</td><td>Внедрение SQL и параметризованные запросы</td></tr>
+<tr><td>9.4</td><td>Хеширование, соль и шифрование в базе</td></tr>
+<tr><td>9.5</td><td>Журнал сервера и аудит <code>pgaudit</code></td></tr>
+<tr><td>9.6</td><td>Аудит триггерами и функции с правами владельца</td></tr>
+<tr><td>9.7</td><td>Аудит периметра по всем путям</td></tr>
+<tr><td>9.8</td><td>Панель инцидентов: проверки, журнал, самоконтроль</td></tr>
+</tbody>
+</table>
+<p>Сквозной вопрос части задавался к каждой команде: <strong>кто</strong> её выполняет и что ему
+разрешено. В других частях книги он почти не возникал: команды выполнял один
+пользователь с полными правами.</p>
+<p>В книге для этой роли есть ещё узел <a class="xref" href="../8-admin/8.3-diagnostics.html">8.3</a> части «Администрирование» — кто
+подключён к серверу и что выполняет прямо сейчас — и узел <a class="xref" href="../8-admin/8.4-replication-backup.html">8.4</a> той же части:
+реплики и резервные копии, то есть ещё две копии данных, и роль с правом читать
+поток изменений. Предпосылки обоих узлов сосчитаны в том же оглавлении.</p>
+<p>Ещё один узел лежит в стороне от маршрута: узел <a class="xref" href="../7-dev/7.6-app-sql.html">7.6</a> части «Разработка
+приложений» — SQL из приложения через драйвер: параметры запроса вместо
+склейки строк, транзакции, ошибки и повторы.</p>
+<p>Вне книги роли нужны: сеть и операционная система; SIEM — система, которая
+собирает события безопасности со всех серверов; центр сертификации
+и выпуск сертификатов для серверов и клиентов.</p>
+<p>База «Меридиан» остаётся с вами: триста клиентов, дроны, хабы и биометрия ждут
+следующих тикетов.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="9.7-rls-perimeter.html">← 9.7 Периметр доступа</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.8.html">Решения задач</a></nav>
+</body>
+</html>

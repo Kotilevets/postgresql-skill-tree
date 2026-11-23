@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Коротко: Часть 8 · Администрирование — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#81-%D0%B3%D0%BB%D1%83%D0%B1%D0%BE%D0%BA%D0%B8%D0%B9-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B0-explain-analyze">8.1 Глубокий разбор плана: EXPLAIN ANALYZE</a></li>
+<li><a href="#82-%D0%BE%D0%B1%D1%81%D0%BB%D1%83%D0%B6%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-vacuum-%D0%B8-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86">8.2 Обслуживание: VACUUM и раздувание таблиц</a></li>
+<li><a href="#83-%D0%B4%D0%B8%D0%B0%D0%B3%D0%BD%D0%BE%D1%81%D1%82%D0%B8%D0%BA%D0%B0-pg_stat_activity-%D0%B8-%D0%B7%D0%B0%D0%B2%D0%B8%D1%81%D1%88%D0%B8%D0%B5-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%B8">8.3 Диагностика: pg_stat_activity и зависшие сессии</a></li>
+<li><a href="#84-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%B8-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%BE%D0%B5-%D0%BA%D0%BE%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5">8.4 Репликация и резервное копирование</a></li>
+<li><a href="#85-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D1%8C-%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA-work_mem-shared_buffers-%D1%81%D1%82%D0%BE%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8">8.5 Память и планировщик: work_mem, shared_buffers, стоимости</a></li>
+<li><a href="#86-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%83%D0%BB">8.6 Взаимоблокировки, соединения и пул</a></li>
+<li><a href="#87-%D0%BC%D0%BE%D0%BD%D0%B8%D1%82%D0%BE%D1%80%D0%B8%D0%BD%D0%B3-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0-%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA%D0%B8-tps-%D0%BA%D1%8D%D1%88-%D0%B8-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7 Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</a></li>
+<li><a href="#88-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%B4%D0%B5%D0%B6%D1%83%D1%80%D0%BD%D0%BE%D0%B3%D0%BE-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D0%BE%D0%B6%D0%B8%D0%B4%D0%B0%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8">8.8 Панель дежурного: временные файлы, ожидания и блокировки</a></li>
+<li><a href="#89-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BD%D0%B0-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%B8-pitr">8.9 Восстановление на момент времени: архив журнала и PITR</a></li>
+</ol>
+</details>
+<main>
+<h1 id="коротко-часть-8--администрирование">Коротко: Часть 8 · Администрирование</h1>
+<p>Итоги узлов части — разделы «Коротко» глав в порядке чтения. Каждый пункт — правило узла и раздел, где оно показано; ссылка под итогом ведёт в главу.</p>
+<h2 id="81-глубокий-разбор-плана-explain-analyze">8.1 Глубокий разбор плана: EXPLAIN ANALYZE</h2>
+<ul>
+<li><code>EXPLAIN ANALYZE</code> печатает и страницы: <code>Buffers</code> — нужные выполнению,
+из кэша и из системы, блок <code>Planning:</code> — нужные выбору плана (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#811-%D0%B1%D1%83%D1%84%D0%B5%D1%80%D1%8B-%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%87%D1%82%D0%BE-%D0%B5%D1%89%D1%91-%D0%BF%D0%B5%D1%87%D0%B0%D1%82%D0%B0%D0%B5%D1%82-analyze">8.1.1</a>).</li>
+<li>Во вложенном узле <code>rows</code>, <code>actual time</code> и <code>Rows Removed by Filter</code> — средние
+за проход, итог получают умножением на <code>loops</code>; <code>Heap Blocks</code> и
+<code>Index Searches</code> копятся по всем проходам, и их не делят (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>).</li>
+<li>Под <code>Memoize</code> внутренняя часть выполняется столько раз, сколько было
+промахов кэша, а не сколько строк во внешней части (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>).</li>
+<li>Первым в плане смотрят расхождение оценки и факта: выражение оценивается
+долей по умолчанию, пока статистику по нему не заказали, а неверная оценка
+выбирает и способ соединения выше по плану (разделы <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#814-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-%D1%84%D0%B0%D0%BA%D1%82%D0%B0">8.1.4</a> и <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#815-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B8-%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%B0">8.1.5</a>).</li>
+<li>Секции, отсечённые по границе из подзапроса, из плана не пропадают: их
+выдаёт только пометка <code>(never executed)</code> (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#817-%D0%BE%D1%82%D1%81%D0%B5%D1%87%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9-%D0%BF%D1%80%D0%B8-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8">8.1.7</a>).</li>
+<li>Если оценка расходится с фактом на порядок, сперва проверяют свежесть
+статистики: сервер выбирает план по тому, что знает о таблице (раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#818-%D1%83%D1%81%D1%82%D0%B0%D1%80%D0%B5%D0%B2%D1%88%D0%B0%D1%8F-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0">8.1.8</a>).</li>
+<li><code>CREATE STATISTICS</code> заказывает статистику выражений и их сочетаний,
+<code>ANALYZE</code> её собирает, и оценка подходит к факту без правки запроса
+(раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#819-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%B7%D0%B0%D0%BA%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-create-statistics">8.1.9</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.1-explain-analyze.html#8114-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.1.14 в главе</a></p>
+<h2 id="82-обслуживание-vacuum-и-раздувание-таблиц">8.2 Обслуживание: VACUUM и раздувание таблиц</h2>
+<ul>
+<li><code>UPDATE</code> пишет новую версию строки по новому <code>ctid</code>, а мёртвая версия
+остаётся в файле и после <code>ROLLBACK</code> (разделы <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#821-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BD%D0%B0-%D0%BC%D0%B5%D1%81%D1%82%D0%B5">8.2.1</a> и <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a>).</li>
+<li><code>DELETE</code> лишь помечает версию ненужной, а <code>VACUUM</code> отдаёт место таблице,
+а не диску: файл укорачивается, только если опустел его хвост (разделы
+<a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#823-delete-%D0%BD%D0%B5-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE">8.2.3</a> и <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>).</li>
+<li>Обновление без индексированных колонок, чья версия поместилась на свою
+страницу, — HOT: индексы не трогает; место под него оставляет <code>fillfactor</code>
+(раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>).</li>
+<li><code>VACUUM FULL</code> переписывает таблицу по данным, но держит исключительную
+блокировку — это работа для окна обслуживания (раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5</a>).</li>
+<li>После массовой загрузки выполняют <code>ANALYZE</code>: иначе планировщик берёт доли
+значений из прежней статистики (раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a>).</li>
+<li>Очистка заполняет карту видимости, и <code>Index Only Scan</code> перестаёт ходить
+в таблицу (<code>Heap Fetches</code> обнуляется); всякая запись портит карту (раздел
+<a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7</a>).</li>
+<li>Автоочистка приходит, когда мёртвых версий больше, чем порог плюс доля
+от числа строк, а <code>VACUUM</code> внутри транзакционного блока отвечает <code>25001</code>
+(разделы <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a> и <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#829-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.2.9</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.2-vacuum-bloat.html#8213-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.2.13 в главе</a></p>
+<h2 id="83-диагностика-pg_stat_activity-и-зависшие-сессии">8.3 Диагностика: pg_stat_activity и зависшие сессии</h2>
+<ul>
+<li><code>pg_stat_activity</code> показывает каждый процесс всего сервера, поэтому свои
+сессии отбирают по <code>backend_type = 'client backend'</code> и
+<code>datname = current_database()</code> (разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#833-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D1%8F-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%B8">8.3.3</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#834-%D0%BD%D0%B5-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D1%8B">8.3.4</a>).</li>
+<li><code>idle in transaction</code> — транзакция открыта, а сервер ждёт команды клиента:
+ожидание <code>ClientRead</code> (разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#833-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D1%8F-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%B8">8.3.3</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a>).</li>
+<li>Горизонт держат сессии с непустым <code>backend_xmin</code> или <code>backend_xid</code> (читающая
+в обычном режиме между запросами — нет), подготовленные транзакции, реплики
+с обратной связью и слоты узла <a class="xref" href="../book/8-admin/8.4-replication-backup.html">8.4</a>, у которых есть отметка (раздел <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a>).</li>
+<li>Внутри транзакции <code>pg_stat_activity</code> отвечает по копии, снятой при первом
+обращении: диагностику выполняют вне транзакции или после
+<code>pg_stat_clear_snapshot()</code> (раздел <a class="xref" href="../book/8-admin/8.3-diagnostics.html#836-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%83-%D0%B4%D0%B8%D0%B0%D0%B3%D0%BD%D0%BE%D1%81%D1%82%D0%B8%D0%BA%D0%B8-%D1%81%D0%B2%D0%BE%D0%B9-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B8">8.3.6</a>).</li>
+<li>Сначала смотрят, потом отменяют запрос <code>pg_cancel_backend</code>, а снимают сессию
+<code>pg_terminate_backend</code>, только если отменять нечего; итог проверяют выборкой
+(разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#837-%D0%B2%D0%BC%D0%B5%D1%88%D0%B0%D1%82%D0%B5%D0%BB%D1%8C%D1%81%D1%82%D0%B2%D0%BE-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D1%81%D0%BD%D1%8F%D1%82%D1%8C">8.3.7</a>).</li>
+<li>Жертву называют точно — подписью приложения и своей базой; отменённый запрос
+получает <code>57014</code>, снятый сеанс — <code>57P01</code> (разделы <a class="xref" href="../book/8-admin/8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a> и <a class="xref" href="../book/8-admin/8.3-diagnostics.html#837-%D0%B2%D0%BC%D0%B5%D1%88%D0%B0%D1%82%D0%B5%D0%BB%D1%8C%D1%81%D1%82%D0%B2%D0%BE-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D1%81%D0%BD%D1%8F%D1%82%D1%8C">8.3.7</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.3-diagnostics.html#8312-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.3.12 в главе</a></p>
+<h2 id="84-репликация-и-резервное-копирование">8.4 Репликация и резервное копирование</h2>
+<ul>
+<li>Реплика — второй сервер, который проигрывает журнал предзаписи первичного;
+её делают из побайтовой копии <code>pg_basebackup</code> с ключом <code>-R</code>, а видят
+в <code>pg_stat_replication</code> (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#842-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BF%D1%80%D0%B5%D0%B4%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D0%B8--%D1%82%D0%BE-%D0%B8%D0%B7-%D1%87%D0%B5%D0%B3%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B2%D1%81%D1%91-%D0%BE%D1%81%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5">8.4.2</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>).</li>
+<li>Реплика отвечает <code>t</code> на <code>pg_is_in_recovery()</code>, и писать на неё нельзя —
+отказ <code>25006</code>; долгий отчёт на ней может прервать конфликт
+с восстановлением (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#844-%D0%B2%D0%B7%D0%B3%D0%BB%D1%8F%D0%B4-%D1%81-%D0%B4%D1%80%D1%83%D0%B3%D0%BE%D0%B9-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D1%8B">8.4.4</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a>).</li>
+<li>Слот обещает хранить журнал, пока получатель его не заберёт, и без предела
+копит его бесконечно (его состояние — <code>wal_status</code> в <code>pg_replication_slots</code>);
+забытый слот убирают <code>pg_drop_replication_slot</code> (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>).</li>
+<li>Отставание реплики меряют байтами <code>pg_wal_lsn_diff(sent_lsn, replay_lsn)</code>
+и временем <code>replay_lag</code>; синхронная реплика не теряет подтверждённых
+транзакций, но каждая фиксация ждёт её (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>).</li>
+<li>Реплика — не резервная копия: ошибку людей она повторит, а спасает копия,
+снятая до ошибки и проверенная восстановлением; <code>pg_dump</code> ролей не несёт
+(разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>).</li>
+<li><code>pg_promote()</code> повышает реплику необратимо, а на первичном сервере отвечает
+<code>55000</code> (разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8410-%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">8.4.10</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.4-replication-backup.html#8414-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.4.14 в главе</a></p>
+<h2 id="85-память-и-планировщик-work_mem-shared_buffers-стоимости">8.5 Память и планировщик: work_mem, shared_buffers, стоимости</h2>
+<ul>
+<li><code>work_mem</code> — память одной операции: сортировка, которой её не хватило,
+уходит на диск (<code>Sort Method: external merge</code>), и влезет ли она, говорит
+план, а не размер таблицы (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>).</li>
+<li>Хеш получает <code>work_mem</code>, умноженный на <code>hash_mem_multiplier</code>, а хеш-таблица,
+которая не влезла, режется на части — <code>Batches</code> в плане (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#853-%D1%85%D0%B5%D1%88-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-batches">8.5.3</a>).</li>
+<li>Лимит выдаётся каждой операции отдельно: глобально — скромное значение,
+много памяти — одной транзакции через <code>SET LOCAL</code>, а <code>ALTER SYSTEM</code> пишет
+настройку всему серверу и применяется <code>pg_reload_conf()</code> (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>).</li>
+<li>Колонка <code>context</code> говорит, где меняют настройку: <code>shared_buffers</code> — только
+с перезапуском, и <code>SET</code> ей отвечает отказом (разделы <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a> и <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#859-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.5.9</a>).</li>
+<li>Через <code>shared_buffers</code> идут и чтение, и запись: холодный запуск читает
+с диска (<code>shared read</code>), повторный — из кэша (<code>shared hit</code>) (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>).</li>
+<li><code>random_page_cost</code> и <code>effective_cache_size</code> память не выделяют, а двигают
+выбор между индексом и сортировкой (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>); кэш не заменяет очистку:
+после обновления индекс снова ходит в таблицу (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a>).</li>
+<li>Контрольная точка пишет изменённые в кэше страницы на диск, и первое
+изменение страницы после неё ложится в журнал целиком (раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.5-dba-tuning.html#8513-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.5.13 в главе</a></p>
+<h2 id="86-взаимоблокировки-соединения-и-пул">8.6 Взаимоблокировки, соединения и пул</h2>
+<ul>
+<li>Взаимоблокировку сервер не предотвращает, а находит: ждущая сессия через
+<code>deadlock_timeout</code> ищет круг, а <code>log_lock_waits</code> пишет в журнал и долгие
+ожидания без круга (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#861-%D0%B4%D0%B5%D0%B4%D0%BB%D0%BE%D0%BA-%D0%B3%D0%BB%D0%B0%D0%B7%D0%B0%D0%BC%D0%B8-%D0%B0%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B0">8.6.1</a>).</li>
+<li>Лекарство — единый порядок захвата: все нужные строки берут одним запросом
+с <code>ORDER BY</code> и <code>FOR UPDATE</code>, в одном порядке во всём коде (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#862-%D0%BB%D0%B5%D0%BA%D0%B0%D1%80%D1%81%D1%82%D0%B2%D0%BE-%D0%B5%D0%B4%D0%B8%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D1%85%D0%B2%D0%B0%D1%82%D0%B0">8.6.2</a>).</li>
+<li>Держателя называет <code>pg_blocking_pids</code>; ждущая <code>ALTER TABLE</code> держит за собой
+даже чтение, поэтому миграцию запускают с пределом <code>lock_timeout</code> на одну
+её транзакцию и повтором (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a>).</li>
+<li>Обычной роли достаются <code>max_connections</code> без резерва
+<code>superuser_reserved_connections</code>, а кто держит места, показывает
+<code>pg_stat_activity</code> с <code>backend_type = 'client backend'</code> (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>).</li>
+<li>Соединение — процесс со своей памятью и в простое, а потолок мест меняется
+только перезапуском, поэтому места бережёт пул (разделы <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a> и <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#867-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.6.7</a>).</li>
+<li>В транзакционном режиме пула всё, что живёт в сеансе, уходит соседу; на одну
+транзакцию настройку ставит <code>SET LOCAL</code>, а сессионный режим сбрасывает
+сеанс командой <code>DISCARD ALL</code> (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#865-%D0%BF%D1%83%D0%BB-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC">8.6.5</a>).</li>
+<li>Тайм-ауты простоя закрывают молчащий сеанс, а предел соединений роли
+не даёт одному сервису занять все места (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#866-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%B0%D0%B8%D0%B2%D0%B0%D1%8E%D1%89%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB-%D1%80%D0%BE%D0%BB%D0%B8">8.6.6</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.6-deadlocks-connections.html#8610-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.6.10 в главе</a></p>
+<h2 id="87-мониторинг-сервера-счётчики-tps-кэш-и-учёт-запросов">8.7 Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</h2>
+<ul>
+<li>Сырое значение счётчика <code>pg_stat_database</code> не значит ничего: смысл есть
+у разности двух снимков за известное время и у доли (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#871-%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA-%D0%B8-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D0%B5">8.7.1</a>).</li>
+<li>Точка отсчёта — снимок: счётчики с меткой <code>clock_timestamp()</code> в таблице;
+мониторинг снимает их раз в интервал, отправку не вызывая (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>).</li>
+<li>Сброс обнуляет счётчики всем, кто по ним считает, и автоочистке тоже:
+<code>ANALYZE</code> вернёт мёртвые версии, но не счётчик вставок (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>).</li>
+<li>Замер входит в кадр: снимок и отправка — тоже транзакции, а откат остаётся
+в счётчике вставок — считается работа, а не польза (разделы <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a> и <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#874-%D0%BE%D1%82%D0%BA%D0%B0%D1%82-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.7.4</a>).</li>
+<li>TPS здесь — фиксации в секунду, частное разностей <code>xact_commit</code> и времени;
+считаются транзакции, а не команды, а длину окна и определение печатают
+рядом с частным (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>).</li>
+<li>Долю попаданий считают за интервал и печатают рядом со слагаемыми; на пустом
+интервале знаменатель защищает <code>GREATEST</code>, иначе запрос падает с <code>22012</code>
+(разделы <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a> и <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>).</li>
+<li>Какой запрос грузит сервер, показывает учёт запросов, отсортированный
+по суммарному времени, а не по числу вызовов (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.7-dba-monitoring.html#8713-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.7.13 в главе</a></p>
+<h2 id="88-панель-дежурного-временные-файлы-ожидания-и-блокировки">8.8 Панель дежурного: временные файлы, ожидания и блокировки</h2>
+<ul>
+<li>Счётчик <code>temp_files</code> растёт по любому запросу, ушедшему на диск, и разность
+снимков ловит такую сортировку без чтения планов (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>).</li>
+<li>Взаимная блокировка остаётся в счётчике <code>deadlocks</code>, даже когда жертва
+повторила транзакцию; ненулевой <code>checksum_failures</code> — тревога (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#882-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BD%D1%8B%D0%B5-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B2-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B5">8.8.2</a>).</li>
+<li>Детектор «где не хватает индекса» сравнивает разности <code>seq_scan</code>
+и <code>idx_scan</code>; у таблицы без индексов пуста сама разность <code>idx_scan</code>, и пока
+её не приравняли к нулю через <code>coalesce</code>, таблица выпадает (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Индекс без обращений — кандидат, а не приговор: смотрят за долгий срок,
+а пустую метку <code>last_idx_scan</code> проверяют через <code>IS NULL</code> (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Порог очистки считают по <code>reltuples</code> из каталога с потолком
+<code>autovacuum_vacuum_max_threshold</code>, а счётчики проходов не говорят, убрала ли
+очистка мёртвые строки (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Доли панели считают за интервал с <code>GREATEST</code> в знаменателе и печатают
+справа от слагаемых, ожидания — по текущему <code>pg_locks</code>, а
+<code>age(d.datfrozenxid)</code> сравнивают с <code>autovacuum_freeze_max_age</code> (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>).</li>
+<li>Метрику, у которой ноль в знаменателе — норма, на панель не ставят:
+рядом печатают числитель и знаменатель (раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#885-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.8.5</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.8-dba-dashboard.html#889-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.8.9 в главе</a></p>
+<h2 id="89-восстановление-на-момент-времени-архив-журнала-и-pitr">8.9 Восстановление на момент времени: архив журнала и PITR</h2>
+<ul>
+<li>Реплика повторяет и ошибку, а выгрузка и побайтовая копия — снимки; вернуть
+базу на минуту до ошибки могут только копия и архив журнала (раздел <a class="xref" href="../book/8-admin/8.9-point-in-time.html#891-%D1%87%D0%B5%D0%BC-%D0%BD%D0%B5-%D1%81%D0%BF%D0%B0%D1%81%D1%82%D0%B8%D1%81%D1%8C">8.9.1</a>).</li>
+<li>Архив включают заранее: <code>archive_mode</code> меняется только перезапуском,
+а сохраняет закрытые сегменты <code>archive_command</code> (раздел <a class="xref" href="../book/8-admin/8.9-point-in-time.html#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a>).</li>
+<li>Восстанавливают копию с пустым файлом recovery.signal: сегменты достаёт
+<code>restore_command</code>, цель — <code>recovery_target_time</code> или <code>recovery_target_name</code>
+(разделы <a class="xref" href="../book/8-admin/8.9-point-in-time.html#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a> и <a class="xref" href="../book/8-admin/8.9-point-in-time.html#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3</a>).</li>
+<li>Опасное действие предваряют точкой <code>pg_create_restore_point</code>, а с паузой
+у цели строки проверяют до необратимого <code>pg_wal_replay_resume()</code>
+(раздел <a class="xref" href="../book/8-admin/8.9-point-in-time.html#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>).</li>
+<li>Сломанный архив рабочий сервер не замечает: отказ виден по <code>failed_count</code>
+в <code>pg_stat_archiver</code>, а неархивированный журнал копится до конца места
+(разделы <a class="xref" href="../book/8-admin/8.9-point-in-time.html#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a> и <a class="xref" href="../book/8-admin/8.9-point-in-time.html#895-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BC%D0%BE%D0%BB%D1%87%D0%B8%D1%82">8.9.5</a>).</li>
+<li>При ошибке в одной таблице копию поднимают отдельным сервером, а на рабочий
+возвращают пропавшие строки: <code>pg_dump</code> с <code>--on-conflict-do-nothing</code>; откат
+всего сервера теряет записанное после ошибки (раздел <a class="xref" href="../book/8-admin/8.9-point-in-time.html#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>).</li>
+<li>Перенос строк выгрузкой отматывает назад счётчик таблицы (<code>setval</code> на момент
+точки): после переноса его ставят по наибольшему номеру (раздел <a class="xref" href="../book/8-admin/8.9-point-in-time.html#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>).</li>
+</ul>
+<p><a href="../book/8-admin/8.9-point-in-time.html#899-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 8.9.9 в главе</a></p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+</body>
+</html>

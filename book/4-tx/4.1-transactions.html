@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.1 Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../3-write/3.6-schema-design.html">← 3.6 Проектирование схемы</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/4.1.html">Решения задач</a> <a class="next" href="4.2-locks-isolation.html">4.2 Блокировки и уровни изоляции →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2137">Тикет MER-2137</a></li>
+<li><a href="#411-%D0%B0%D0%B2%D1%82%D0%BE%D1%84%D0%B8%D0%BA%D1%81%D0%B0%D1%86%D0%B8%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D0%B5%D1%81%D1%82%D1%8C-%D0%B2%D1%81%D0%B5%D0%B3%D0%B4%D0%B0">4.1.1 Автофиксация: транзакция есть всегда</a></li>
+<li><a href="#412-begin-commit-rollback">4.1.2 BEGIN, COMMIT, ROLLBACK</a></li>
+<li><a href="#413-%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D1%91%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%87%D0%B5%D1%82%D1%8B%D1%80%D0%B5-%D1%81%D0%B2%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0">4.1.3 Что даёт транзакция: четыре свойства</a></li>
+<li><a href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4 Ошибка внутри транзакции</a></li>
+<li><a href="#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5 SAVEPOINT: частичный откат</a></li>
+<li><a href="#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6 Практические правила</a></li>
+<li><a href="#417-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.1.7 Разбор ошибок</a></li>
+<li><a href="#418-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">4.1.8 Уборка</a></li>
+<li><a href="#419-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">4.1.9 Проверьте себя</a></li>
+<li><a href="#4110-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">4.1.10 Задачи</a></li>
+<li><a href="#4111-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">4.1.11 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="41-транзакции-begin-commit-rollback-savepoint">4.1 Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 4 · Транзакции и индексы → <strong>4.1</strong><br>
+<strong>Требует:</strong> <a href="../3-write/3.4-constraints.html">3.4</a><br>
+<strong>Открывает:</strong> <a href="4.2-locks-isolation.html">4.2</a> Блокировки и уровни изоляции; <a href="4.3-indexes-explain.html">4.3</a> Индексы и EXPLAIN;
+<a href="../6-data/6.5-batch-load.html">6.5</a> Загрузка данных;
+<a href="../7-dev/7.1-fixtures.html">7.1</a> Фикстуры, сброс стенда и проверки ссылочной целостности;
+<a href="../7-dev/7.2-functions-triggers.html">7.2</a> Функции и триггеры; <a href="../9-sec/9.2-rls.html">9.2</a> Row-Level Security<br>
+<strong>Навыки узла:</strong> <code>BEGIN</code> · <code>COMMIT</code> · <code>ROLLBACK</code> · <code>SAVEPOINT</code> ·
+<code>ROLLBACK TO SAVEPOINT</code> · автофиксация</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2137">Тикет MER-2137</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2137
+ОТ:         Бэкенд-команда заказов
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  критический
+
+Инцидент вчера в 14:20. Оформление заказа состоит из трёх шагов:
+создать заказ, добавить позиции, списать остаток со склада.
+Сервис упал между вторым и третьим.
+
+Итог: 11 заказов с позициями, но без списания. Склад показывает
+товар, которого физически нет. Разбирали руками четыре часа.
+
+Нужно, чтобы такое было невозможно в принципе.</code></pre>
+<p>Всё, что вы делали до сих пор, состояло из одиночных команд. Реальные операции
+состоят из нескольких, и между ними бывает всё: сбой сервиса, обрыв сети,
+ошибка в данных. Транзакция — механизм, который превращает несколько команд
+в одну неделимую операцию.</p>
+<h2 id="411-автофиксация-транзакция-есть-всегда">4.1.1 Автофиксация: транзакция есть всегда</h2>
+<p>Первое, что нужно понять: транзакция в PostgreSQL идёт <strong>всегда</strong>, даже когда
+вы о ней не думаете. Одиночная команда неявно оборачивается в собственную
+транзакцию и фиксируется сразу после выполнения. Такой режим называют
+автофиксацией.</p>
+<p>Именно поэтому <code>UPDATE</code> из узла <a class="xref" href="../3-write/3.1-dml.html">3.1</a> нельзя было отменить: он завершился и
+зафиксировался в тот же момент. И именно поэтому многострочный <code>INSERT</code>
+вставлял либо все строки, либо ни одной — это была одна команда, то есть одна
+транзакция.</p>
+<p>Чтобы объединить несколько команд, транзакцию открывают явно.</p>
+<p>Если вы проходите книгу в графическом клиенте, держите его в режиме
+автофиксации: <code>BEGIN</code> в примерах книга пишет сама. Почему это важно, сказано
+в приложении «Рабочее место», раздел «<a class="xref doc" href="../../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">Транзакции</a>».</p>
+<h2 id="412-begin-commit-rollback">4.1.2 BEGIN, COMMIT, ROLLBACK</h2>
+<p><code>BEGIN</code> открывает транзакцию, <code>COMMIT</code> фиксирует изменения, <code>ROLLBACK</code>
+отменяет их целиком. Посмотрим на живом сеансе:</p>
+<pre><code class="language-text">meridian=# SELECT module_id, title, stock_qty FROM neuromodules WHERE module_id = 1;
++-----------+------------------+-----------+
+| module_id |      title       | stock_qty |
++-----------+------------------+-----------+
+|         1 | Синапс-3 Базовый |       142 |
++-----------+------------------+-----------+
+
+meridian=# BEGIN;
+BEGIN
+
+meridian=*# UPDATE neuromodules SET stock_qty = stock_qty - 5 WHERE module_id = 1
+meridian-*# RETURNING module_id, title, stock_qty;
++-----------+------------------+-----------+
+| module_id |      title       | stock_qty |
++-----------+------------------+-----------+
+|         1 | Синапс-3 Базовый |       137 |
++-----------+------------------+-----------+
+UPDATE 1
+
+meridian=*# ROLLBACK;
+ROLLBACK
+
+meridian=# SELECT module_id, title, stock_qty FROM neuromodules WHERE module_id = 1;
++-----------+------------------+-----------+
+| module_id |      title       | stock_qty |
++-----------+------------------+-----------+
+|         1 | Синапс-3 Базовый |       142 |
++-----------+------------------+-----------+</code></pre>
+<p>Внутри транзакции остаток стал 137 — это показал <code>RETURNING</code> из узла <a class="xref" href="../3-write/3.1-dml.html">3.1</a>,
+а тег <code>UPDATE 1</code> подтвердил, что изменена одна строка. После <code>ROLLBACK</code>
+остаток снова 142 — как будто <code>UPDATE</code> не было. Все изменения отменены одной
+командой.</p>
+<p>Важнейшая деталь: <strong>изменения видит только та сессия, которая их сделала</strong>.
+Пока транзакция не зафиксирована, любая другая сессия видит остаток 142.
+Никто не увидит наполовину оформленный заказ.</p>
+<p>Вот решение тикета целиком. Клиент берёт две штуки модуля 3 по 33 750, и итог
+заказа — 67 500:</p>
+<pre><code class="language-sql">BEGIN;
+
+INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at)
+VALUES (1, 1, 'created', 67500.00,
+        TIMESTAMPTZ '2026-08-25 14:20:00+03', TIMESTAMPTZ '2026-08-25 14:20:00+03');
+
+INSERT INTO order_items (order_id, module_id, qty, unit_price)
+VALUES (currval('orders_order_id_seq'), 3, 2, 33750.00);
+
+UPDATE neuromodules SET stock_qty = stock_qty - 2 WHERE module_id = 3;
+
+COMMIT;</code></pre>
+<p>Номер только что созданного заказа берётся из <code>currval</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>): он
+возвращает значение, которое последовательность выдала этой сессии последним,
+и заказы, которые в тот же момент оформляют другие сессии, на него не влияют.
+Приложение узнало бы номер и иначе — <code>RETURNING order_id</code> из узла <a class="xref" href="../3-write/3.1-dml.html">3.1</a> вернёт
+его тому, кто вставил заказ, и приложение само подставит его во вторую
+команду. В скрипте из одних SQL-команд приложения нет, и номер проще взять
+из <code>currval</code>. Искать заказ через <code>max(order_id)</code> нельзя: между двумя
+командами другая сессия могла зафиксировать свой заказ, и позиции ушли бы
+в него.</p>
+<p>Три команды, одна операция. Сервис падает после второй — вместе с ним
+обрывается соединение. Сервер, обнаружив разрыв, откатывает незавершённую
+транзакцию: <code>COMMIT</code> не пришёл, значит, зафиксировано ничего не было. Заказа
+без списания не возникнет никогда. Сам по себе сервер соединение не закрывает
+и ждать <code>COMMIT</code> будет сколько угодно — отсюда правило «транзакция должна быть
+короткой» в <a class="xref" href="#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>.</p>
+<p>Итог заказа вставлен сразу верным, и это не мелочь. У «Меридиана» есть
+правило: сумма заказа равна сумме его позиций. Оно связывает две таблицы,
+и ограничением из узла <a class="xref" href="../3-write/3.4-constraints.html">3.4</a> его не записать — такое правило проверяют запросом
+(так его проверяет узел <a class="xref" href="../7-dev/7.1-fixtures.html">7.1</a> в разделе <a class="xref" href="../7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>). Проверим наш заказ тем же
+способом:</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+WHERE o.order_id = currval('orders_order_id_seq')
+GROUP BY o.order_id, o.total_amount;</code></pre>
+<pre><code class="language-text">+----------+--------------+-----------+
+| order_id | total_amount | items_sum |
++----------+--------------+-----------+
+|      440 |     67500.00 |  67500.00 |
++----------+--------------+-----------+</code></pre>
+<p>Суммы совпали. Вставь мы итог <code>0.00</code>, база зафиксировала бы и такой заказ:
+правило ей не объявлено, и соблюдает его код, который пишет заказ. Транзакция
+отвечает за другое — чтобы заказ, его позиции и списание появились вместе
+или не появились вовсе.</p>
+<h2 id="413-что-даёт-транзакция-четыре-свойства">4.1.3 Что даёт транзакция: четыре свойства</h2>
+<p>Четыре гарантии транзакций принято называть аббревиатурой ACID — по первым
+буквам английских слов Atomicity, Consistency, Isolation, Durability:
+атомарность, согласованность, изолированность, долговечность.</p>
+<p><strong>Атомарность.</strong> Транзакция выполняется целиком или не выполняется вовсе.
+Это то, что закрывает тикет.</p>
+<p><strong>Согласованность.</strong> Все правила из узла <a class="xref" href="../3-write/3.4-constraints.html">3.4</a> проверяются, и транзакция не может
+оставить данные в состоянии, нарушающем их. Но только объявленные правила:
+сумму заказа из <a class="xref" href="#412-begin-commit-rollback">4.1.2</a> база не сверит, её держит код приложения.</p>
+<p><strong>Изолированность.</strong> Параллельные транзакции не видят промежуточных состояний
+друг друга. Насколько строго — тема следующего узла.</p>
+<p><strong>Долговечность.</strong> После <code>COMMIT</code> данные переживут отключение питания: сервер
+записывает изменения в журнал предзаписи (WAL; подробно — узел <a class="xref" href="../8-admin/8.4-replication-backup.html">8.4</a> части
+«Администрирование») раньше, чем подтверждает фиксацию. Так по умолчанию, а с
+<code>synchronous_commit = off</code> сервер подтверждает фиксацию, не дожидаясь записи
+журнала на диск, и при сбое может потерять последние подтверждённые транзакции.</p>
+<p>Из четырёх свойств первое и третье вам придётся держать в голове постоянно.
+Четвёртое база обеспечивает сама, второе — вместе с вами: объявленные правила
+проверяет она, остальные — ваш код.</p>
+<h2 id="414-ошибка-внутри-транзакции">4.1.4 Ошибка внутри транзакции</h2>
+<p>Здесь PostgreSQL ведёт себя строже, чем ожидают новички. Любая ошибка внутри
+транзакции переводит её в <strong>прерванное состояние</strong>: все последующие команды
+отвергаются, пока транзакция не завершится.</p>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO module_categories (parent_category_id, code, name)
+VALUES (1, 'neuro-exp', 'Экспериментальные');</code></pre>
+<p>Следующая команда нарушит уникальность кода:</p>
+<pre><code class="language-sql">INSERT INTO module_categories (parent_category_id, code, name)
+VALUES (1, 'neuro-exp', 'Дубликат');</code></pre>
+<p>А теперь — самое важное. Любая команда после этого получит отказ, даже
+совершенно безобидная:</p>
+<pre><code class="language-sql">SELECT count(*) FROM module_categories;</code></pre>
+<pre><code class="language-text">ERROR:  25P02: current transaction is aborted, commands ignored until end of transaction block</code></pre>
+<p>Код <code>25P02</code>. Сервер не позволяет продолжать работу в транзакции, часть которой
+уже провалилась: иначе вы зафиксировали бы половину задуманного, считая, что
+сделали всё.</p>
+<p>Выход один — завершить транзакцию. <code>ROLLBACK</code> отменит её целиком:</p>
+<pre><code class="language-sql">ROLLBACK;</code></pre>
+<p>Если вы видите <code>25P02</code> — не ищите ошибку в последней команде. Ищите первую
+ошибку выше по выводу: именно она перевела транзакцию в это состояние.</p>
+<h2 id="415-savepoint-частичный-откат">4.1.5 SAVEPOINT: частичный откат</h2>
+<p>Отменять всю транзакцию из-за одной неудачной команды расточительно. Точка
+сохранения позволяет откатиться не до начала, а до отмеченного места.</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# INSERT INTO module_categories (parent_category_id, code, name)
+meridian-*# VALUES (1, 'neuro-exp', 'Экспериментальные');
+INSERT 0 1
+
+meridian=*# SAVEPOINT after_category;
+SAVEPOINT
+
+meridian=*# INSERT INTO module_categories (parent_category_id, code, name)
+meridian-*# VALUES (1, 'neuro-exp', 'Дубликат кода');
+ERROR:  23505: duplicate key value violates unique constraint "module_categories_code_key"
+DETAIL:  Key (code)=(neuro-exp) already exists.
+
+meridian=!# ROLLBACK TO SAVEPOINT after_category;
+ROLLBACK
+
+meridian=*# INSERT INTO module_categories (parent_category_id, code, name)
+meridian-*# VALUES (1, 'neuro-bio', 'Биоинтерфейсы');
+INSERT 0 1
+
+meridian=*# COMMIT;
+COMMIT
+
+meridian=# SELECT category_id, code, name FROM module_categories WHERE category_id &gt; 13 ORDER BY category_id;
++-------------+-----------+-------------------+
+| category_id |   code    |       name        |
++-------------+-----------+-------------------+
+|          16 | neuro-exp | Экспериментальные |
+|          18 | neuro-bio | Биоинтерфейсы     |
++-------------+-----------+-------------------+</code></pre>
+<p>Разберём, что произошло. Первая вставка удалась. Точка сохранения зафиксировала
+это состояние. Вторая вставка провалилась и перевела транзакцию в прерванное
+состояние — но <code>ROLLBACK TO SAVEPOINT</code> вернул её к отмеченному месту и <strong>снял
+прерванное состояние</strong>. Работа продолжилась, третья вставка прошла, <code>COMMIT</code>
+зафиксировал обе удачные строки.</p>
+<p>Приглашение <code>psql</code> всё это время показывало, в каком состоянии транзакция:
+<code>meridian=#</code> — транзакции нет, <code>meridian=*#</code> — транзакция идёт,
+<code>meridian=!#</code> — транзакция прервана, и сервер ждёт от неё только отката. Все
+переходы между тремя состояниями собраны на рисунке 1. Из прерванной
+транзакции выводят две команды отката: <code>ROLLBACK</code> закрывает её целиком,
+а <code>ROLLBACK TO SAVEPOINT</code> возвращает к работе с точки, поставленной до ошибки.
+<code>COMMIT</code> в прерванной транзакции тоже её закрывает, но ничего не фиксирует
+и отвечает тегом <code>ROLLBACK</code> — это покажет раздел <a class="xref" href="#417-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.1.7</a>.</p>
+<figure><a href="../img/transactions-states.svg"><img src="../img/transactions-states.svg" alt="Три состояния транзакции с приглашениями psql и команды переходов между ними: BEGIN, COMMIT, ROLLBACK, SAVEPOINT, ROLLBACK TO SAVEPOINT и ошибка в команде"></a><figcaption>Рисунок 1. Состояния транзакции и приглашение psql в каждом из них.</figcaption></figure>
+<p>Обратите внимание на идентификаторы: 16 и <strong>18</strong>. Сеанс выше продолжает
+примеры <a class="xref" href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a> в той же базе, и это видно по номерам. Последний
+идентификатор в справочнике был 13; номера 14 и 15 израсходовали две вставки
+из <a class="xref" href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>, откатившиеся вместе со всей транзакцией; номер 17 — отменённая
+вставка дубликата в этом сеансе. Ни один из них не вернулся — ровно то
+свойство последовательностей, о котором шла речь в узле <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>. Дырки
+в нумерации здесь не ошибка, а норма. Если вы выполняете <a class="xref" href="#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a> на свежей
+базе, минуя <a class="xref" href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>, вы увидите 14 и 16.</p>
+<p>Обе категории нужны были только для показа, поэтому сразу вернём справочник
+к тому виду, какой он имел до примеров. Удалить строки мало: счётчик уже
+стоит на 18, а откат, как мы только что видели, номеров не возвращает.
+Вернуть счётчик можно только явно — функция <code>setval</code> ставит последовательность
+на заданное значение. Здесь это наибольший номер, оставшийся в справочнике
+после удаления, и даёт его агрегат <code>max</code>:</p>
+<pre><code class="language-sql">DELETE FROM module_categories WHERE code IN ('neuro-exp', 'neuro-bio');
+
+SELECT setval('module_categories_category_id_seq', max(category_id))
+FROM module_categories;</code></pre>
+<pre><code class="language-text">+--------+
+| setval |
++--------+
+|     13 |
++--------+</code></pre>
+<p>Счётчик снова на 13, как до примеров раздела <a class="xref" href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>: возврат на наибольший
+номер снял заодно и номера 14 и 15, которые израсходовали там откатившиеся
+вставки.</p>
+<p>Основной сценарий точки сохранения — пакетная обработка, где неудача одной
+записи не должна ронять весь пакет. Но точка сохранения — не бесплатная
+операция: каждая открывает внутри транзакции подтранзакцию. Сведения
+о подтранзакциях, которые что-то записали, сервер держит в общей памяти,
+по 64 на сеанс. Шестьдесят пятая переполняет этот запас, и тогда другим
+сеансам, чтобы решить, видны ли им строки этой транзакции, приходится
+обращаться в служебное хранилище — медленнее становятся чужие запросы.
+Поэтому точку перед каждой из тысяч записей пакета не ставят.
+Ошибку, которую можно обойти заранее, обходят без точки: дубликат ключа
+пропускает вставка с <code>ON CONFLICT DO NOTHING</code> из узла <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a> — она не падает,
+а вставляет ноль строк. Точка сохранения нужна там, где такой обходной
+дороги нет.</p>
+<h2 id="416-практические-правила">4.1.6 Практические правила</h2>
+<p><strong>Транзакция должна быть короткой.</strong> Открытая транзакция удерживает ресурсы
+и мешает обслуживанию базы. Не открывайте её перед обращением к внешнему
+сервису и не оставляйте открытой на время работы пользователя с формой.</p>
+<p><strong>Код приложения одиночную команду в транзакцию не оборачивает.</strong> Она и так
+выполняется в своей транзакции; <code>BEGIN; UPDATE ...; COMMIT;</code> в программе —
+лишние обмены с сервером.</p>
+<p><strong>Ручную правку в psql, наоборот, начинают с <code>BEGIN</code>.</strong> Команда с <code>RETURNING</code>
+(узел <a class="xref" href="../3-write/3.1-dml.html">3.1</a>) показывает изменённые строки, ответ сервера — их число; строк
+больше, чем ждали, — <code>ROLLBACK</code>, и ничего не случилось; всё верно — <code>COMMIT</code>.
+Это та защита от <code>UPDATE</code> без <code>WHERE</code>, о которой просил тикет узла <a class="xref" href="../3-write/3.1-dml.html">3.1</a>, и так
+устроен сеанс раздела <a class="xref" href="#412-begin-commit-rollback">4.1.2</a>.</p>
+<p><strong>Всегда завершайте явно.</strong> Оставленная открытой транзакция в <code>psql</code> держит
+блокировки (о них — узел <a class="xref" href="4.2-locks-isolation.html">4.2</a>), пока вы завариваете чай. Если не уверены, чем
+закончить, — <code>ROLLBACK</code> безопаснее.</p>
+<p><strong>DDL в PostgreSQL тоже транзакционный.</strong> <code>CREATE TABLE</code>, <code>ALTER TABLE</code>,
+<code>DROP TABLE</code> можно откатить наравне с данными. Это редкая и очень полезная
+особенность: миграции разворачиваются целиком или не разворачиваются вообще.
+Исключения есть, и сервер называет их сам. <code>CREATE DATABASE</code> и <code>DROP DATABASE</code>
+внутри <code>BEGIN</code> не выполняются вовсе: сервер отвечает кодом <code>25001</code>
+(<code>CREATE DATABASE cannot run inside a transaction block</code>). Так же отказываются
+очистка таблиц VACUUM, которую разбирает узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование», и
+построение индекса без остановки записи в таблицу, CREATE INDEX CONCURRENTLY
+(узел <a class="xref" href="4.3-indexes-explain.html">4.3</a>). Такие команды откатить нельзя, поэтому их выполняют отдельно, вне
+транзакции.</p>
+<h2 id="417-разбор-ошибок">4.1.7 Разбор ошибок</h2>
+<p><strong>Фиксация вне транзакции.</strong> Команда сработает, но с предупреждением:</p>
+<pre><code class="language-text">meridian=# COMMIT;
+WARNING:  25P01: there is no transaction in progress
+COMMIT</code></pre>
+<p>Это предупреждение, а не ошибка: сервер сообщает, что фиксировать нечего.
+Частый признак того, что транзакция уже завершилась раньше, чем вы думали:
+её закрыл <code>COMMIT</code> или <code>ROLLBACK</code> выше по скрипту или в коде приложения.</p>
+<p><strong>COMMIT после ошибки.</strong> Предупреждения <code>25P01</code> здесь не будет. Ошибка
+транзакцию не завершает, а переводит в прерванное состояние (<a class="xref" href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>),
+и <code>COMMIT</code> в такой транзакции отвечает не предупреждением, а тегом <code>ROLLBACK</code>:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+meridian=*# SELECT 1 / 0;
+ERROR:  22012: division by zero
+meridian=!# COMMIT;
+ROLLBACK</code></pre>
+<p>Увидели <code>ROLLBACK</code> в ответ на <code>COMMIT</code> — значит, не зафиксировано ничего.</p>
+<p><strong>Вложенный BEGIN.</strong> Транзакции в PostgreSQL не вкладываются:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+meridian=*# BEGIN;
+WARNING:  25001: there is already a transaction in progress
+BEGIN
+meridian=*# ROLLBACK;
+ROLLBACK</code></pre>
+<p>Второй <code>BEGIN</code> ничего не открывает и просто предупреждает — тег <code>BEGIN</code> под
+предупреждением печатается всё равно, а приглашение как было, так и осталось
+со звёздочкой: транзакция одна. Если вам нужна
+вложенность — это <code>SAVEPOINT</code>, и только он.</p>
+<h2 id="418-уборка">4.1.8 Уборка</h2>
+<p>Из примеров главы в базе остался зафиксированный заказ тикета MER-2137
+с его позицией и две единицы модуля 3, списанные со склада (остаток был 210).
+Сдвинуты и счётчики заказов и позиций — на один номер; счётчик категорий
+вернул ещё раздел <a class="xref" href="#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a>. Задачам и следующему узлу база нужна исходной.
+Заказ тикета узнаём по моменту оформления, и позиция уходит вместе с ним:
+внешний ключ <code>order_items</code> объявлен с <code>ON DELETE CASCADE</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>). Остаток
+ставим явным значением. Счётчики заказов и позиций возвращаем <code>setval</code>
+на наибольшие номера, оставшиеся в таблицах: <code>max</code> берём по заказам,
+к которым левым соединением присоединены позиции, — так в подсчёт попадает
+и заказ без позиций. Счётчик категорий ставим так же, как в <a class="xref" href="#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a>, —
+на случай, если возврат там пропущен, — но отдельным запросом: справочник
+в это соединение не входит. Повторный запуск уборки ничего не сломает. Возврат
+счётчиков — приём учебной базы: в рабочей пропуски номеров — норма.</p>
+<pre><code class="language-sql">DELETE FROM orders WHERE placed_at = TIMESTAMPTZ '2026-08-25 14:20:00+03';
+UPDATE neuromodules SET stock_qty = 210 WHERE module_id = 3;
+
+SELECT setval('orders_order_id_seq', max(o.order_id)) AS orders,
+       setval('order_items_order_item_id_seq', max(i.order_item_id)) AS order_items
+FROM orders AS o
+LEFT JOIN order_items AS i ON i.order_id = o.order_id;</code></pre>
+<pre><code class="language-text">+--------+-------------+
+| orders | order_items |
++--------+-------------+
+|    439 |         755 |
++--------+-------------+</code></pre>
+<pre><code class="language-sql">SELECT setval('module_categories_category_id_seq', max(category_id)) AS categories
+FROM module_categories;</code></pre>
+<pre><code class="language-text">+------------+
+| categories |
++------------+
+|         13 |
++------------+</code></pre>
+<h2 id="419-проверьте-себя">4.1.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/4.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Склад считает, какую долю остатка составляет одна штука каждого
+модуля. Остатки у модулей разные, есть среди них и нулевой. Вернёт ли запрос
+хотя бы строки остальных модулей? Вспомните, что раздел <a class="xref" href="#411-%D0%B0%D0%B2%D1%82%D0%BE%D1%84%D0%B8%D0%BA%D1%81%D0%B0%D1%86%D0%B8%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D0%B5%D1%81%D1%82%D1%8C-%D0%B2%D1%81%D0%B5%D0%B3%D0%B4%D0%B0">4.1.1</a> говорит
+об одной команде.</p>
+<pre><code class="language-sql">SELECT module_id, round(100.0 / stock_qty, 2) AS unit_pct
+FROM neuromodules
+ORDER BY module_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/4.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Правило «итог заказа равен сумме его позиций» базе не объявлено
+(раздел <a class="xref" href="#413-%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D1%91%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%87%D0%B5%D1%82%D1%8B%D1%80%D0%B5-%D1%81%D0%B2%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0">4.1.3</a>). Сколько строк вернёт запрос ниже, то есть сколько заказов
+с позициями нарушают правило сейчас? И что этот ответ обещает про заказы,
+которые оформят завтра?</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+GROUP BY o.order_id, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(i.qty * i.unit_price);</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/4.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Запрос ниже ищет на исходной базе заказы без единой позиции —
+след сбоя вроде MER-2137, случись он сразу после первого шага оформления.
+Какое число он вернёт? И что не даст такому заказу появиться, если
+оформление идёт внутри <code>BEGIN … COMMIT</code>, а сервис упадёт до <code>COMMIT</code>?</p>
+<pre><code class="language-sql">SELECT count(*) AS orders_without_items
+FROM orders AS o
+LEFT JOIN order_items AS i ON i.order_id = o.order_id
+WHERE i.order_id IS NULL;</code></pre>
+<p><a href="../../solutions/4.1.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="4110-задачи">4.1.10 Задачи</h2>
+<ol>
+<li>Откройте транзакцию, поднимите цену всех аккумуляторов на 10 %, посмотрите
+результат, откатите. Убедитесь, что цены вернулись. Контроль: 3 строки;
+у <code>NM-7002</code> новая цена — 16 940,00.</li>
+<li>Повторите задачу 1 с <code>COMMIT</code> вместо <code>ROLLBACK</code>. Восстановите исходные цены
+обратным <code>UPDATE</code>. Контроль: 3 строки; у <code>NM-7003</code> — 27 600,00.</li>
+<li>Оформите перевод дрона <code>DR-MSK-0004</code> в хаб <code>MSK-SOUTH</code> как транзакцию
+из двух команд: сменить <code>hub_id</code> у дрона и записать событие в <code>access_log</code>.
+Контроль: у <code>DR-MSK-0004</code> номер хаба — 5.</li>
+<li>Внутри транзакции выполните заведомо ошибочную команду, затем <code>SELECT 1</code>.
+Какой код вернёт вторая команда и почему?</li>
+<li>Повторите задачу 4, но поставьте точку сохранения перед ошибочной командой
+и откатитесь к ней. Убедитесь, что транзакция снова работоспособна.</li>
+<li>Вставьте в справочник категорию, откатите транзакцию, вставьте другую
+и зафиксируйте. Какие идентификаторы получились и почему между ними разрыв?</li>
+<li>Клиент 1 заказывает в хабе 1 две штуки модуля 6 «Кортекс-6 Инженер»
+по 312 500,00, а на складе их нет. Оформите заказ транзакцией из раздела
+<a class="xref" href="#412-begin-commit-rollback">4.1.2</a> — заказ, позиция, списание остатка. Что ответит списание и останется
+ли в базе заказ после отката?</li>
+<li>Загрузите в справочник категорий четыре записи отдельными командами в одной
+транзакции; вторая повторяет код уже существующей категории. Добейтесь,
+чтобы зафиксировались три корректные записи, а дубликат был пропущен, —
+не начиная транзакцию заново.</li>
+</ol>
+<h2 id="4111-коротко">4.1.11 Коротко</h2>
+<ul>
+<li>Одиночная команда выполняется в собственной транзакции и фиксируется сразу;
+несколько команд становятся одной операцией, только если открыть транзакцию
+явно (раздел <a class="xref" href="#411-%D0%B0%D0%B2%D1%82%D0%BE%D1%84%D0%B8%D0%BA%D1%81%D0%B0%D1%86%D0%B8%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D0%B5%D1%81%D1%82%D1%8C-%D0%B2%D1%81%D0%B5%D0%B3%D0%B4%D0%B0">4.1.1</a>).</li>
+<li><code>BEGIN</code> открывает транзакцию, <code>COMMIT</code> фиксирует её, <code>ROLLBACK</code> отменяет
+целиком. Незафиксированное видит только своя сессия, а оборванную транзакцию
+сервер откатывает сам (раздел <a class="xref" href="#412-begin-commit-rollback">4.1.2</a>).</li>
+<li>Транзакция отвечает за то, чтобы изменения появились вместе или никак;
+база сверяет только объявленные правила, а равенство итога заказа сумме
+позиций ограничением не записать, и его держит код (разделы <a class="xref" href="#412-begin-commit-rollback">4.1.2</a> и <a class="xref" href="#413-%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D1%91%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%87%D0%B5%D1%82%D1%8B%D1%80%D0%B5-%D1%81%D0%B2%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0">4.1.3</a>).</li>
+<li>После ошибки транзакция прервана: любая команда получает <code>25P02</code>, причину
+ищут в первой ошибке выше, а выходят только откатом (раздел <a class="xref" href="#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>).</li>
+<li><code>ROLLBACK TO SAVEPOINT</code> снимает прерванное состояние и отменяет сделанное
+после точки, но номеров последовательности откат не возвращает (раздел <a class="xref" href="#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a>).</li>
+<li>Ручную правку в psql начинают с <code>BEGIN</code> и сверяют по <code>RETURNING</code> и числу
+строк до <code>COMMIT</code>; в коде приложения одиночную команду в транзакцию
+не оборачивают (разделы <a class="xref" href="#412-begin-commit-rollback">4.1.2</a> и <a class="xref" href="#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>).</li>
+<li>DDL откатывается наравне с данными; <code>ROLLBACK</code> в ответ на <code>COMMIT</code> значит,
+что не зафиксировано ничего (разделы <a class="xref" href="#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a> и <a class="xref" href="#417-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.1.7</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Что видят и чего ждут две транзакции над одними строками, показывает узел <strong><a class="xref" href="4.2-locks-isolation.html">4.2</a>
+Блокировки и уровни изоляции</strong>, как сервер выполняет запрос — узел <strong><a class="xref" href="4.3-indexes-explain.html">4.3</a> Индексы
+и EXPLAIN</strong>. На транзакциях стоят загрузка данных и ETL журналов (узлы <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> и <a class="xref" href="../6-data/6.7-etl.html">6.7</a>
+части «Инженерия данных»), фикстуры и триггеры (узлы <a class="xref" href="../7-dev/7.1-fixtures.html">7.1</a> и <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a> части «Разработка
+приложений») и политики изоляции строк (узел <a class="xref" href="../9-sec/9.2-rls.html">9.2</a> части «Безопасность»).</p>
+<p>Вводный курс продолжается узлом <a class="xref" href="4.3-indexes-explain.html">4.3</a>; узел <a class="xref" href="4.2-locks-isolation.html">4.2</a> в него не входит.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../3-write/3.6-schema-design.html">← 3.6 Проектирование схемы</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/4.1.html">Решения задач</a> <a class="next" href="4.2-locks-isolation.html">4.2 Блокировки и уровни изоляции →</a></nav>
+</body>
+</html>

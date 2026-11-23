@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.1 Управление доступом: CREATE ROLE, GRANT, REVOKE — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="9.0-server-access.html">← 9.0 Вход на сервер</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.1.html">Решения задач</a> <a class="next" href="9.2-rls.html">9.2 Row-Level Security →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2400">Тикет MER-2400</a></li>
+<li><a href="#911-%D0%BA%D1%82%D0%BE-%D1%81%D0%B5%D0%B9%D1%87%D0%B0%D1%81-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%BA-%D0%B1%D0%B0%D0%B7%D0%B5">9.1.1 Кто сейчас обращается к базе</a></li>
+<li><a href="#912-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%BE%D0%B2%D0%B0%D1%82%D0%B5%D0%BB%D0%B5%D0%B9-%D0%BD%D0%B5%D1%82--%D0%B5%D1%81%D1%82%D1%8C-%D1%80%D0%BE%D0%BB%D0%B8">9.1.2 Пользователей нет — есть роли</a></li>
+<li><a href="#913-%D0%B0%D1%82%D1%80%D0%B8%D0%B1%D1%83%D1%82%D1%8B-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-alter-role">9.1.3 Атрибуты меняет ALTER ROLE</a></li>
+<li><a href="#914-%D0%BD%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BD%D0%B5-%D0%B2%D0%B8%D0%B4%D0%B8%D1%82-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">9.1.4 Новая роль не видит ничего</a></li>
+<li><a href="#915-%D0%B4%D0%B2%D0%B0-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D1%8F-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D1%88%D0%B5%D0%BD%D0%B8%D1%8F">9.1.5 Два уровня разрешения</a></li>
+<li><a href="#916-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0-%D0%BD%D0%B0-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">9.1.6 Права на отдельные колонки</a></li>
+<li><a href="#917-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%BE-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2">9.1.7 Групповая роль: одно место для прав</a></li>
+<li><a href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8 Наследовать или дотягиваться</a></li>
+<li><a href="#919-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D0%B5%D1%82-%D0%B8-%D0%BA%D1%82%D0%BE-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B8%D0%BB%D1%81%D1%8F">9.1.9 Кто действует и кто подключился</a></li>
+<li><a href="#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10 Отобрать и проверить</a></li>
+<li><a href="#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11 Уборка: роль переживает базу</a></li>
+<li><a href="#9112-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.1.12 Разбор ошибок</a></li>
+<li><a href="#9113-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.1.13 Проверьте себя</a></li>
+<li><a href="#9114-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">9.1.14 Задачи</a></li>
+<li><a href="#9115-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">9.1.15 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="91-управление-доступом-create-role-grant-revoke">9.1 Управление доступом: CREATE ROLE, GRANT, REVOKE</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 9 · Безопасность → <strong>9.1</strong><br>
+<strong>Требует:</strong> <a href="../1-core/1.6-joins.html">1.6</a><br>
+<strong>Открывает:</strong> <a href="9.2-rls.html">9.2</a> Row-Level Security<br>
+<strong>Навыки узла:</strong> <code>CREATE ROLE</code> · атрибуты роли и <code>ALTER ROLE</code> · <code>GRANT</code>
+и <code>REVOKE</code> · права на схему и на таблицу · права на колонки · групповые
+роли · <code>WITH INHERIT</code> и <code>WITH SET</code> · <code>SET ROLE</code> · <code>pg_has_role</code> · право
+<code>MAINTAIN</code> · предопределённые роли · уборка ролей</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2400">Тикет MER-2400</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2400
+ОТ:         Служба информационной безопасности
+КОМУ:       Администратор баз данных
+ПРИОРИТЕТ:  критический
+
+По итогам внутреннего аудита. Все четыре приложения
+«Меридиана» — интернет-магазин, курьерское, поддержка,
+аналитика — подключаются к базе под одной учётной записью.
+Она же суперпользователь.
+
+Это значит: курьерское приложение имеет технический доступ
+к биометрии клиентов, а отчёт аналитика может удалить
+таблицу заказов. Разграничения нет вообще.
+
+Нужны отдельные роли с минимально необходимыми правами
+и внятный ответ на вопрос «кто что может» — запросом,
+а не на словах.</code></pre>
+<p>Главный вопрос части «Безопасность» прежде оставался в стороне: <strong>кто</strong>
+выполняет запрос.</p>
+<p>До сих пор в книге был один участник — вы сами, с полными правами: учебную роль
+для входа на сервер (см. узел <a class="xref" href="9.0-server-access.html">9.0</a>) уборка того узла уже сняла.
+Всё, что вы писали, выполнялось. Этот узел вводит второго участника,
+которому можно не всё, — и с него начинается защита данных.</p>
+<p>Права проверяются слоями, и запрос проходит их сверху вниз — рисунок 1: вход на
+сервер — правила входа и пароль (см. узел <a class="xref" href="9.0-server-access.html">9.0</a>), атрибут <code>LOGIN</code>, — затем база,
+схема, таблица или её колонки. Без права на любом из них запрос получает отказ и
+дальше не идёт; политики изоляции строк (узел <a class="xref" href="9.2-rls.html">9.2</a>) при чтении не отказывают, а
+решают, какие строки запрос увидит; запись они проверяют отдельно.
+Суперпользователя после входа не проверяет ни один слой. Этот узел разбирает
+слои от <code>LOGIN</code> до колонок.</p>
+<figure><a href="../img/dcl-access-layers.svg"><img src="../img/dcl-access-layers.svg" alt="Слои допуска сверху вниз: вход на сервер, право CONNECT на базу, USAGE на схему, GRANT на таблицу или колонки, изоляция строк; суперпользователь после входа проходит мимо остальных"></a><figcaption>Рисунок 1. Слои допуска, которые запрос проходит сверху вниз.</figcaption></figure>
+<h2 id="911-кто-сейчас-обращается-к-базе">9.1.1 Кто сейчас обращается к базе</h2>
+<p>Прежде чем раздавать права, посмотрим, от чьего имени работаем:</p>
+<pre><code class="language-sql">SELECT current_user AS "выполняет запрос",
+       session_user AS "подключился к серверу",
+       current_user = session_user AS "совпадают";</code></pre>
+<pre><code class="language-text">+------------------+-----------------------+-----------+
+| выполняет запрос | подключился к серверу | совпадают |
++------------------+-----------------------+-----------+
+| postgres         | postgres              | t         |
++------------------+-----------------------+-----------+</code></pre>
+<p>Две функции, и сейчас они дают одно и то же — но это ненадолго.
+<code>session_user</code> — тот, кто установил соединение; <code>current_user</code> — тот,
+от чьего имени выполняется <strong>этот</strong> запрос. К концу главы они разойдутся,
+и на этом расхождении держится половина работы с правами.</p>
+<p><code>postgres</code> — суперпользователь. Именно об этом и написан тикет.</p>
+<h2 id="912-пользователей-нет--есть-роли">9.1.2 Пользователей нет — есть роли</h2>
+<p>Первое, что удивляет в PostgreSQL: здесь нет отдельно «пользователей»
+и отдельно «групп». Есть <strong>роль</strong> — одна сущность, у которой набор атрибутов.</p>
+<p>Заведём три роли «Меридиана»:</p>
+<pre><code class="language-sql">CREATE ROLE mer_analyst LOGIN;
+CREATE ROLE mer_courier LOGIN CONNECTION LIMIT 4 VALID UNTIL '2027-01-01';
+CREATE ROLE mer_support;</code></pre>
+<p>Где сервер держит роли? В служебных таблицах, которые он ведёт сам, — их
+вместе называют <strong>системным каталогом</strong>. Это не таблицы «Меридиана», но
+читаются они обычным <code>SELECT</code>; в <code>pg_roles</code> по строке на каждую роль сервера.</p>
+<pre><code class="language-sql">SELECT rolname     AS "роль",
+       rolcanlogin AS "может входить",
+       rolsuper    AS "суперпользователь",
+       rolinherit  AS "наследует права"
+FROM pg_roles
+WHERE rolname IN ('mer_analyst', 'mer_courier', 'mer_support')
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-------------------+-----------------+
+|    роль     | может входить | суперпользователь | наследует права |
++-------------+---------------+-------------------+-----------------+
+| mer_analyst | t             | f                 | t               |
+| mer_courier | t             | f                 | t               |
+| mer_support | f             | f                 | t               |
++-------------+---------------+-------------------+-----------------+</code></pre>
+<p>Разница между первыми двумя и третьей — атрибут <code>LOGIN</code>. Роль без него
+подключиться к серверу не может; она существует, чтобы <strong>держать права</strong>,
+и в этом качестве играет роль группы.</p>
+<p>Остальные атрибуты видны рядом:</p>
+<pre><code class="language-sql">SELECT rolname      AS "роль",
+       rolconnlimit AS "предел соединений",
+       rolvaliduntil IS NOT NULL AS "срок пароля задан"
+FROM pg_roles
+WHERE rolname IN ('mer_analyst', 'mer_courier', 'mer_support')
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+-------------+-------------------+-------------------+
+|    роль     | предел соединений | срок пароля задан |
++-------------+-------------------+-------------------+
+| mer_analyst |                -1 | f                 |
+| mer_courier |                 4 | t                 |
+| mer_support |                -1 | f                 |
++-------------+-------------------+-------------------+</code></pre>
+<p><code>CONNECTION LIMIT 4</code> — курьерскому приложению больше четырёх соединений не
+нужно, и лишние оно не займёт; почему предел соединений важен для сервера в
+целом, разбирается в узле <a class="xref" href="../8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование». <code>VALID UNTIL</code> задаёт
+дату, после которой перестаёт действовать <strong>пароль</strong> роли — и только он: на
+способы входа без пароля атрибут не влияет, а у роли без пароля он ничего не
+ограничивает. Здесь он показан ради каталога; само значение — метка времени,
+поэтому печатаем не его, а признак.</p>
+<p>Теперь доказательство того, что «пользователь» — это то же самое:</p>
+<pre><code class="language-sql">CREATE USER mer_dispatch;
+
+SELECT rolname     AS "роль",
+       rolcanlogin AS "может входить",
+       rolsuper    AS "суперпользователь"
+FROM pg_roles
+WHERE rolname IN ('mer_analyst', 'mer_dispatch')
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+--------------+---------------+-------------------+
+|     роль     | может входить | суперпользователь |
++--------------+---------------+-------------------+
+| mer_analyst  | t             | f                 |
+| mer_dispatch | t             | f                 |
++--------------+---------------+-------------------+</code></pre>
+<p>Одна роль создана через <code>CREATE ROLE … LOGIN</code>, другая — через <code>CREATE USER</code>,
+и в каталоге они неразличимы. <code>CREATE USER</code> — просто сокращение.</p>
+<pre><code class="language-sql">DROP ROLE mer_dispatch;</code></pre>
+<h2 id="913-атрибуты-меняет-alter-role">9.1.3 Атрибуты меняет ALTER ROLE</h2>
+<p>Поддержке всё-таки нужен вход. Это не повод пересоздавать роль:</p>
+<pre><code class="language-sql">ALTER ROLE mer_support LOGIN;
+
+SELECT rolname AS "роль", rolcanlogin AS "может входить"
+FROM pg_roles
+WHERE rolname = 'mer_support'
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+|    роль     | может входить |
++-------------+---------------+
+| mer_support | t             |
++-------------+---------------+</code></pre>
+<p>Симметрично работает и <code>ALTER USER</code> — то же самое другими словами.</p>
+<p>Признак <code>LOGIN</code> только разрешает роли входить. Чем она докажет, что это она,
+и кого, откуда и в какую базу сервер пускает, решают пароль и правила входа
+на сервер, а не права на объекты (см. узел <a class="xref" href="9.0-server-access.html">9.0</a>).</p>
+<h2 id="914-новая-роль-не-видит-ничего">9.1.4 Новая роль не видит ничего</h2>
+<p>Роли созданы. Посмотрим, что им доступно. Команда <code>SET ROLE</code> переключает
+текущего пользователя (<code>current_user</code>) на указанную роль, и с этого
+момента права проверяются как у неё. Переключиться можно только в роль,
+членом которой является подключившийся; суперпользователю доступна любая.
+<code>RESET ROLE</code> возвращает всё обратно. Именно так, не открывая новых
+соединений, мы будем смотреть на базу глазами каждой роли. <code>SET ROLE</code>
+действует только в своём соединении, а графический клиент держит их
+несколько: как набирать такие цепочки в нём, сказано в приложении
+«Рабочее место», раздел «<a class="xref doc" href="../../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#set-%D0%B8-set-role">SET и SET ROLE</a>». Первым посмотрит аналитик:</p>
+<pre><code class="language-sql">SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT order_id, status FROM orders ORDER BY order_id;</code></pre>
+<pre><code class="language-text">ERROR:  42P01: relation "orders" does not exist
+LINE 1: SELECT order_id, status FROM orders ORDER BY order_id;
+                                     ^</code></pre>
+<p>Ответ сервера обескураживает: таблицы <code>orders</code> не существует. Хотя вот же
+она — мы читали её всю книгу.</p>
+<p>Таблицы в базе лежат в <strong>схемах</strong> — именованных пространствах. Все
+таблицы «Меридиана» лежат в схеме <code>public</code>; до сих пор мы обращались
+к ним коротким именем, потому что сервер сам перебирает схемы из своего
+списка поиска и берёт первую, где имя нашлось. Полное имя —
+<code>схема.таблица</code>, например <code>public.orders</code>.</p>
+<p>Назовём таблицу полным именем, со схемой:</p>
+<pre><code class="language-sql">SELECT order_id, status FROM public.orders ORDER BY order_id;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for schema public
+LINE 1: SELECT order_id, status FROM public.orders ORDER BY order_id;
+                                     ^</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Вот теперь видно правду: дело не в таблице, а в <strong>схеме</strong>. У роли нет права
+<code>USAGE</code> на схему <code>public</code>, и сервер её просто пропускает при поиске имени —
+поэтому неполное имя ни во что не разрешается, а <code>orders</code> «не существует».</p>
+<p>Два разных кода на одну и ту же причину — первая практическая привычка
+администратора безопасности: <strong>при непонятном «объект не существует»
+называйте объект полным именем</strong>. Часто это не пропажа, а запрет.</p>
+<p>Оговорка про этот сервер. В PostgreSQL «из коробки» псевдороль <code>PUBLIC</code>
+(в неё входят все роли; право, выданное ей, получает каждый) имеет
+<code>USAGE</code> на схему <code>public</code>, и первый запрос вернул бы отказ по таблице,
+а не «не существует». В «Меридиане» схема пересоздана при сборке базы,
+и подразумеваемое право не восстанавливалось. Так делают на защищённых
+серверах намеренно — и, как видите, поведение при этом меняется заметно.</p>
+<h2 id="915-два-уровня-разрешения">9.1.5 Два уровня разрешения</h2>
+<p>Раз дело в схеме, выдадим права на таблицу — и посмотрим, хватит ли:</p>
+<pre><code class="language-sql">GRANT SELECT ON orders TO mer_analyst;
+SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT order_id, status FROM public.orders ORDER BY order_id;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for schema public
+LINE 1: SELECT order_id, status FROM public.orders ORDER BY order_id;
+                                     ^</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Право на таблицу выдано, а отказ прежний. Нужны <strong>оба</strong> уровня:</p>
+<pre><code class="language-sql">GRANT USAGE ON SCHEMA public TO mer_analyst;
+SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT order_id, status, total_amount FROM orders ORDER BY order_id LIMIT 3;</code></pre>
+<pre><code class="language-text">+----------+-----------+--------------+
+| order_id |  status   | total_amount |
++----------+-----------+--------------+
+|        1 | delivered |    339200.00 |
+|        2 | cancelled |    247805.00 |
+|        3 | delivered |    197200.00 |
++----------+-----------+--------------+</code></pre>
+<p>Заработало — и заметьте, заработало уже неполное имя: схема стала видна,
+и поиск имени её просматривает.</p>
+<p>А соседняя таблица по-прежнему закрыта:</p>
+<pre><code class="language-sql">SELECT client_id, city FROM clients ORDER BY client_id;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table clients</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Сравните два отказа: <code>permission denied for **schema** public</code> и
+<code>permission denied for **table** clients</code>. Разница в одном слове, и она
+экономит время: первое означает «закрыта дверь», второе — «дверь открыта,
+закрыт шкаф». Схема — это дверь, таблица — шкаф внутри неё.</p>
+<p>И обратите внимание, чего у отказа по таблице <strong>нет</strong>: строки <code>LINE</code>
+и стрелки <code>^</code>. В запросах вроде наших отказ по схеме приходит на разборе
+имени, отказ по таблице — позже, при проверке прав, когда позиция в тексте
+запроса уже не важна. Но это подсказка, а не закон: есть команды, которые
+отказывают по схеме и без <code>LINE</code>. Надёжно два случая различает только слово
+в сообщении — <code>schema</code> или <code>table</code>.</p>
+<h2 id="916-права-на-отдельные-колонки">9.1.6 Права на отдельные колонки</h2>
+<p>Курьерскому приложению из тикета нужны номер и статус заказа — и ничего
+больше. Суммы ему видеть незачем:</p>
+<pre><code class="language-sql">GRANT USAGE ON SCHEMA public TO mer_courier;
+GRANT SELECT (order_id, status) ON orders TO mer_courier;
+SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT order_id, status FROM orders ORDER BY order_id LIMIT 3;</code></pre>
+<pre><code class="language-text">+----------+-----------+
+| order_id |  status   |
++----------+-----------+
+|        1 | delivered |
+|        2 | cancelled |
+|        3 | delivered |
++----------+-----------+</code></pre>
+<pre><code class="language-sql">SELECT order_id, total_amount FROM orders ORDER BY order_id;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table orders</code></pre>
+<p>Право выдано на две колонки, и запрос по ним проходит; запрос,
+задевающий третью, — нет.</p>
+<p>Здесь стоит запомнить, чего сервер <strong>не</strong> делает: он не называет
+провинившуюся колонку. Сообщение точно такое же, как при полном отсутствии
+прав, — <code>for table orders</code>. Диагностировать приходится перебором,
+и это одна из причин, по которой колоночные права применяют реже,
+чем стоило бы.</p>
+<p>А вот и вовсе неожиданное:</p>
+<pre><code class="language-sql">SELECT count(*) AS "видит заказов" FROM orders;</code></pre>
+<pre><code class="language-text">+---------------+
+| видит заказов |
++---------------+
+|           439 |
++---------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Число строк роль узнала полностью, хотя из восьми колонок ей открыты
+только две.
+<code>count(*)</code> не читает никакую конкретную колонку, поэтому ему достаточно
+права хотя бы на одну. Колоночные права скрывают <strong>значения</strong>,
+но не <strong>факт существования</strong> строк. Если задача — скрыть и его,
+одних колоночных прав мало: нужна изоляция строк, а это следующий узел.</p>
+<h2 id="917-групповая-роль-одно-место-для-прав">9.1.7 Групповая роль: одно место для прав</h2>
+<p>Раздавать права каждой роли отдельно — путь к тому, что через год никто
+не сможет ответить на вопрос тикета. Правильнее завести роль-группу:</p>
+<pre><code class="language-sql">CREATE ROLE mer_readonly NOLOGIN;
+GRANT USAGE ON SCHEMA public TO mer_readonly;
+GRANT SELECT ON orders, order_items TO mer_readonly;
+
+GRANT mer_readonly TO mer_analyst, mer_support;</code></pre>
+<pre><code class="language-sql">SELECT g.rolname AS "группа",
+       m.rolname AS "член",
+       am.inherit_option AS "наследует"
+FROM pg_auth_members AS am
+JOIN pg_roles AS g ON g.oid = am.roleid
+JOIN pg_roles AS m ON m.oid = am.member
+WHERE g.rolname = 'mer_readonly'
+ORDER BY m.rolname;</code></pre>
+<pre><code class="language-text">+--------------+-------------+-----------+
+|    группа    |    член     | наследует |
++--------------+-------------+-----------+
+| mer_readonly | mer_analyst | t         |
+| mer_readonly | mer_support | t         |
++--------------+-------------+-----------+</code></pre>
+<p><code>GRANT роль TO роль</code> — то же слово <code>GRANT</code>, что и для таблиц: членство
+в группе выдаётся как право. Теперь правки прав делаются в одном месте,
+а состав участников виден запросом.</p>
+<p>Проверим, что поддержка получила доступ, которого у неё раньше не было:</p>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "видит заказов" FROM orders;</code></pre>
+<pre><code class="language-text">+---------------+
+| видит заказов |
++---------------+
+|           439 |
++---------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Никаких <code>GRANT</code> лично для <code>mer_support</code> не выдавалось — права пришли
+через группу.</p>
+<h2 id="918-наследовать-или-дотягиваться">9.1.8 Наследовать или дотягиваться</h2>
+<p>Колонка «наследует права» в выводе <a class="xref" href="#912-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%BE%D0%B2%D0%B0%D1%82%D0%B5%D0%BB%D0%B5%D0%B9-%D0%BD%D0%B5%D1%82--%D0%B5%D1%81%D1%82%D1%8C-%D1%80%D0%BE%D0%BB%D0%B8">9.1.2</a> и колонка «наследует» в выводе
+<a class="xref" href="#917-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%BE-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2">9.1.7</a> стояли не просто так, и это две разные вещи. Наследование —
+свойство не роли, а <strong>членства</strong>: у каждой строки <code>pg_auth_members</code>
+свой <code>inherit_option</code>, и именно он решает, пользуется ли член правами
+группы автоматически (<code>t</code>) или только после явного переключения (<code>f</code>).
+Атрибут <code>INHERIT</code> / <code>NOINHERIT</code> самой роли задаёт лишь значение
+по умолчанию для членств, которые ей выдадут <strong>позже</strong>: если поменять
+атрибут у роли, уже состоящей в группе, существующее членство продолжит
+наследовать.</p>
+<p>Поэтому в примере ниже <code>NOINHERIT</code> ставится до <code>GRANT</code>. Заведём такую
+роль для курьерского приложения — служба безопасности как раз и просила,
+чтобы приложение не получало прав случайно.</p>
+<p>У членства есть и второй, независимый признак — <code>set_option</code>: можно ли
+переключиться в группу командой <code>SET ROLE</code>. Оба признака задаются и прямо при
+выдаче — <code>WITH INHERIT FALSE</code>, <code>WITH SET FALSE</code>, — и повторный <code>GRANT</code> с таким
+уточнением меняет уже выданное членство, если выдаёт тот же, кто выдал его в
+первый раз (в книге это всегда <code>postgres</code>). Поддержке права группы нужны всегда,
+а переключаться в группу незачем:</p>
+<pre><code class="language-sql">ALTER ROLE mer_courier NOINHERIT;
+GRANT mer_readonly TO mer_courier;
+GRANT mer_readonly TO mer_support WITH SET FALSE;</code></pre>
+<p>Тот же запрос к <code>pg_auth_members</code>, что в <a class="xref" href="#917-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%BE-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2">9.1.7</a>, с колонкой <code>set_option</code> —
+теперь в группе три члена, и все три членства разные:</p>
+<pre><code class="language-sql">SELECT g.rolname AS "группа",
+       m.rolname AS "член",
+       am.inherit_option AS "наследует",
+       am.set_option AS "переключается"
+FROM pg_auth_members AS am
+JOIN pg_roles AS g ON g.oid = am.roleid
+JOIN pg_roles AS m ON m.oid = am.member
+WHERE g.rolname = 'mer_readonly'
+ORDER BY m.rolname;</code></pre>
+<pre><code class="language-text">+--------------+-------------+-----------+---------------+
+|    группа    |    член     | наследует | переключается |
++--------------+-------------+-----------+---------------+
+| mer_readonly | mer_analyst | t         | t             |
+| mer_readonly | mer_courier | f         | t             |
+| mer_readonly | mer_support | t         | f             |
++--------------+-------------+-----------+---------------+</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT count(*) FROM order_items;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table order_items</code></pre>
+<p>Роль состоит в группе, у группы право есть — а доступа нет. Права
+не пропали, до них нужно <strong>дотянуться</strong>:</p>
+<pre><code class="language-sql">SET ROLE mer_readonly;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит позиций" FROM order_items;</code></pre>
+<pre><code class="language-text">+--------------+---------------+
+|  действует   | видит позиций |
++--------------+---------------+
+| mer_readonly |           755 |
++--------------+---------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Это и есть смысл членства без наследования: повышенные права существуют, но
+берутся осознанно, отдельной командой. Приложение, которое ходит под такой
+ролью, в обычной работе их не имеет — и случайный запрос лишнего не увидит.</p>
+<p>Оговорка: переключиться здесь позволило не членство <code>mer_courier</code>,
+а суперпользователь, открывший соединение, — об этом раздел <a class="xref" href="#919-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D0%B5%D1%82-%D0%B8-%D0%BA%D1%82%D0%BE-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B8%D0%BB%D1%81%D1%8F">9.1.9</a>.</p>
+<h2 id="919-кто-действует-и-кто-подключился">9.1.9 Кто действует и кто подключился</h2>
+<p>Вернёмся к двум функциям из начала главы — теперь они расходятся:</p>
+<pre><code class="language-sql">SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", session_user AS "подключился";</code></pre>
+<pre><code class="language-text">+-------------+-------------+
+|  действует  | подключился |
++-------------+-------------+
+| mer_analyst | postgres    |
++-------------+-------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Запрос выполняется от имени <code>mer_analyst</code>, но соединение установил
+<code>postgres</code>. Права проверяются по <code>current_user</code>, а вот право <strong>переключаться</strong>
+— по <code>session_user</code>.</p>
+<p>Отсюда ловушка, о которой нужно знать до того, как вы начнёте проверять
+чужие настройки прав: <strong>суперпользователь обходит все проверки</strong>.
+Пока запрос идёт от имени суперпользователя — то есть без <code>SET ROLE</code>, —
+ни один запрет для него не существует; а переключиться суперпользователь
+может в любую роль. Все отказы в доступе к схеме и таблицам выше
+воспроизвелись только благодаря <code>SET ROLE</code>. Право переключаться так
+не проверить: в <a class="xref" href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a> <code>SET ROLE mer_readonly</code> из-под <code>mer_courier</code> разрешил
+<code>postgres</code> в <code>session_user</code>, и для роли вне группы результат вышел бы таким
+же.</p>
+<p>Его проверяет <code>SET SESSION AUTHORIZATION</code>: суперпользователь выдаёт себя
+за подключившуюся роль, и <code>session_user</code> становится ею. Членство поддержки
+из <a class="xref" href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a> выдано с <code>WITH SET FALSE</code>:</p>
+<pre><code class="language-sql">SET SESSION AUTHORIZATION mer_support;
+SELECT session_user AS "подключился", count(*) AS "видит позиций" FROM order_items;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+| подключился | видит позиций |
++-------------+---------------+
+| mer_support |           755 |
++-------------+---------------+</code></pre>
+<pre><code class="language-sql">SET ROLE mer_readonly;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied to set role "mer_readonly"</code></pre>
+<pre><code class="language-sql">RESET SESSION AUTHORIZATION;</code></pre>
+<p>Права группы пришли по наследованию, а переключиться отказано: <code>set_option</code>
+у членства <code>f</code>. У членства <code>mer_courier</code> признак <code>t</code> — тот же опыт под ним:</p>
+<pre><code class="language-sql">SET SESSION AUTHORIZATION mer_courier;
+SET ROLE mer_readonly;
+SELECT session_user AS "подключился", current_user AS "действует",
+       count(*) AS "видит позиций"
+FROM order_items;</code></pre>
+<pre><code class="language-text">+-------------+--------------+---------------+
+| подключился |  действует   | видит позиций |
++-------------+--------------+---------------+
+| mer_courier | mer_readonly |           755 |
++-------------+--------------+---------------+</code></pre>
+<pre><code class="language-sql">RESET SESSION AUTHORIZATION;</code></pre>
+<p>Теперь переключение разрешило членство <code>mer_courier</code>, а не суперпользователь.
+Членство без переключения, как у поддержки, дают, когда член пользуется
+правами группы, но не действует от её имени. Вернуть сеанс к <code>postgres</code> может
+только <code>RESET SESSION AUTHORIZATION</code>: <code>RESET ROLE</code> для этого не годится.</p>
+<p>Практический вывод: проверять права под суперпользователем бессмысленно.
+Права на объекты проверяют через <code>SET ROLE</code>, право переключаться — через
+<code>SET SESSION AUTHORIZATION</code> или отдельным соединением настоящей ролью.</p>
+<h2 id="9110-отобрать-и-проверить">9.1.10 Отобрать и проверить</h2>
+<p><code>REVOKE</code> — зеркало <code>GRANT</code>:</p>
+<pre><code class="language-sql">REVOKE SELECT ON orders FROM mer_analyst;
+SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "видит заказов" FROM orders;</code></pre>
+<pre><code class="language-text">+---------------+
+| видит заказов |
++---------------+
+|           439 |
++---------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Право отобрали — а доступ остался, и вот это надо понять правильно.
+Личное право <code>mer_analyst</code> действительно снято; но роль состоит в группе
+<code>mer_readonly</code>, у которой право есть. Отказ появится, только когда закрыты
+<strong>все</strong> пути:</p>
+<pre><code class="language-sql">REVOKE SELECT ON orders FROM mer_readonly;
+SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT count(*) FROM orders;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table orders</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Отсюда правило: <strong>молчание <code>REVOKE</code> ничего не гарантирует</strong>. Команда
+проходит без ошибки, даже когда отбирать нечего, — а доступ может остаться
+через группу или через <code>PUBLIC</code>. Проверять надо результат, а не отсутствие
+жалобы:</p>
+<pre><code class="language-sql">SELECT has_table_privilege('mer_analyst', 'orders', 'SELECT') AS "аналитик",
+       has_table_privilege('mer_support', 'orders', 'SELECT') AS "поддержка",
+       has_table_privilege('mer_courier', 'deliveries', 'SELECT') AS "курьер",
+       has_database_privilege('mer_analyst', current_database(), 'CONNECT')
+           AS "аналитик входит в базу";</code></pre>
+<pre><code class="language-text">+----------+-----------+--------+------------------------+
+| аналитик | поддержка | курьер | аналитик входит в базу |
++----------+-----------+--------+------------------------+
+| f        | f         | f      | t                      |
++----------+-----------+--------+------------------------+</code></pre>
+<p>Последняя колонка — слой базы с рисунка 1: войти в базу аналитик по-прежнему
+может, потому что право <code>CONNECT</code> на неё по умолчанию выдано <code>PUBLIC</code>. На
+защищённом сервере его отзывают у <code>PUBLIC</code> и выдают поимённо.</p>
+<p>Функция <code>has_table_privilege</code> отвечает на вопрос тикета «кто что может»
+одним запросом. Она учитывает личные права, <code>PUBLIC</code> и группы, членство
+в которых наследуется. Членство без наследования, как у <code>mer_courier</code>
+в <a class="xref" href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a>, она не засчитывает, поэтому <code>f</code> для такой роли значит лишь «само
+не придёт». В выводе курьер получил <code>f</code> по делу: на <code>deliveries</code> прав нет
+и у <code>mer_readonly</code>. Но про <code>order_items</code> функция ответила бы тем же <code>f</code>,
+хотя в <a class="xref" href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a> курьер прочитал её, переключившись в группу. Поэтому к её ответу
+нужен ещё ответ о членстве, и его сервер тоже даёт функцией —
+<code>pg_has_role(роль, группа, вид)</code>. Вид <code>'MEMBER'</code> спрашивает, состоит ли роль
+в группе вообще, <code>'USAGE'</code> — приходят ли права группы сами, без переключения,
+<code>'SET'</code> — может ли роль, подключившись, переключиться в группу командой
+<code>SET ROLE</code>:</p>
+<pre><code class="language-sql">SELECT rolname AS "роль",
+       pg_has_role(rolname, 'mer_readonly', 'MEMBER') AS "член группы",
+       pg_has_role(rolname, 'mer_readonly', 'USAGE') AS "права приходят сами",
+       pg_has_role(rolname, 'mer_readonly', 'SET') AS "может SET ROLE"
+FROM pg_roles
+WHERE rolname IN ('mer_analyst', 'mer_courier', 'mer_support')
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+-------------+-------------+---------------------+----------------+
+|    роль     | член группы | права приходят сами | может SET ROLE |
++-------------+-------------+---------------------+----------------+
+| mer_analyst | t           | t                   | t              |
+| mer_courier | t           | f                   | t              |
+| mer_support | t           | t                   | f              |
++-------------+-------------+---------------------+----------------+</code></pre>
+<p>Три членства из <a class="xref" href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a> — три разных ответа. Аналитику и поддержке права
+группы приходят сами, курьеру — нет, зато он может переключиться в группу;
+поддержке переключаться запрещено. Функция идёт и по цепочке: если группа
+сама состоит в другой группе, ответ учитывает оба звена. Права приходят сами,
+только если наследует каждое звено, а <code>SET ROLE</code> проходит, только если каждое
+звено его разрешает; читать <code>pg_auth_members</code> звено за звеном для этого
+не нужно. Такую цепочку разбирает раздел <a class="xref" href="9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>. <code>has_table_privilege</code> вместе
+с <code>pg_has_role</code> — это и есть ответ запросом, а не на словах.</p>
+<p>Спрашивать функцию можно не только про чтение. Есть и право <code>MAINTAIN</code> на
+обслуживание таблицы: очистку VACUUM и сбор статистики ANALYZE, которые
+разбирает узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование», и ещё несколько служебных команд.
+Ночному заданию, которое обслуживает телеметрию, нужно именно оно, а сами замеры
+читать незачем. Дверь в схему, как в <a class="xref" href="#915-%D0%B4%D0%B2%D0%B0-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D1%8F-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D1%88%D0%B5%D0%BD%D0%B8%D1%8F">9.1.5</a>, выдаётся отдельно:</p>
+<pre><code class="language-sql">CREATE ROLE mer_maint LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_maint;
+GRANT MAINTAIN ON drone_telemetry TO mer_maint;</code></pre>
+<p>Права на таблицу целиком сервер хранит в каталоге <code>pg_class</code> — там по строке
+на каждую таблицу — в колонке <code>relacl</code>. Прочитаем её рядом с ответами
+<code>has_table_privilege</code> на два вопроса — обслуживать и читать:</p>
+<pre><code class="language-sql">SELECT relname AS "таблица",
+       relacl AS "права",
+       has_table_privilege('mer_maint', relname, 'MAINTAIN') AS "обслуживает",
+       has_table_privilege('mer_maint', relname, 'SELECT') AS "читает"
+FROM pg_class
+WHERE relname IN ('clients', 'drone_telemetry', 'order_items')
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+-----------------+------------------------------------------------------+-------------+--------+
+|     таблица     |                        права                         | обслуживает | читает |
++-----------------+------------------------------------------------------+-------------+--------+
+| clients         |                                                      | f           | f      |
+| drone_telemetry | {postgres=arwdDxtm/postgres,mer_maint=m/postgres}    | t           | f      |
+| order_items     | {postgres=arwdDxtm/postgres,mer_readonly=r/postgres} | f           | f      |
++-----------------+------------------------------------------------------+-------------+--------+</code></pre>
+<p>Роль обслуживает <code>drone_telemetry</code> и не читает её: права независимы,
+и <code>MAINTAIN</code> чтения не включает. Элемент <code>relacl</code> читается как «кому=какие
+права/кто выдал», по букве на право: <code>m</code> — <code>MAINTAIN</code>, <code>r</code> — <code>SELECT</code>, который
+группа <code>mer_readonly</code> получила на <code>order_items</code> в <a class="xref" href="#917-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%BE-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2">9.1.7</a> и сохранила в <a class="xref" href="#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>;
+у владельца <code>postgres</code> все восемь букв. Пустая ячейка у <code>clients</code> — права
+по умолчанию: всё у владельца, остальным ничего. Список сервер заводит при
+первой выдаче.</p>
+<p>Выдавать <code>MAINTAIN</code> на каждую из пятнадцати таблиц — снова раздача прав
+поштучно, от которой уберегла групповая роль в <a class="xref" href="#917-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%BE-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%B4%D0%BB%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2">9.1.7</a>. Групповые роли на такой
+случай сервер держит и сам — <strong>предопределённые</strong>. Их имена начинаются
+с <code>pg_</code>; обратная косая черта в образце делает подчёркивание обычным символом,
+а не «любым одним» (узел <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>):</p>
+<pre><code class="language-sql">SELECT rolname AS "роль", rolcanlogin AS "может входить"
+FROM pg_roles
+WHERE rolname LIKE 'pg\_%'
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+-----------------------------+---------------+
+|            роль             | может входить |
++-----------------------------+---------------+
+| pg_checkpoint               | f             |
+| pg_create_subscription      | f             |
+| pg_database_owner           | f             |
+| pg_execute_server_program   | f             |
+| pg_maintain                 | f             |
+| pg_monitor                  | f             |
+| pg_read_all_data            | f             |
+| pg_read_all_settings        | f             |
+| pg_read_all_stats           | f             |
+| pg_read_server_files        | f             |
+| pg_signal_autovacuum_worker | f             |
+| pg_signal_backend           | f             |
+| pg_stat_scan_tables         | f             |
+| pg_use_reserved_connections | f             |
+| pg_write_all_data           | f             |
+| pg_write_server_files       | f             |
++-----------------------------+---------------+</code></pre>
+<p>Войти ни под одной нельзя — это группы, и права они дают через членство,
+как <code>mer_readonly</code>. Имена говорят сами за себя: <code>pg_read_all_data</code> читает все
+таблицы, <code>pg_write_all_data</code> пишет в них, а <code>pg_maintain</code> даёт <code>MAINTAIN</code> сразу
+на все. У неё «все» — буквально: роль общая для сервера, а не для базы
+(<a class="xref" href="#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a>), и <code>MAINTAIN</code> она даёт на каждую таблицу каждой базы, системный
+каталог — <code>pg_class</code> и соседние — тоже.</p>
+<pre><code class="language-sql">GRANT pg_maintain TO mer_maint;</code></pre>
+<pre><code class="language-sql">SELECT relname AS "таблица",
+       relacl AS "права",
+       has_table_privilege('mer_maint', relname, 'MAINTAIN') AS "обслуживает",
+       has_table_privilege('mer_maint', relname, 'SELECT') AS "читает"
+FROM pg_class
+WHERE relname IN ('clients', 'drone_telemetry', 'order_items')
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+-----------------+------------------------------------------------------+-------------+--------+
+|     таблица     |                        права                         | обслуживает | читает |
++-----------------+------------------------------------------------------+-------------+--------+
+| clients         |                                                      | t           | f      |
+| drone_telemetry | {postgres=arwdDxtm/postgres,mer_maint=m/postgres}    | t           | f      |
+| order_items     | {postgres=arwdDxtm/postgres,mer_readonly=r/postgres} | t           | f      |
++-----------------+------------------------------------------------------+-------------+--------+</code></pre>
+<p>Теперь <code>mer_maint</code> обслуживает все три таблицы, хотя в <code>relacl</code> у <code>clients</code>
+и <code>order_items</code> о ней ни слова: право, пришедшее через предопределённую роль,
+в список прав таблицы не записывается. Читать роль по-прежнему не может
+ни одну. Поэтому на вопрос «кто что может» отвечает <code>has_table_privilege</code>,
+а не чтение <code>relacl</code> глазами.</p>
+<h2 id="9111-уборка-роль-переживает-базу">9.1.11 Уборка: роль переживает базу</h2>
+<p>Последнее и самое неочевидное для тех, кто привык к одноразовым базам.
+<strong>Роль — объект уровня сервера, а не базы.</strong> Удалите базу — роли останутся.
+Поэтому роли главы убирают здесь же, до задач, — своими командами, а не вместе
+с базой.</p>
+<p>Попробуем убрать роль в лоб:</p>
+<pre><code class="language-sql">DROP ROLE IF EXISTS mer_readonly;</code></pre>
+<pre><code class="language-text">ERROR:  2BP01: role "mer_readonly" cannot be dropped because some objects depend on it
+DETAIL:  privileges for schema public
+privileges for table order_items</code></pre>
+<p>Сервер отказывается, пока за ролью числятся выданные ей права,
+и перечисляет их в <code>DETAIL</code>. Здесь их два: право на схему и право
+на <code>order_items</code>, которое пережило раздел <a class="xref" href="#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>, — <code>REVOKE</code> там отбирал
+только <code>orders</code>. Снимать их по одному — занятие долгое
+и ненадёжное: забытое право на одну колонку заблокирует удаление.
+Для этого есть команда, снимающая всё разом:</p>
+<pre><code class="language-sql">DROP OWNED BY mer_readonly;
+DROP ROLE IF EXISTS mer_readonly;
+
+DROP OWNED BY mer_analyst;
+DROP ROLE IF EXISTS mer_analyst;
+
+DROP OWNED BY mer_courier;
+DROP ROLE IF EXISTS mer_courier;
+
+DROP OWNED BY mer_support;
+DROP ROLE IF EXISTS mer_support;
+
+DROP OWNED BY mer_maint;
+DROP ROLE IF EXISTS mer_maint;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "учебных ролей осталось"
+FROM pg_roles
+WHERE rolname IN ('mer_analyst', 'mer_courier', 'mer_support', 'mer_readonly',
+                  'mer_maint');</code></pre>
+<pre><code class="language-text">+------------------------+
+| учебных ролей осталось |
++------------------------+
+|                      0 |
++------------------------+</code></pre>
+<p>Пары <code>DROP OWNED BY</code> + <code>DROP ROLE</code> хватает роли, которая ничем не владеет, —
+как наши: у них только права. Первая команда отзывает права, выданные роли
+в текущей базе и на объекты, общие для всего кластера (например, на саму
+базу), и <strong>удаляет</strong> объекты, которыми роль владеет в этой базе. Вторая
+удаляет саму роль.</p>
+<p>Роль приложения часто владеет своими таблицами, и для неё одна эта пара —
+разрушительная: <code>DROP OWNED</code> удалит таблицы вместе с данными, владение
+никому не перейдёт. Стандартный вывод такой роли из эксплуатации — три шага:</p>
+<ol>
+<li><code>REASSIGN OWNED BY старая TO новая</code> передаёт новой роли всё, чем владела
+старая;</li>
+<li><code>DROP OWNED BY старая</code> отзывает права, выданные старой роли, — удалять
+ему уже нечего;</li>
+<li><code>DROP ROLE старая</code> удаляет роль.</li>
+</ol>
+<p>Права, выданные старой роли, первая команда не передаёт: преемнику их выдают
+отдельно. Объектов других баз обе команды <code>… OWNED BY</code> не касаются, а роль
+живёт в кластере: если у неё есть объекты или права в других базах, команды
+выполняют в каждой из них, иначе <code>DROP ROLE</code> откажет тем же <code>2BP01</code>. Все три
+шага на роли, которая владеет таблицей, показывает раздел <a class="xref" href="9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>.</p>
+<h2 id="9112-разбор-ошибок">9.1.12 Разбор ошибок</h2>
+<p><strong>Роль уже есть.</strong></p>
+<pre><code class="language-sql">CREATE ROLE mer_analyst;</code></pre>
+<p>Первая команда завела роль. Та же команда ещё раз:</p>
+<pre><code class="language-sql">CREATE ROLE mer_analyst;</code></pre>
+<pre><code class="language-text">ERROR:  42710: role "mer_analyst" already exists</code></pre>
+<p>Роль с таким именем уже есть, и вторую сервер не заводит. У таблиц на тот же
+случай код свой, <code>42P07</code> (узел <a class="xref" href="../3-write/3.3-ddl.html">3.3</a> части «Изменение данных и структура»): сервер
+различает виды объектов, а смысл отказа один. Для ролей <code>42710</code> встречается
+чаще, чем хотелось бы, и по неочевидной причине: роль переживает удаление базы,
+поэтому повторный запуск скрипта, который создаёт роли, падает на первой же
+строке. Это не каприз, а прямое следствие раздела <a class="xref" href="#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a>.</p>
+<pre><code class="language-sql">DROP ROLE mer_analyst;</code></pre>
+<p><strong>Роли не существует.</strong></p>
+<pre><code class="language-sql">GRANT SELECT ON orders TO mer_ghost;</code></pre>
+<pre><code class="language-text">ERROR:  42704: role "mer_ghost" does not exist</code></pre>
+<p>Такой роли нет, и выдать право некому: опечатка в имени роли не создаёт роль
+молча — и это хорошо, иначе права уходили бы в пустоту.</p>
+<h2 id="9113-проверьте-себя">9.1.13 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/9.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> В разделе <a class="xref" href="#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a> роль <code>pg_maintain</code> давала обслуживание без
+чтения. Предскажите три ответа запроса ниже: читает ли таблицу <code>clients</code>
+предопределённая роль <code>pg_read_all_data</code>, может ли она изменять строки и читает
+ли ту же таблицу <code>pg_write_all_data</code>. Список прав <code>relacl</code> у <code>clients</code> пуст —
+меняет ли это ответ?</p>
+<pre><code class="language-sql">SELECT has_table_privilege('pg_read_all_data', 'clients', 'SELECT') AS "читающая читает",
+       has_table_privilege('pg_read_all_data', 'clients', 'UPDATE') AS "читающая изменяет",
+       has_table_privilege('pg_write_all_data', 'clients', 'SELECT') AS "пишущая читает";</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> После уборки раздела <a class="xref" href="#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a> хотят убедиться, что аналитик больше
+не читает заказы, и ждут от запроса ниже <code>f</code>. Что ответит сервер на самом деле,
+в чём ошибка такой проверки и каким запросом проверяют уборку?</p>
+<pre><code class="language-sql">SELECT has_table_privilege('mer_analyst', 'orders', 'SELECT') AS "аналитик";</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Предопределённые роли тоже состоят друг в друге, как
+<code>mer_analyst</code> состоял в <code>mer_readonly</code>. Запрос ниже считает членов у групп,
+которые отбирает образец в <code>WHERE</code>. Попадёт ли в ответ группа без единого члена
+и что покажет у неё счёт? Что изменится, если заменить <code>LEFT JOIN</code> на <code>JOIN</code>
+или <code>count(am.member)</code> на <code>count(*)</code>? Правило здесь — из узла <a class="xref" href="../1-core/1.6-joins.html">1.6</a>.</p>
+<pre><code class="language-sql">SELECT g.rolname AS "группа", count(am.member) AS "членов"
+FROM pg_roles AS g
+LEFT JOIN pg_auth_members AS am ON am.roleid = g.oid
+WHERE g.rolname LIKE 'pg\_read%'
+GROUP BY g.rolname
+ORDER BY g.rolname;</code></pre>
+<p><a href="../../solutions/9.1.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="9114-задачи">9.1.14 Задачи</h2>
+<ol>
+<li>Заведите роль <code>mer_audit</code> и выдайте ей право читать только таблицу
+<code>access_log</code>. Проверьте отказ на любой другой таблице.</li>
+<li>Выдайте псевдороли <code>PUBLIC</code> право <code>USAGE</code> на схему <code>public</code>, повторите
+опыт <a class="xref" href="#914-%D0%BD%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BD%D0%B5-%D0%B2%D0%B8%D0%B4%D0%B8%D1%82-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">9.1.4</a> новой ролью и верните право. Какой отказ пришёл теперь и почему
+по нему легче понять причину?</li>
+<li>Выдайте роли право на две колонки таблицы <code>clients</code>. Колонку в отказе
+сервер не называет (<a class="xref" href="#916-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0-%D0%BD%D0%B0-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">9.1.6</a>) — узнайте запросом, по образцу
+<code>has_table_privilege</code> из <a class="xref" href="#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>, на какие колонки у роли право есть.</li>
+<li>Соберите группу <code>mer_report</code> с правом читать заказы и позиции, включите
+в неё роли <code>mer_bi</code> и <code>mer_ops</code> и покажите членство запросом. Контроль:
+2 строки; у <code>mer_bi</code> — <code>mer_report</code>.</li>
+<li>Сделайте членство одной из ролей задачи 4 ненаследуемым, а другой
+запретите переключаться в группу. Покажите запросом к <code>pg_auth_members</code>,
+чем отличаются два членства, двумя <code>SELECT</code> — разницу в доступе, а под
+<code>SET SESSION AUTHORIZATION</code> (<a class="xref" href="#919-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D0%B5%D1%82-%D0%B8-%D0%BA%D1%82%D0%BE-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B8%D0%BB%D1%81%D1%8F">9.1.9</a>) — отказ второй роли в <code>SET ROLE</code>.</li>
+<li>Возьмите роль <code>mer_bi</code> из задачи 4 и отберите у неё право читать <code>orders</code>
+так, чтобы <code>has_table_privilege</code> вернула <code>f</code>. Сколько команд <code>REVOKE</code>
+понадобилось и почему?</li>
+<li>Заведите заново роли четырёх приложений из тикета — интернет-магазина,
+курьерского, поддержки и аналитики — с минимально нужными им правами
+и постройте одним запросом таблицу «роль — таблица — может читать». Список
+таблиц схемы держит каталог <code>pg_tables</code> (колонки <code>schemaname</code>
+и <code>tablename</code>). Контроль: у <code>biometric_scans</code> — <code>f</code>.</li>
+<li>Ночному заданию обслуживания нужна роль <code>mer_night</code>: обслуживать все
+таблицы схемы <code>public</code> и не читать ни одной. Выдайте это одной командой
+<code>GRANT</code> и проверьте запросом по всем таблицам схемы, как в задаче 7. Что,
+кроме таблиц схемы, роль сможет обслуживать? Хватит ли ей этого, чтобы
+найти таблицу по короткому имени?</li>
+<li>Уберите все созданные роли и убедитесь запросом, что в кластере
+не осталось ни одной.</li>
+</ol>
+<h2 id="9115-коротко">9.1.15 Коротко</h2>
+<ul>
+<li>Пользователь и группа — одна сущность, роль: <code>CREATE USER</code> создаёт ту же
+роль с <code>LOGIN</code>, а роль без входа держит права для других (раздел <a class="xref" href="#912-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%BE%D0%B2%D0%B0%D1%82%D0%B5%D0%BB%D0%B5%D0%B9-%D0%BD%D0%B5%D1%82--%D0%B5%D1%81%D1%82%D1%8C-%D1%80%D0%BE%D0%BB%D0%B8">9.1.2</a>).</li>
+<li>Запросу нужны два уровня прав — <code>USAGE</code> на схему и <code>SELECT</code> на таблицу; без
+первого имя не находится, и <code>42P01</code> тогда значит запрет, а не пропажу
+(разделы <a class="xref" href="#914-%D0%BD%D0%BE%D0%B2%D0%B0%D1%8F-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BD%D0%B5-%D0%B2%D0%B8%D0%B4%D0%B8%D1%82-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">9.1.4</a> и <a class="xref" href="#915-%D0%B4%D0%B2%D0%B0-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D1%8F-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D1%88%D0%B5%D0%BD%D0%B8%D1%8F">9.1.5</a>).</li>
+<li>Право на колонки скрывает значения, но не строки: <code>count(*)</code> видит все,
+а отказ <code>42501</code> колонку не называет (раздел <a class="xref" href="#916-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0-%D0%BD%D0%B0-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">9.1.6</a>).</li>
+<li>Наследование — свойство членства, а не роли: без него права группы берут
+через <code>SET ROLE</code>, а <code>WITH SET FALSE</code> запрещает переключаться (раздел <a class="xref" href="#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a>).</li>
+<li>Под суперпользователем запреты не воспроизводятся: права на объекты
+проверяют через <code>SET ROLE</code>, право переключаться — через
+<code>SET SESSION AUTHORIZATION</code> (раздел <a class="xref" href="#919-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D0%B5%D1%82-%D0%B8-%D0%BA%D1%82%D0%BE-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B8%D0%BB%D1%81%D1%8F">9.1.9</a>).</li>
+<li>Молчание <code>REVOKE</code> ничего не гарантирует: право приходит и через группу,
+поэтому результат проверяют <code>has_table_privilege</code> и <code>pg_has_role</code>, а не
+чтением <code>relacl</code> (раздел <a class="xref" href="#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>).</li>
+<li>Роль живёт в кластере и переживает базу: её убирают парой <code>DROP OWNED BY</code>
+и <code>DROP ROLE</code>, а роли-владельцу сначала передают владение (раздел <a class="xref" href="#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Права работают на уровне <strong>таблицы и колонки</strong>, а не строки: курьерское
+приложение из раздела <a class="xref" href="#916-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0-%D0%BD%D0%B0-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">9.1.6</a> не видит сумм, но знает, сколько всего заказов.
+Следующий узел — <strong>9.2 Row-Level Security</strong> — делает условием и строку: курьер
+видит заказы своего хаба, поддержка — своих клиентов, и это условие сервер
+добавляет к каждому запросу сам.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="9.0-server-access.html">← 9.0 Вход на сервер</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.1.html">Решения задач</a> <a class="next" href="9.2-rls.html">9.2 Row-Level Security →</a></nav>
+</body>
+</html>

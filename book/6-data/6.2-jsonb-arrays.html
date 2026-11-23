@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.2 JSONB, массивы и UNNEST — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="6.1-recursive.html">← 6.1 Иерархии</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.2.html">Решения задач</a> <a class="next" href="6.3-lateral-json-table.html">6.3 LATERAL и JSON_TABLE →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1812">Тикет MER-1812</a></li>
+<li><a href="#621-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA">6.2.1 Документ вместо колонок</a></li>
+<li><a href="#622-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B2%D0%B5-%D1%81%D1%82%D1%80%D0%B5%D0%BB%D0%BA%D0%B8-%D0%B8-%D0%BE%D0%BD%D0%B8-%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5">6.2.2 Чтение: две стрелки, и они разные</a></li>
+<li><a href="#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3 Поля нет — и это не ошибка</a></li>
+<li><a href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4 Карта документа</a></li>
+<li><a href="#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5 Числа в документе: инцидент из тикета</a></li>
+<li><a href="#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6 Поиск по документу</a></li>
+<li><a href="#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7 Массивы</a></li>
+<li><a href="#628-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.2.8 Разбор ошибок</a></li>
+<li><a href="#629-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.2.9 Проверьте себя</a></li>
+<li><a href="#6210-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">6.2.10 Задачи</a></li>
+<li><a href="#6211-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">6.2.11 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="62-jsonb-массивы-и-unnest">6.2 JSONB, массивы и UNNEST</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 6 · Инженерия данных → <strong>6.2</strong><br>
+<strong>Требует:</strong> <a href="../2-sql/2.3-subqueries-cte.html">2.3</a><br>
+<strong>Открывает:</strong> <a href="6.3-lateral-json-table.html">6.3</a> LATERAL и JSON_TABLE; <a href="6.6-partitioning.html">6.6</a> Секционирование таблиц<br>
+<strong>Навыки узла:</strong> <code>jsonb</code> и операторы <code>-&gt;</code>, <code>-&gt;&gt;</code>, <code>#&gt;</code> · <code>jsonpath</code> ·
+поиск по документу <code>@&gt;</code>, <code>?</code>, <code>?&amp;</code>, <code>?|</code> · массивы: <code>array_agg</code>, срезы,
+<code>cardinality</code> и <code>unnest</code> · <code>= ANY</code> вместо списка <code>IN</code> ·
+числа из документа: <code>jsonpath</code> для условий, приведение <code>::</code> для арифметики</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1812">Тикет MER-1812</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1812
+ОТ:         Руководитель платформы
+КОМУ:       Инженер данных
+ПРИОРИТЕТ:  критический
+
+Разбор инцидента INC-4471. Отчёт «медленные обращения» две недели
+показывал 2204 события из 2216 — то есть почти всё подряд. Никто
+не усомнился: цифра росла плавно, ошибок в журнале не было.
+
+Причина оказалась в одной строке фильтра по полю latency_ms
+из документа события. Запрос сравнивал не числа.
+
+Нужен разбор: как правильно читать и фильтровать документы,
+почему это молча даёт неверный ответ и как такое ловить.</code></pre>
+<p>Иерархии (см. узел <a class="xref" href="6.1-recursive.html">6.1</a>) — это данные, у которых неизвестна <strong>глубина</strong>. Этот
+узел — о данных, у которых неизвестен <strong>состав полей</strong>: телеметрия дронов,
+полезная нагрузка событий, ответы внешних систем.</p>
+<p>Такие данные хранят документом. PostgreSQL умеет это делать типом <code>jsonb</code>,
+и умеет хорошо — но правила работы с ним отличаются от табличных настолько,
+что привычные приёмы дают тихо неверный результат. Инцидент из тикета — ровно
+такой случай.</p>
+<h2 id="621-документ-вместо-колонок">6.2.1 Документ вместо колонок</h2>
+<p>В «Меридиане» две документные колонки: <code>drone_telemetry.metrics</code> и
+<code>events.payload</code>. Отдельной базы, отдельного файла и расширения за ними нет:
+документная колонка объявлена в схеме наравне с остальными, и у неё есть
+свой тип. Он и называется <code>jsonb</code>.</p>
+<pre><code class="language-text">meridian=# \d events
+                                       Table "public.events"
++-------------+--------------------------+-----------+----------+----------------------------------+
+|   Column    |           Type           | Collation | Nullable |             Default              |
++-------------+--------------------------+-----------+----------+----------------------------------+
+| event_id    | bigint                   |           | not null | generated by default as identity |
+| client_id   | integer                  |           |          |                                  |
+| event_type  | text                     |           | not null |                                  |
+| occurred_at | timestamp with time zone |           | not null |                                  |
+| payload     | jsonb                    |           | not null | '{}'::jsonb                      |
++-------------+--------------------------+-----------+----------+----------------------------------+</code></pre>
+<p>Тип назвал сам сервер: в колонке «Type» у <code>payload</code> стоит <code>jsonb</code>, а не
+<code>text</code>. Умолчание в последней колонке — пустой документ <code>{}</code>, а не пустая
+строка: у этого типа свои литералы, и сервер приписал к ним имя типа. Ниже
+<code>\d</code> печатает про таблицу ещё несколько строк, здесь этот хвост обрезан.
+В чужих схемах встретится и тип <code>json</code>: он хранит текст документа как есть,
+с повторами ключей, и разбирает его заново при каждом обращении. <code>jsonb</code>
+хранит документ разобранным: из повторов ключа остаётся последнее значение,
+порядок ключей у него свой, а поиск <code>@&gt;</code> (раздел <a class="xref" href="#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6</a>) есть только у него.</p>
+<p>Прежде чем что-то считать, документ надо увидеть.</p>
+<pre><code class="language-sql">SELECT telemetry_id, drone_id, jsonb_pretty(metrics) AS metrics
+FROM drone_telemetry
+WHERE telemetry_id = 1;</code></pre>
+<pre><code class="language-text">+--------------+----------+----------------------+
+| telemetry_id | drone_id |       metrics        |
++--------------+----------+----------------------+
+|            1 |        1 | {                   +|
+|              |          |     "temp_c": 7.0,  +|
+|              |          |     "gps_fix": true,+|
+|              |          |     "wind_ms": 1.9, +|
+|              |          |     "motors_rpm": [ +|
+|              |          |         3204,       +|
+|              |          |         3206,       +|
+|              |          |         3208,       +|
+|              |          |         3212        +|
+|              |          |     ]               +|
+|              |          | }                    |
++--------------+----------+----------------------+</code></pre>
+<p>Знак <code>+</code> в конце строк — не часть данных. Так psql показывает, что значение
+одной ячейки продолжается на следующей строке.</p>
+<p>В документе три вида значений сразу: число (<code>temp_c</code>), логическое (<code>gps_fix</code>)
+и массив (<code>motors_rpm</code>). Это и есть преимущество документа — в одну колонку
+складывается то, что в таблице потребовало бы отдельной таблицы.</p>
+<p>Теперь журнал событий, и здесь начинается интересное:</p>
+<pre><code class="language-sql">SELECT event_id, event_type, jsonb_pretty(payload) AS payload
+FROM events
+WHERE event_id IN (3, 145)
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+----------+-------------+----------------------------+
+| event_id | event_type  |          payload           |
++----------+-------------+----------------------------+
+|        3 | module_view | {                         +|
+|          |             |     "device": "neurolink",+|
+|          |             |     "latency_ms": 69,     +|
+|          |             |     "app_version": "3.5.0"+|
+|          |             | }                          |
+|      145 | module_view | {                         +|
+|          |             |     "device": "terminal", +|
+|          |             |     "latency_ms": 117     +|
+|          |             | }                          |
++----------+-------------+----------------------------+</code></pre>
+<p>Два события <strong>одного типа</strong> имеют разный набор полей: у первого есть
+<code>app_version</code>, у второго нет. Это не порча данных — это нормальная жизнь
+документной колонки: приложение обновилось, поле появилось, старые записи
+остались как были.</p>
+<p>Отсюда два вопроса, на которые придётся отвечать постоянно: <strong>что вообще
+лежит в документе</strong> и <strong>что делать, когда нужного поля нет</strong>.</p>
+<h2 id="622-чтение-две-стрелки-и-они-разные">6.2.2 Чтение: две стрелки, и они разные</h2>
+<p>Основных операторов два, и путать их — источник половины ошибок.</p>
+<ul>
+<li><code>-&gt;</code> возвращает <strong><code>jsonb</code></strong>: значение остаётся документом;</li>
+<li><code>-&gt;&gt;</code> возвращает <strong><code>text</code></strong>: значение вынимается наружу как строка.</li>
+</ul>
+<pre><code class="language-sql">SELECT event_id,
+       payload -&gt;  'device' AS device_jsonb,
+       payload -&gt;&gt; 'device' AS device_text,
+       jsonb_typeof(payload -&gt; 'device') AS json_type,
+       payload -&gt;  'device' = '"terminal"' AS jsonb_eq,
+       payload -&gt;&gt; 'device' = 'terminal'   AS text_eq
+FROM events
+WHERE event_id IN (3, 144, 145)
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+----------+--------------+-------------+-----------+----------+---------+
+| event_id | device_jsonb | device_text | json_type | jsonb_eq | text_eq |
++----------+--------------+-------------+-----------+----------+---------+
+|        3 | "neurolink"  | neurolink   | string    | f        | f       |
+|      144 | "mobile"     | mobile      | string    | f        | f       |
+|      145 | "terminal"   | terminal    | string    | t        | t       |
++----------+--------------+-------------+-----------+----------+---------+</code></pre>
+<p>Разница видна в первых двух колонках: <code>"neurolink"</code> в кавычках против
+<code>neurolink</code> без них. Кавычки — часть представления <code>jsonb</code>, а не опечатка.
+Поэтому сравнивать значение, полученное через <code>-&gt;</code>, приходится тоже
+с документом (<code>'"terminal"'</code>), а через <code>-&gt;&gt;</code> — с обычной строкой.</p>
+<p>Практическое правило: <strong>для показа человеку и сравнения со строкой — <code>-&gt;&gt;</code>;
+для дальнейшего движения внутрь документа — <code>-&gt;</code>.</strong></p>
+<p>Внутрь документа ведут два пути: цепочка стрелок и оператор <code>#&gt;</code>,
+принимающий путь целиком. К элементу массива обращаются по номеру, считая
+с нуля; отрицательный номер отсчитывает с конца.</p>
+<pre><code class="language-sql">SELECT telemetry_id,
+       metrics -&gt;  'motors_rpm'        AS motors,
+       metrics -&gt;  'motors_rpm' -&gt;  0  AS first_jsonb,
+       metrics -&gt;  'motors_rpm' -&gt;&gt; 0  AS first_text,
+       metrics -&gt;  'motors_rpm' -&gt; -1  AS last_jsonb,
+       metrics #&gt;  '{motors_rpm,2}'    AS by_path_jsonb,
+       metrics #&gt;&gt; '{motors_rpm,2}'    AS by_path_text
+FROM drone_telemetry
+WHERE telemetry_id IN (1, 2, 3)
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+--------------------------+-------------+------------+------------+---------------+--------------+
+| telemetry_id |          motors          | first_jsonb | first_text | last_jsonb | by_path_jsonb | by_path_text |
++--------------+--------------------------+-------------+------------+------------+---------------+--------------+
+|            1 | [3204, 3206, 3208, 3212] | 3204        | 3204       | 3212       | 3208          | 3208         |
+|            2 | [3205, 3207, 3209, 3213] | 3205        | 3205       | 3213       | 3209          | 3209         |
+|            3 | [3206, 3208, 3210, 3214] | 3206        | 3206       | 3214       | 3210          | 3210         |
++--------------+--------------------------+-------------+------------+------------+---------------+--------------+</code></pre>
+<p><code>#&gt;</code> и <code>#&gt;&gt;</code> соотносятся между собой так же, как <code>-&gt;</code> и <code>-&gt;&gt;</code>: первый отдаёт
+документ, второй — текст. Путь <code>'{motors_rpm,2}'</code> — это тот же массив
+PostgreSQL, о котором пойдёт речь в разделе <a class="xref" href="#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>.</p>
+<h2 id="623-поля-нет--и-это-не-ошибка">6.2.3 Поля нет — и это не ошибка</h2>
+<p>Спросить у документа то, чего в нём нет, можно. Ответом будет <code>NULL</code>.</p>
+<pre><code class="language-sql">SELECT event_id,
+       payload -&gt;  'app_version'              AS ver_jsonb,
+       payload -&gt;&gt; 'app_version'              AS ver_text,
+       jsonb_typeof(payload -&gt; 'app_version') AS json_type,
+       payload -&gt;  'app_version' IS NULL      AS no_key,
+       COALESCE(payload -&gt;&gt; 'app_version', '(не передана)') AS ver_shown,
+       payload #&gt;&gt; '{session,browser,name}'   AS deep_missing
+FROM events
+WHERE event_id IN (3, 145)
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+----------+-----------+----------+-----------+--------+---------------+--------------+
+| event_id | ver_jsonb | ver_text | json_type | no_key |   ver_shown   | deep_missing |
++----------+-----------+----------+-----------+--------+---------------+--------------+
+|        3 | "3.5.0"   | 3.5.0    | string    | f      | 3.5.0         |              |
+|      145 |           |          |           | t      | (не передана) |              |
++----------+-----------+----------+-----------+--------+---------------+--------------+</code></pre>
+<p>Последняя колонка особенно показательна: пути <code>session.browser.name</code> в этих
+документах нет вовсе — нет даже первого шага. Ошибки всё равно нет, ответ
+всё тот же <code>NULL</code>.</p>
+<p>Это свойство удобно и опасно одновременно. Удобно — потому что запрос
+не разваливается на записи со старой структурой. Опасно — потому что <strong>опечатка
+в имени поля неотличима от его отсутствия</strong>: <code>payload -&gt;&gt; 'latencyms'</code> вернёт
+<code>NULL</code> для всех строк и ни на что не пожалуется. Привычка из табличного мира,
+где опечатка в имени колонки немедленно даёт ошибку <code>42703</code>, здесь не работает.</p>
+<p>Пустота бывает и внутри документа: ключ на месте, а значение в нём — <code>null</code>
+из мира JSON. Такой документ можно написать прямо в запросе: имя типа перед
+строкой, <code>jsonb '…'</code>.</p>
+<pre><code class="language-sql">SELECT jsonb '{"app_version": null}' -&gt;  'app_version'         AS ver_jsonb,
+       jsonb '{"app_version": null}' -&gt;  'app_version' IS NULL AS jsonb_is_null,
+       jsonb '{"app_version": null}' -&gt;&gt; 'app_version' IS NULL AS text_is_null,
+       jsonb_typeof(jsonb '{"app_version": null}' -&gt; 'app_version') AS json_type;</code></pre>
+<pre><code class="language-text">+-----------+---------------+--------------+-----------+
+| ver_jsonb | jsonb_is_null | text_is_null | json_type |
++-----------+---------------+--------------+-----------+
+| null      | f             | t            | null      |
++-----------+---------------+--------------+-----------+</code></pre>
+<p><code>-&gt;</code> вернул не <code>NULL</code>, а документ <code>null</code>, и проверка <code>IS NULL</code> на нём даёт
+ложь: для <code>-&gt;</code> такое поле не пустое. <code>-&gt;&gt;</code> отдаёт обычный <code>NULL</code>, неотличимый
+от отсутствия ключа. Различает их <code>jsonb_typeof</code>: у значения <code>null</code> она
+отвечает строкой <code>null</code>, у отсутствующего ключа — <code>NULL</code>, как в колонке
+<code>json_type</code> первого примера раздела.</p>
+<p>Отсюда <code>COALESCE</code> из узла <a class="xref" href="../2-sql/2.2-case-coalesce.html">2.2</a> в каждом втором запросе к документам —
+и следующий раздел, отвечающий на вопрос «а какие поля тут вообще бывают».</p>
+<h2 id="624-карта-документа">6.2.4 Карта документа</h2>
+<p>Получив незнакомую документную колонку, первым делом строят карту: какие
+ключи встречаются, какого они типа и в скольких записях есть.</p>
+<pre><code class="language-sql">SELECT k AS key,
+       jsonb_typeof(e.payload -&gt; k) AS json_type,
+       count(*) AS rows_with_key
+FROM events AS e CROSS JOIN jsonb_object_keys(e.payload) AS k
+GROUP BY k, jsonb_typeof(e.payload -&gt; k)
+ORDER BY rows_with_key DESC, key;</code></pre>
+<pre><code class="language-text">+-------------+-----------+---------------+
+|     key     | json_type | rows_with_key |
++-------------+-----------+---------------+
+| device      | string    |          2216 |
+| latency_ms  | number    |          2216 |
+| app_version | string    |          1996 |
+| order_id    | number    |           387 |
++-------------+-----------+---------------+</code></pre>
+<p>Ответ получен: <code>device</code> и <code>latency_ms</code> есть везде, <code>app_version</code> нет в 220
+записях из 2216, а <code>order_id</code> встречается только в 387. Любой отчёт по версии
+приложения обязан это учитывать.</p>
+<p>Две детали устройства запроса.</p>
+<p><code>jsonb_object_keys</code> — функция, возвращающая <strong>множество строк</strong>, по строке
+на каждый ключ документа. Поэтому её удобно ставить в <code>FROM</code>: для сервера
+это ещё один источник строк, как таблица. Почему функции в <code>FROM</code> можно
+сослаться на соседа слева, хотя подзапросу нельзя, разбирает следующий
+узел, 6.3.</p>
+<p><code>jsonb_typeof</code> возвращает имя типа <strong>из мира JSON</strong> — <code>string</code>, <code>number</code>,
+<code>boolean</code>, <code>array</code>, <code>object</code>, <code>null</code>. Это не типы PostgreSQL, и путать их
+не надо: <code>number</code> внутри документа — не <code>numeric</code> в таблице.</p>
+<h2 id="625-числа-в-документе-инцидент-из-тикета">6.2.5 Числа в документе: инцидент из тикета</h2>
+<p>Теперь главное. Разберём, что произошло в INC-4471.</p>
+<p>Отчёт отбирал события с задержкой больше 100 миллисекунд — вот так:</p>
+<pre><code class="language-sql">SELECT count(*) AS by_text
+FROM events
+WHERE payload -&gt;&gt; 'latency_ms' &gt; '100';</code></pre>
+<pre><code class="language-text">+---------+
+| by_text |
++---------+
+|    2204 |
++---------+</code></pre>
+<p>2204 события из 2216. Ошибки нет, запрос отработал, число выглядит правдоподобно
+для отчёта «медленные обращения» — и оно неверно.</p>
+<p><code>-&gt;&gt;</code> вернул <strong>текст</strong>, и сравнение пошло по алфавиту: строка <code>'99'</code> больше
+строки <code>'100'</code>, потому что <code>'9'</code> идёт после <code>'1'</code>. Под условие попало всё,
+кроме двенадцати записей с задержкой ровно 100.</p>
+<p>Если этого мало, вот доказательство поубедительнее:</p>
+<pre><code class="language-sql">SELECT min(payload -&gt;&gt; 'latency_ms') AS min_text,
+       max(payload -&gt;&gt; 'latency_ms') AS max_text,
+       count(*) AS total
+FROM events;</code></pre>
+<pre><code class="language-text">+----------+----------+-------+
+| min_text | max_text | total |
++----------+----------+-------+
+| 100      | 99       |  2216 |
++----------+----------+-------+</code></pre>
+<p>Минимум 100, максимум 99. Числа так себя не ведут — а строки ведут.</p>
+<p><strong>Как надо.</strong> Починить отчёт можно двумя способами, и нужны оба: условие
+на число проверяют внутри документа, на языке путей <code>jsonpath</code>, а число для
+арифметики вынимают из документа и приводят к числовому типу.</p>
+<p>Для числовых условий внутри документа есть отдельный язык — <code>jsonpath</code>, и два
+оператора для него:</p>
+<pre><code class="language-sql">SELECT count(*) AS by_number
+FROM events
+WHERE payload @? '$.latency_ms ? (@ &gt; 100)';</code></pre>
+<pre><code class="language-text">+-----------+
+| by_number |
++-----------+
+|      1448 |
++-----------+</code></pre>
+<p>1448 — вот настоящий ответ. Разница с 2204 и есть цена одной невнимательной
+строки.</p>
+<p>Читается выражение так: <code>$</code> — сам документ, <code>.latency_ms</code> — шаг к полю,
+<code>? (...)</code> — фильтр, <code>@</code> внутри фильтра — текущее значение. Сравнение
+происходит <strong>внутри документа</strong>, где сервер знает, что <code>latency_ms</code> — число.</p>
+<p>У <code>jsonpath</code> два оператора, и они не взаимозаменяемы:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM drone_telemetry)                                        AS all_rows,
+       (SELECT count(*) FROM drone_telemetry WHERE metrics @? '$.temp_c &gt; 20')       AS wrong_at_q,
+       (SELECT count(*) FROM drone_telemetry WHERE metrics @? '$.temp_c ? (@ &gt; 20)') AS right_at_q,
+       (SELECT count(*) FROM drone_telemetry WHERE metrics @@ '$.temp_c &gt; 20')       AS right_at_at;</code></pre>
+<pre><code class="language-text">+----------+------------+------------+-------------+
+| all_rows | wrong_at_q | right_at_q | right_at_at |
++----------+------------+------------+-------------+
+|    12000 |      12000 |       3796 |        3796 |
++----------+------------+------------+-------------+</code></pre>
+<p>Вторая колонка — ещё одна тихая ловушка, и она стоит отдельного объяснения.
+Оператор <code>@?</code> спрашивает: «нашлось ли по этому пути хоть что-нибудь?»
+Выражение <code>'$.temp_c &gt; 20'</code> — это не путь, а предикат, и он <strong>всегда</strong>
+что-нибудь даёт: истину или ложь. Раз даёт — значит нашлось, значит подходит
+любая строка. Все 12 000.</p>
+<p>Правильных записей две, и обе дают 3796:</p>
+<ul>
+<li><code>@?</code> с путём, у которого есть фильтр: <code>'$.temp_c ? (@ &gt; 20)'</code>;</li>
+<li><code>@@</code> с предикатом целиком: <code>'$.temp_c &gt; 20'</code>.</li>
+</ul>
+<p>Рабочий пример на два условия к документу сразу — жарко и при этом потерян
+сигнал GPS. Телеметрия лежит за тридцать суток, с 20 июля по 18 августа,
+и условие на обычную колонку <code>recorded_at</code> оставляет из них последние,
+18 августа. <code>TIMESTAMPTZ '2026-08-18 00:00:00+00'</code> — момент времени: имя типа
+перед строкой, <code>+00</code> — часовой пояс UTC. Подробно время разбирает узел <a class="xref" href="../2-sql/2.4-dates.html">2.4</a>
+части «Сложные запросы».</p>
+<pre><code class="language-sql">SELECT telemetry_id, drone_id,
+       metrics -&gt;&gt; 'temp_c'  AS temp_c,
+       metrics -&gt;&gt; 'wind_ms' AS wind_ms,
+       metrics -&gt;&gt; 'gps_fix' AS gps_fix
+FROM drone_telemetry
+WHERE metrics @? '$.temp_c ? (@ &gt; 24)'
+  AND metrics @@ '$.gps_fix == false'
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+----------+--------+---------+---------+
+| telemetry_id | drone_id | temp_c | wind_ms | gps_fix |
++--------------+----------+--------+---------+---------+
+|          100 |        4 | 26.0   | 1.0     | false   |
+|          115 |        3 | 28.0   | 2.2     | false   |
+|          130 |        2 | 30.0   | 3.4     | false   |
+|          145 |        1 | 32.0   | 4.6     | false   |
+|          261 |        5 | 25.0   | 5.1     | false   |
+|          276 |        4 | 27.0   | 6.3     | false   |
+|          291 |        3 | 29.0   | 7.5     | false   |
+|          306 |        2 | 31.0   | 8.7     | false   |
++--------------+----------+--------+---------+---------+</code></pre>
+<p>Обратите внимание на <code>==</code> в предикате: внутри <code>jsonpath</code> равенство пишется
+двумя знаками, как в языках программирования, а не одним, как в SQL.</p>
+<p>Есть и вторая причина отбирать строки на языке путей: условие на равенство,
+такое как <code>metrics @@ '$.gps_fix == false'</code> выше, сервер умеет проверять
+по индексу на всей документной колонке, не разбирая каждый документ (индексы —
+узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> части «Транзакции и индексы»).</p>
+<p>Сортировка чинится проще — достаточно сортировать по <code>-&gt;</code>, а не по <code>-&gt;&gt;</code>,
+потому что значения <code>jsonb</code> сравниваются между собой по типу, и числа
+сравниваются как числа:</p>
+<pre><code class="language-sql">SELECT event_id, event_type, payload -&gt;&gt; 'latency_ms' AS latency_ms
+FROM events
+ORDER BY payload -&gt; 'latency_ms' DESC NULLS LAST, event_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+----------+----------------+------------+
+| event_id |   event_type   | latency_ms |
++----------+----------------+------------+
+|      202 | module_view    | 254        |
+|      261 | support_ticket | 253        |
+|      320 | catalog_view   | 252        |
+|      159 | support_ticket | 251        |
+|      218 | catalog_view   | 250        |
++----------+----------------+------------+</code></pre>
+<p><code>NULLS LAST</code> из узла <a class="xref" href="../1-core/1.1-order-limit.html">1.1</a> здесь не для красоты: документ без поля даёт <code>NULL</code>,
+а <code>NULL</code> при убывании встаёт первым — в журнале с плавающим составом «топ
+медленных» открылся бы строками без поля. В <code>events</code> поле есть у всех, поэтому
+рамка с <code>NULLS LAST</code> и без него одна и та же.</p>
+<p><strong>Число для арифметики — приведением.</strong> Отсортировать и отфильтровать по числу
+из документа можно, не вынимая его, а <strong>сложить</strong> — нет: <code>sum</code> и <code>avg</code>
+значения <code>jsonb</code> не принимают. Число вынимают стрелкой <code>-&gt;&gt;</code> и приводят
+к числовому типу двойным двоеточием из узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a>:
+<code>(payload -&gt;&gt; 'latency_ms')::int</code>. Тот же фильтр отчёта, записанный
+приведением, даёт тот же ответ, что и <code>jsonpath</code>:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM events
+        WHERE payload @? '$.latency_ms ? (@ &gt; 100)')  AS by_jsonpath,
+       (SELECT count(*) FROM events
+        WHERE (payload -&gt;&gt; 'latency_ms')::int &gt; 100) AS by_cast;</code></pre>
+<pre><code class="language-text">+-------------+---------+
+| by_jsonpath | by_cast |
++-------------+---------+
+|        1448 |    1448 |
++-------------+---------+</code></pre>
+<p>Теперь задержку можно и считать — например, сумму и среднюю по типам событий,
+чего отчёт из тикета не умел вовсе:</p>
+<pre><code class="language-sql">SELECT event_type,
+       count(*)                                       AS events,
+       sum((payload -&gt;&gt; 'latency_ms')::int)           AS total_ms,
+       round(avg((payload -&gt;&gt; 'latency_ms')::int), 1) AS avg_ms
+FROM events
+GROUP BY event_type
+ORDER BY avg_ms DESC, event_type;</code></pre>
+<pre><code class="language-text">+----------------+--------+----------+--------+
+|   event_type   | events | total_ms | avg_ms |
++----------------+--------+----------+--------+
+| support_ticket |     74 |    10707 |  144.7 |
+| module_view    |    339 |    45398 |  133.9 |
+| catalog_view   |    467 |    61725 |  132.2 |
+| checkout_start |    442 |    57593 |  130.3 |
+| signup         |    291 |    37809 |  129.9 |
+| add_to_cart    |    209 |    26682 |  127.7 |
+| purchase       |    394 |    50027 |  127.0 |
++----------------+--------+----------+--------+</code></pre>
+<p>Поле, которого в документе нет, после приведения даёт <code>NULL</code>, а <code>sum</code> и <code>avg</code>
+пустоту пропускают: отчёт не упадёт, но посчитан будет по меньшему числу
+событий. Здесь <code>latency_ms</code> есть у всех 2216 событий — это показала карта
+в разделе <a class="xref" href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>; в незнакомой колонке рядом с суммой ставят <code>count(*)</code> и число
+непустых значений.</p>
+<p>Пустота бывает и внутри документа — <code>null</code> из JSON (раздел <a class="xref" href="#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3</a>). <code>-&gt;&gt;</code> отдаёт
+его обычным <code>NULL</code>, и приведение получает уже пустоту. Приводить можно и само
+значение <code>jsonb</code>, взятое <code>-&gt;</code>, без перевода в текст. Тогда <code>null</code> из документа
+становится <code>NULL</code> у числовых типов и у <code>boolean</code>, а к <code>text</code> приводится строкой
+<code>null</code>, а не пустотой:</p>
+<pre><code class="language-sql">SELECT (jsonb '{"latency_ms": null}' -&gt; 'latency_ms')::int IS NULL  AS int_is_null,
+       (jsonb '{"latency_ms": null}' -&gt; 'latency_ms')::text         AS as_text,
+       (jsonb '{"latency_ms": null}' -&gt; 'latency_ms')::text IS NULL AS text_is_null;</code></pre>
+<pre><code class="language-text">+-------------+---------+--------------+
+| int_is_null | as_text | text_is_null |
++-------------+---------+--------------+
+| t           | null    | f            |
++-------------+---------+--------------+</code></pre>
+<p>Строка <code>null</code> из последних двух колонок — та же ловушка, что <code>-&gt;</code> и <code>IS NULL</code>
+в разделе <a class="xref" href="#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3</a>: проверка на пустоту её не видит. Текст из документа вынимают
+<code>-&gt;&gt;</code>, а не приведением <code>-&gt;</code> к <code>text</code>.</p>
+<p>У приведения есть и обратная сторона, о которой лучше узнать сейчас, чем ночью
+на настоящей загрузке. Версия приложения в событии 3 — <code>3.5.0</code> (раздел <a class="xref" href="#621-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA">6.2.1</a>):</p>
+<pre><code class="language-sql">SELECT (payload -&gt;&gt; 'app_version')::int AS v
+FROM events
+WHERE event_id = 3;</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type integer: "3.5.0"</code></pre>
+<p>Приведение проверяет каждое значение, и одна негодная строка роняет весь
+запрос. В документной колонке это не редкость: поле называется одинаково,
+а формат у разных версий приложения разный. Условие на языке путей на таком
+значении не падает: <code>3.5.0</code> для него просто не число, сравнение с числом
+не выполняется, и строка в отбор не попадает. Отсюда разделение труда:
+строки отбирают <code>jsonpath</code>, а к числу приводят поле, про которое известно, что
+в нём число, — как <code>latency_ms</code> по карте раздела <a class="xref" href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>.</p>
+<p>Та же терпимость оборачивается ловушкой с другой стороны: строка «150» для языка
+путей тоже не число. Запиши приложение задержку строкой — и условие молча
+её не отберёт: та же тихая ошибка, что у <code>-&gt;&gt;</code> в начале раздела:</p>
+<pre><code class="language-sql">SELECT jsonb '{"latency_ms": 150}'   @? '$.latency_ms ? (@ &gt; 100)'           AS number_150,
+       jsonb '{"latency_ms": "150"}' @? '$.latency_ms ? (@ &gt; 100)'           AS text_150,
+       jsonb '{"latency_ms": "150"}' @? '$.latency_ms ? (@.double() &gt; 100)' AS text_150_double;</code></pre>
+<pre><code class="language-text">+------------+----------+-----------------+
+| number_150 | text_150 | text_150_double |
++------------+----------+-----------------+
+| t          | f        | t               |
++------------+----------+-----------------+</code></pre>
+<p>Метод <code>.double()</code> приводит строку к числу внутри пути (так же работает метод
+<code>.number()</code>), а на негодной строке вроде <code>3.5.0</code> условие не падает: такая
+строка просто не попадает в отбор. Поэтому порядок такой: сначала карта
+ключей — какие типы у поля на самом деле (раздел <a class="xref" href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>), — потом условие,
+а после отбора — сверка с общим числом строк (раздел <a class="xref" href="#628-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.2.8</a>).</p>
+<h2 id="626-поиск-по-документу">6.2.6 Поиск по документу</h2>
+<p>Кроме условий на отдельное поле, у <code>jsonb</code> есть операторы, работающие
+с документом целиком.</p>
+<p><code>@&gt;</code> — «содержит»: проверяет, что документ включает указанный фрагмент.
+Ищем два фрагмента сразу среди замеров последних суток — 18 августа:</p>
+<pre><code class="language-sql">SELECT t.telemetry_id, d.serial_no, t.metrics
+FROM drone_telemetry AS t
+JOIN drones AS d ON d.drone_id = t.drone_id
+WHERE (t.metrics @&gt; '{"gps_fix": false, "temp_c": -5.0}'
+       OR t.metrics @&gt; '{"motors_rpm": [3491]}')
+  AND t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+-------------+--------------------------------------------------------------------------------------------+
+| telemetry_id |  serial_no  |                                          metrics                                           |
++--------------+-------------+--------------------------------------------------------------------------------------------+
+|          321 | DR-MSK-0001 | {"temp_c": -5.0, "gps_fix": false, "wind_ms": 0.9, "motors_rpm": [3264, 3306, 3348, 3432]} |
+|          400 | DR-NSK-0003 | {"temp_c": 22.0, "gps_fix": true, "wind_ms": 7.6, "motors_rpm": [3291, 3341, 3391, 3491]}  |
++--------------+-------------+--------------------------------------------------------------------------------------------+</code></pre>
+<p>Второй фрагмент показывает важную особенность: <code>'{"motors_rpm": [3491]}'</code>
+означает не «массив равен <code>[3491]</code>», а «массив <strong>содержит</strong> 3491». Для массивов
+внутри документа <code>@&gt;</code> проверяет вхождение, а не равенство.</p>
+<p><code>?</code> — «есть ли такой ключ», <code>?&amp;</code> — «есть ли все перечисленные», <code>?|</code> — «есть ли
+хоть один».</p>
+<pre><code class="language-sql">SELECT e.event_type,
+       count(*) AS events_total,
+       sum(CASE WHEN e.payload ? 'app_version' THEN 1 ELSE 0 END) AS has_version,
+       sum(CASE WHEN e.payload ?&amp; ARRAY['device', 'latency_ms'] THEN 1 ELSE 0 END) AS has_both,
+       sum(CASE WHEN e.payload ?| ARRAY['app_version', 'build_no'] THEN 1 ELSE 0 END) AS has_any
+FROM events AS e
+GROUP BY e.event_type
+ORDER BY has_version, e.event_type;</code></pre>
+<pre><code class="language-text">+----------------+--------------+-------------+----------+---------+
+|   event_type   | events_total | has_version | has_both | has_any |
++----------------+--------------+-------------+----------+---------+
+| support_ticket |           74 |           0 |       74 |       0 |
+| add_to_cart    |          209 |         209 |      209 |     209 |
+| module_view    |          339 |         266 |      339 |     266 |
+| signup         |          291 |         291 |      291 |     291 |
+| catalog_view   |          467 |         394 |      467 |     394 |
+| purchase       |          394 |         394 |      394 |     394 |
+| checkout_start |          442 |         442 |      442 |     442 |
++----------------+--------------+-------------+----------+---------+</code></pre>
+<p>Такой запрос — готовый отчёт о полноте данных. Первая строка сразу говорит
+разработчику: обращения в поддержку версию приложения не передают вовсе.</p>
+<p>Ещё пример на <code>jsonpath</code>, теперь с соединением по всей цепочке справочников —
+где именно дроны работали на морозе:</p>
+<pre><code class="language-sql">SELECT h.city,
+       count(*) AS frost_rows,
+       count(DISTINCT d.drone_id) AS drones_affected
+FROM drone_telemetry AS t
+JOIN drones AS d ON d.drone_id = t.drone_id
+JOIN hubs  AS h ON h.hub_id  = d.hub_id
+WHERE t.metrics @? '$.temp_c ? (@ &lt; 0)'
+GROUP BY h.city
+ORDER BY frost_rows DESC, h.city;</code></pre>
+<pre><code class="language-text">+-----------------+------------+-----------------+
+|      city       | frost_rows | drones_affected |
++-----------------+------------+-----------------+
+| Москва          |        597 |               6 |
+| Санкт-Петербург |        397 |               4 |
+| Екатеринбург    |        295 |               3 |
+| Новосибирск     |        291 |               3 |
++-----------------+------------+-----------------+</code></pre>
+<h2 id="627-массивы">6.2.7 Массивы</h2>
+<p>Массив — вторая форма «многого в одном значении». В отличие от документа,
+элементы массива однотипны, и работать с ним проще.</p>
+<p>В схеме «Меридиана» колонок-массивов нет ни одной, и это удачно для учёбы:
+массив придётся построить самому, а потом разобрать обратно.</p>
+<p>Собирает массив агрегат <code>array_agg</code>, и ему можно задать порядок прямо внутри:</p>
+<pre><code class="language-sql">SELECT city, array_agg(code ORDER BY code) AS hub_codes
+FROM hubs
+GROUP BY city
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------------+------------------------------------+
+|      city       |             hub_codes              |
++-----------------+------------------------------------+
+| Екатеринбург    | {EKB-URAL,EKB-VIZ}                 |
+| Москва          | {MSK-CENTRAL,MSK-SOUTH}            |
+| Новосибирск     | {NSK-ACADEM,NSK-SIBERIA}           |
+| Санкт-Петербург | {SPB-NEVSKY,SPB-NORTH,SPB-VASILEO} |
++-----------------+------------------------------------+</code></pre>
+<p>Фигурные скобки — это то, как PostgreSQL печатает массив. Обратите внимание
+на <code>ORDER BY</code> внутри агрегата: без него порядок элементов не определён,
+а элементы массива, в отличие от строк таблицы, нумеруются.</p>
+<p>К элементам обращаются по номеру — <strong>с единицы</strong>, не с нуля, как в документах:</p>
+<pre><code class="language-sql">WITH by_city AS (
+    SELECT city, array_agg(code ORDER BY code) AS codes
+    FROM hubs
+    GROUP BY city
+)
+SELECT city,
+       array_length(codes, 1) AS len,
+       cardinality(codes)     AS card,
+       codes[1]               AS first_code,
+       codes[1:2]             AS first_two,
+       codes[3]               AS third,
+       codes[3:9]             AS tail,
+       array_length(codes[3:9], 1) AS tail_len,
+       cardinality(codes[3:9])     AS tail_card
+FROM by_city
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------------+-----+------+-------------+--------------------------+-------------+---------------+----------+-----------+
+|      city       | len | card | first_code  |        first_two         |    third    |     tail      | tail_len | tail_card |
++-----------------+-----+------+-------------+--------------------------+-------------+---------------+----------+-----------+
+| Екатеринбург    |   2 |    2 | EKB-URAL    | {EKB-URAL,EKB-VIZ}       |             | {}            |          |         0 |
+| Москва          |   2 |    2 | MSK-CENTRAL | {MSK-CENTRAL,MSK-SOUTH}  |             | {}            |          |         0 |
+| Новосибирск     |   2 |    2 | NSK-ACADEM  | {NSK-ACADEM,NSK-SIBERIA} |             | {}            |          |         0 |
+| Санкт-Петербург |   3 |    3 | SPB-NEVSKY  | {SPB-NEVSKY,SPB-NORTH}   | SPB-VASILEO | {SPB-VASILEO} |        1 |         1 |
++-----------------+-----+------+-------------+--------------------------+-------------+---------------+----------+-----------+</code></pre>
+<p>Три наблюдения, каждое из которых экономит вечер отладки.</p>
+<p><strong>Обращение за границу массива даёт <code>NULL</code>, а не ошибку.</strong> Третьего кода
+в двухэлементном массиве нет — колонка <code>third</code> пуста.</p>
+<p><strong>Срез за границей даёт пустой массив <code>{}</code>, а не <code>NULL</code>.</strong> Пустой массив
+и отсутствие массива — разные вещи.</p>
+<p><strong><code>array_length</code> от пустого массива возвращает <code>NULL</code>, а <code>cardinality</code> — ноль.</strong>
+Отсюда правило: если нужно число элементов, берите <code>cardinality</code>, иначе
+арифметика с пустым массивом даст <code>NULL</code>.</p>
+<p>Обратная операция — <code>unnest</code>: массив снова становится строками.</p>
+<pre><code class="language-sql">WITH by_city AS (
+    SELECT city, array_agg(code ORDER BY code) AS codes
+    FROM hubs
+    GROUP BY city
+)
+SELECT b.city, c.code
+FROM by_city AS b CROSS JOIN unnest(b.codes) AS c(code)
+WHERE c.code LIKE 'SPB%'
+ORDER BY c.code;</code></pre>
+<pre><code class="language-text">+-----------------+-------------+
+|      city       |    code     |
++-----------------+-------------+
+| Санкт-Петербург | SPB-NEVSKY  |
+| Санкт-Петербург | SPB-NORTH   |
+| Санкт-Петербург | SPB-VASILEO |
++-----------------+-------------+</code></pre>
+<p>Здесь произошло кое-что, чего в обычном SQL быть не может: функция в <code>FROM</code>
+обратилась к колонке <code>b.codes</code> <strong>соседнего элемента того же <code>FROM</code></strong>. Как это
+устроено и где у приёма граница — в следующем узле, 6.3.</p>
+<p>Операторы массивов повторяют логику документов: <code>@&gt;</code> — содержит все
+перечисленные, <code>&amp;&amp;</code> — пересекается хотя бы одним, <code>||</code> — склейка.</p>
+<pre><code class="language-sql">WITH cat AS (
+    SELECT c.name AS category,
+           array_agg(m.article ORDER BY m.article) AS articles
+    FROM neuromodules AS m
+    JOIN module_categories AS c ON c.category_id = m.category_id
+    GROUP BY c.name
+)
+SELECT category,
+       articles,
+       articles @&gt; ARRAY['NM-2001','NM-2003'] AS has_both,
+       articles &amp;&amp; ARRAY['NM-1001','NM-4003'] AS has_any,
+       articles || ARRAY['NM-0000']           AS plus_draft
+FROM cat
+ORDER BY category;</code></pre>
+<pre><code class="language-text">+---------------------------+-----------------------------------+----------+---------+-------------------------------------------+
+|         category          |             articles              | has_both | has_any |                plus_draft                 |
++---------------------------+-----------------------------------+----------+---------+-------------------------------------------+
+| Аккумуляторы              | {NM-7001,NM-7002,NM-7003}         | f        | f       | {NM-7001,NM-7002,NM-7003,NM-0000}         |
+| Базовые импланты          | {NM-1001,NM-1002,NM-1003}         | f        | t       | {NM-1001,NM-1002,NM-1003,NM-0000}         |
+| Зрение                    | {NM-4001,NM-4002,NM-4003}         | f        | t       | {NM-4001,NM-4002,NM-4003,NM-0000}         |
+| Крепления                 | {NM-9001,NM-9002}                 | f        | f       | {NM-9001,NM-9002,NM-0000}                 |
+| Медицинские импланты      | {NM-3001,NM-3002,NM-3003}         | f        | f       | {NM-3001,NM-3002,NM-3003,NM-0000}         |
+| Преобразователи           | {NM-8001}                         | f        | f       | {NM-8001,NM-0000}                         |
+| Профессиональные импланты | {NM-2001,NM-2002,NM-2003,NM-2004} | t        | f       | {NM-2001,NM-2002,NM-2003,NM-2004,NM-0000} |
+| Слух                      | {NM-5001,NM-5002}                 | f        | f       | {NM-5001,NM-5002,NM-0000}                 |
+| Тактильные модули         | {NM-6001,NM-6002,NM-6003}         | f        | f       | {NM-6001,NM-6002,NM-6003,NM-0000}         |
++---------------------------+-----------------------------------+----------+---------+-------------------------------------------+</code></pre>
+<p>И наконец, самое частое применение массива в повседневных запросах —
+<code>= ANY(...)</code> вместо перечисления через <code>IN</code>:</p>
+<pre><code class="language-sql">SELECT article, title, price
+FROM neuromodules
+WHERE article = ANY(ARRAY['NM-2001','NM-4003','NM-9002'])
+  AND price &gt; ALL(ARRAY[5000, 6000])
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+-------------------------+-----------+
+| article |          title          |   price   |
++---------+-------------------------+-----------+
+| NM-2001 | Кортекс-5 Про           | 184900.00 |
+| NM-4003 | Оптик-4 Телескоп        |  89400.00 |
+| NM-9002 | Крепление КР-5 Височное |   6150.00 |
++---------+-------------------------+-----------+</code></pre>
+<p><code>ANY</code> и <code>ALL</code> знакомы по разделу <a class="xref" href="../2-sql/2.3-subqueries-cte.html#235-any-%D0%B8-all">2.3.5</a>, где справа стоял подзапрос. Вторая
+их форма — массив: <code>= ANY(ARRAY[…])</code> даёт то же, что <code>IN (…)</code> из узла <a class="xref" href="../1-core/1.2-where.html">1.2</a>,
+а <code>&gt; ALL(ARRAY[…])</code> — «больше каждого элемента». Но <code>ANY</code> принимает <strong>одно
+значение</strong> — массив, а <code>IN</code> требует перечисления. В прикладном коде это
+решающее различие: массив передаётся параметром, список — нет.</p>
+<p>Массив, пришедший параметром, собран не вами, и порядок в нём такой, какой дало
+приложение. Упорядочить его можно и знакомыми средствами — развернуть <code>unnest</code> и
+собрать заново <code>array_agg</code> с <code>ORDER BY</code>, — но для этого есть и функции над
+готовым массивом:</p>
+<pre><code class="language-sql">SELECT array_sort(ARRAY['NM-9002', 'NM-2001', 'NM-4003'])       AS ascending,
+       array_sort(ARRAY['NM-9002', 'NM-2001', 'NM-4003'], true) AS descending,
+       array_reverse(ARRAY['NM-9002', 'NM-2001', 'NM-4003'])    AS reversed;</code></pre>
+<pre><code class="language-text">+---------------------------+---------------------------+---------------------------+
+|         ascending         |        descending         |         reversed          |
++---------------------------+---------------------------+---------------------------+
+| {NM-2001,NM-4003,NM-9002} | {NM-9002,NM-4003,NM-2001} | {NM-4003,NM-2001,NM-9002} |
++---------------------------+---------------------------+---------------------------+</code></pre>
+<p><code>array_sort</code> упорядочивает элементы по возрастанию, а со вторым аргументом
+<code>true</code> — по убыванию; пустые элементы она ставит так же, как <code>ORDER BY</code>:
+в конец при возрастании и в начало при убывании. <code>array_reverse</code> ничего
+не сравнивает, она только читает массив с конца — в третьей колонке это видно:
+перевёрнут исходный порядок, а не отсортированный.</p>
+<h2 id="628-разбор-ошибок">6.2.8 Разбор ошибок</h2>
+<p>Особенность этой темы в том, что <strong>самые дорогие ошибки не дают ошибки</strong>.
+Начнём с них.</p>
+<p><strong>Тихий <code>NULL</code> вместо ошибки.</strong></p>
+<pre><code class="language-sql">SELECT payload -&gt; 'latency_ms' -&gt; 'value' IS NULL AS silent_null
+FROM events
+LIMIT 1;</code></pre>
+<pre><code class="language-text">+-------------+
+| silent_null |
++-------------+
+| t           |
++-------------+</code></pre>
+<p><code>latency_ms</code> — число, у него нет и не может быть поля <code>value</code>. Сервер
+не возражает: возвращает <code>NULL</code> и идёт дальше. То же самое произойдёт
+при обращении за границу массива и при опечатке в имени поля.</p>
+<p>Отсюда единственная работающая привычка: <strong>при работе с документами
+результат проверяют по числу строк</strong>. Отчёт вернул подозрительно много или
+подозрительно мало — сначала проверьте условие на документ, а уже потом ищите
+ошибку в бизнес-логике. Инцидент из тикета обнаружили бы в первый же день,
+если бы кто-нибудь сравнил 2204 с общим числом 2216.</p>
+<p><strong>Функция, которой нужен документ определённого вида, строже оператора.</strong></p>
+<pre><code class="language-sql">SELECT jsonb_array_elements(payload) FROM events LIMIT 1;</code></pre>
+<pre><code class="language-text">ERROR:  22023: cannot extract elements from an object</code></pre>
+<p>Здесь PostgreSQL молчать не стал: <code>payload</code> — это объект, а разворачивать его
+просят как массив. Строгость здесь не от того, что это функция:
+<code>jsonb_array_elements</code> требует массив и падает на объекте. На отсутствующее
+поле та же функция ответит так же молча, как оператор, — пустым результатом.
+Поэтому проверку по числу строк она не заменяет.</p>
+<p><strong>Опечатка внутри пути.</strong> Тот же запрос из раздела <a class="xref" href="#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>, в котором потеряно
+одно число:</p>
+<pre><code class="language-sql">SELECT count(*) FROM events WHERE payload @? '$.latency_ms ? (@ &gt; )';</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error at or near ")" of jsonpath input</code></pre>
+<p>Код <code>42601</code> — тот же, что при опечатке в самом SQL. Отличает его хвост:
+<strong><code>of jsonpath input</code></strong>. Сервер сообщает, что разобрал запрос до конца
+и споткнулся уже внутри кавычек — в выражении на другом языке. Отсюда
+привычка: если пришёл <code>42601</code>, сначала прочитайте хвост сообщения, а уже
+потом ищите пропущенную запятую в списке выборки.</p>
+<p>Для читателя здесь и вторая новость: строка в кавычках — не просто строка.
+Сервер разбирает её как выражение <code>jsonpath</code> и требует того же порядка,
+что и от SQL.</p>
+<p><strong>Функция, возвращающая множество, не может стоять в условии.</strong></p>
+<pre><code class="language-sql">SELECT * FROM drones WHERE unnest(ARRAY[1, 2, 3]) = 1;</code></pre>
+<pre><code class="language-text">ERROR:  0A000: set-returning functions are not allowed in WHERE
+LINE 1: SELECT * FROM drones WHERE unnest(ARRAY[1, 2, 3]) = 1;
+                                   ^</code></pre>
+<p>Это принципиальный запрет, а не придирка разбора: <code>WHERE</code> ожидает одно
+логическое значение на строку, а <code>unnest</code> возвращает множество строк.
+Законных мест два: <code>FROM</code> (как в разделе <a class="xref" href="#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>) и список выборки (как
+<code>jsonb_array_elements</code> в примере выше). Условие «хотя бы один элемент» пишут
+не через развёртку, а через <code>= ANY(массив)</code> — массив там остаётся одним
+значением.</p>
+<h2 id="629-проверьте-себя">6.2.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/6.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Во фрагменте ниже обороты стоят в обратном порядке, и их
+меньше, чем моторов у дрона. Найдёт ли запрос хоть один замер, и если
+найдёт, совпадёт ли массив оборотов в найденных строках с фрагментом?</p>
+<pre><code class="language-sql">SELECT telemetry_id, metrics -&gt; 'motors_rpm' AS motors
+FROM drone_telemetry
+WHERE metrics @&gt; '{"motors_rpm": [3212, 3204]}'
+ORDER BY telemetry_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Запрос ниже должен показать обороты последнего, четвёртого
+мотора у замеров 1, 2 и 3. Колонка пуста, а сервер не возразил. В чём
+ошибка и как взять последний элемент, не зная длины массива?</p>
+<pre><code class="language-sql">SELECT telemetry_id, metrics -&gt; 'motors_rpm' -&gt; 4 AS motor_4
+FROM drone_telemetry
+WHERE telemetry_id IN (1, 2, 3)
+ORDER BY telemetry_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Сколько событий передают версию приложения, можно узнать
+без оператора <code>?</code> и без <code>CASE</code> — правилом узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a>. Каким, и разойдутся ли
+вторая и третья колонки запроса?</p>
+<pre><code class="language-sql">SELECT count(*)                         AS total,
+       count(payload -&gt;&gt; 'app_version') AS by_text,
+       count(payload -&gt;  'app_version') AS by_jsonb
+FROM events;</code></pre>
+<p><a href="../../solutions/6.2.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="6210-задачи">6.2.10 Задачи</h2>
+<ol>
+<li>Постройте карту ключей для <code>drone_telemetry.metrics</code>: какие поля есть,
+какого они типа и в скольких записях встречаются. Сравните с картой
+для <code>events.payload</code> — чем принципиально отличаются эти две колонки?
+Контроль: 4 строки; у <code>wind_ms</code> — <code>number</code>.</li>
+<li>Найдите записи телеметрии, где скорость ветра больше 8 м/с. Сделайте это
+правильно и сделайте это через <code>-&gt;&gt;</code> — сравните числа и объясните разницу.</li>
+<li>Соберите по каждой категории массив названий модулей и найдите категории,
+где больше двух модулей, не пользуясь <code>count</code>. Контроль: 6 строк.</li>
+<li>Найдите события, у которых нет поля <code>app_version</code>, и посчитайте их долю
+по типам событий. Контроль: 7 строк; у «module_view» — 73.</li>
+<li>В INC-4471 число из документа сравнили как текст. Найдите по карте ключей
+<code>events.payload</code> тип события, у которого, кроме <code>latency_ms</code>, есть ещё одно
+числовое поле, и посчитайте события этого типа, где оно больше 99, — через
+<code>-&gt;&gt;</code> и на языке путей. Каким запросом-сторожем поймать такое сравнение
+сразу, ещё не зная правильного ответа?</li>
+<li>Отдел закупок прислал заявку на пополнение склада: артикулы <code>NM-2003</code>,
+<code>NM-4003</code>, <code>NM-6003</code>, <code>NM-7004</code>, <code>NM-9002</code> — перечень приходит одним
+значением, так его передаёт прикладной код. Выведите по заявке артикул,
+название модуля и остаток на складе; позиции, которых в каталоге нет,
+из отчёта пропадать не должны — закупке нужны именно они. Сравните
+с тем, что вернёт фильтр каталога по тому же перечню. Контроль: 5 строк.</li>
+<li>Разработчикам нужен отчёт о задержках по устройствам (поле <code>device</code>):
+число событий, средняя и наибольшая задержка в миллисекундах. Наибольшую
+посчитайте дважды — по числу и по тексту из <code>-&gt;&gt;</code> без приведения — и
+объясните, почему ответы разные. Контроль: 3 строки; у «terminal» — 254.</li>
+</ol>
+<h2 id="6211-коротко">6.2.11 Коротко</h2>
+<ul>
+<li><code>-&gt;</code> отдаёт значение документом, <code>-&gt;&gt;</code> — текстом: для показа и сравнения
+со строкой берут <code>-&gt;&gt;</code>, для шага внутрь документа — <code>-&gt;</code>; элементы
+массива в документе считают с нуля (раздел <a class="xref" href="#622-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B2%D0%B5-%D1%81%D1%82%D1%80%D0%B5%D0%BB%D0%BA%D0%B8-%D0%B8-%D0%BE%D0%BD%D0%B8-%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5">6.2.2</a>).</li>
+<li>Поле, которого нет, и поле с опечаткой в имени дают <code>NULL</code> без ошибки;
+<code>null</code> внутри документа от отсутствия ключа отличает <code>jsonb_typeof</code>, а что
+в колонке бывает, показывает карта ключей (разделы <a class="xref" href="#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3</a> и <a class="xref" href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>).</li>
+<li>Число из <code>-&gt;&gt;</code> — текст и сравнивается по алфавиту: условие на число пишут
+на языке путей (<code>@?</code>, <code>@@</code>), если карта ключей показала, что поле — число;
+для арифметики значение приводят к числу (разделы <a class="xref" href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a> и <a class="xref" href="#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>).</li>
+<li><code>@&gt;</code> проверяет, что документ содержит фрагмент, и для массива внутри
+документа это вхождение, а не равенство; <code>?</code>, <code>?&amp;</code> и <code>?|</code> спрашивают
+о ключах (раздел <a class="xref" href="#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6</a>).</li>
+<li>Массив собирает <code>array_agg</code> с <code>ORDER BY</code> внутри, разбирает <code>unnest</code>; номера
+элементов идут с единицы, число элементов надёжно даёт <code>cardinality</code>,
+а перечень одним значением проверяют через <code>= ANY</code> (раздел <a class="xref" href="#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>).</li>
+<li>Самые дорогие ошибки с документами не дают ошибки, поэтому результат
+сверяют с общим числом строк (раздел <a class="xref" href="#628-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.2.8</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Дважды за главу функция в <code>FROM</code> сослалась на соседа слева — в разделах <a class="xref" href="#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a> и
+<a class="xref" href="#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>, — и дважды объяснение откладывалось. Узел <strong><a class="xref" href="6.3-lateral-json-table.html">6.3</a> LATERAL и JSON_TABLE</strong> с
+него начинает, а затем раскладывает документ в строки и колонки с настоящими
+типами. Узел <a class="xref" href="6.6-partitioning.html">6.6</a> режет на секции по времени журнал телеметрии вместе с его
+документной колонкой.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="6.1-recursive.html">← 6.1 Иерархии</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.2.html">Решения задач</a> <a class="next" href="6.3-lateral-json-table.html">6.3 LATERAL и JSON_TABLE →</a></nav>
+</body>
+</html>

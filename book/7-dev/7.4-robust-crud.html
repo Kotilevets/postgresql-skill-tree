@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7.4 Надёжная запись: повтор транзакций и гонки — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="7.3-triggers-practice.html">← 7.3 Триггеры в деле</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/7.4.html">Решения задач</a> <a class="next" href="7.5-dev-monitoring.html">7.5 Наблюдение за приложением →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2276">Тикет MER-2276</a></li>
+<li><a href="#741-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%BE%D1%81%D1%82%D1%8C-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D0%BE%D0%B7%D0%B4%D0%B0%D0%B2%D0%B0%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8C">7.4.1 Идемпотентность: повтор не должен создавать вторую сущность</a></li>
+<li><a href="#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2 MERGE под одновременной вставкой</a></li>
+<li><a href="#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3 Потерянное обновление</a></li>
+<li><a href="#744-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-skip-locked">7.4.4 Очередь заданий: SKIP LOCKED</a></li>
+<li><a href="#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5 Не ждать вечно</a></li>
+<li><a href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6 Что повторять, а что нет</a></li>
+<li><a href="#747-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.4.7 Разбор ошибок</a></li>
+<li><a href="#748-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.4.8 Уборка</a></li>
+<li><a href="#749-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.4.9 Проверьте себя</a></li>
+<li><a href="#7410-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">7.4.10 Задачи</a></li>
+<li><a href="#7411-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">7.4.11 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="74-надёжная-запись-повтор-транзакций-и-гонки">7.4 Надёжная запись: повтор транзакций и гонки</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 7 · Разработка приложений → <strong>7.4</strong><br>
+<strong>Требует:</strong> <a href="../4-tx/4.2-locks-isolation.html">4.2</a>, <a href="../4-tx/4.3-indexes-explain.html">4.3</a>, <a href="../2-sql/2.3-subqueries-cte.html">2.3</a><br>
+<strong>Открывает:</strong> <a href="7.5-dev-monitoring.html">7.5</a> Наблюдение за приложением; <a href="7.6-app-sql.html">7.6</a> Драйвер<br>
+<strong>Навыки узла:</strong> идемпотентность через <code>ON CONFLICT</code> · флаг вставки через
+<code>RETURNING old</code> · <code>MERGE</code> под одновременной вставкой · атомарное изменение ·
+<code>FOR UPDATE SKIP LOCKED</code> · <code>NOWAIT</code> · <code>lock_timeout</code> · <code>statement_timeout</code> ·
+политика повторов</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2276">Тикет MER-2276</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2276
+ОТ:         Техлид мобильного приложения
+КОМУ:       Backend-разработчик
+ПРИОРИТЕТ:  критический
+
+Три инцидента с распродажи, все три — не в коде бизнес-логики.
+
+1. Клиенты в метро жмут «Оформить» дважды: приложение не дождалось
+   ответа и повторило запрос. Получили 84 дубля заказов за час.
+2. Остаток модуля NM-2002 не сходится с продажами. По журналу — два
+   заказа в одну секунду, оба увидели «на складе 6», а списалась
+   одна штука.
+3. Фоновый обработчик доставок в четыре потока: три потока стояли
+   и ждали, работал один. При этом запросы висели по 40 секунд,
+   приложение отваливалось по своему тайм-ауту, а база продолжала
+   их выполнять.
+
+Логика везде правильная. Ломается на одновременности.</code></pre>
+<p>До сих пор одновременность была опытом на двух сессиях (узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>). Приложение
+живёт в ней постоянно: одну и ту же строку одновременно трогают десятки
+соединений, а сеть между приложением и базой в любой момент может оборваться.</p>
+<p>Этот узел — про код, который остаётся правильным в этих условиях.</p>
+<h2 id="741-идемпотентность-повтор-не-должен-создавать-вторую-сущность">7.4.1 Идемпотентность: повтор не должен создавать вторую сущность</h2>
+<p>Первый инцидент. Приложение отправило запрос, ответ не дошёл, приложение
+повторило. С точки зрения базы это два одинаковых запроса, и она
+выполнит оба.</p>
+<p>Лечится не на стороне сети, а на стороне данных: у операции должен быть
+<strong>ключ, по которому повтор узнаётся</strong>. В «Меридиане» такой ключ у клиентов уже
+есть — <code>external_ref</code>, идентификатор из внешней CRM, объявленный <code>UNIQUE</code>.</p>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, phone, city, tier,
+                     is_active, registered_at)
+VALUES ('CRM-9001', 'Тестовый клиент', 'test@meridian.example',
+        '+70000000000', 'Москва', 'basic', true,
+        TIMESTAMPTZ '2026-08-25 10:00:00+03')
+ON CONFLICT (external_ref) DO UPDATE SET display_name = EXCLUDED.display_name
+RETURNING client_id, external_ref, old.client_id IS NULL AS создан;</code></pre>
+<pre><code class="language-text">+-----------+--------------+--------+
+| client_id | external_ref | создан |
++-----------+--------------+--------+
+|       301 | CRM-9001     | t      |
++-----------+--------------+--------+</code></pre>
+<p><code>old</code> в <code>RETURNING</code> — строка до изменения (узел <a class="xref" href="../3-write/3.1-dml.html">3.1</a>). Когда команда вставила
+клиента, прежней строки не было, и <code>old.client_id</code> пуст; когда сработала ветка
+<code>DO UPDATE</code>, там лежит найденный клиент. Повторяем ту же команду ещё раз —
+буквально ту же, как это сделало бы приложение при повторе:</p>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, phone, city, tier,
+                     is_active, registered_at)
+VALUES ('CRM-9001', 'Тестовый клиент', 'test@meridian.example',
+        '+70000000000', 'Москва', 'basic', true,
+        TIMESTAMPTZ '2026-08-25 10:00:00+03')
+ON CONFLICT (external_ref) DO UPDATE SET display_name = EXCLUDED.display_name
+RETURNING client_id, external_ref, old.client_id IS NULL AS создан;</code></pre>
+<pre><code class="language-text">+-----------+--------------+--------+
+| client_id | external_ref | создан |
++-----------+--------------+--------+
+|       301 | CRM-9001     | f      |
++-----------+--------------+--------+</code></pre>
+<p>Тот же <code>client_id</code>. Второй клиент не появился, а приложение получило тот же
+идентификатор, что и в первый раз, — именно это и означает слово
+«идемпотентно»: повтор не меняет состояния базы — второй сущности нет,
+идентификатор тот же. Флаг <code>создан</code> надёжно говорит, какой из вызовов создал
+строку, и годится для ответа приложению («создан» или «уже был») и для отчёта.
+Запускать по нему действие «один раз на клиента» — приветственное письмо,
+стартовый бонус — нельзя. Если потерялся ответ на первый вызов (инцидент 1),
+повтор получит <code>f</code>, и действие, которое приложение выполняет после ответа,
+не случится ни разу. Такое действие записывают в базу в той же транзакции,
+что и клиента, — например, строкой в очереди заданий (раздел <a class="xref" href="#744-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-skip-locked">7.4.4</a>): оно
+фиксируется вместе с клиентом или не фиксируется вовсе.</p>
+<pre><code class="language-sql">SELECT count(*) AS clients_now FROM clients;</code></pre>
+<pre><code class="language-text">+-------------+
+| clients_now |
++-------------+
+|         301 |
++-------------+</code></pre>
+<p>Триста исходных плюс один новый. Сколько бы раз приложение
+ни повторило запрос, число не изменится.</p>
+<p>Здесь есть ловушка, на которую попадаются почти все. Соблазнительно написать
+<code>DO NOTHING</code> вместо <code>DO UPDATE</code> — «ничего не делать, если уже есть». Но тогда
+при повторе команда <strong>не вернёт ни одной строки</strong>:</p>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, phone, city, tier,
+                     is_active, registered_at)
+VALUES ('CRM-9001', 'Тестовый клиент', 'test@meridian.example',
+        '+70000000000', 'Москва', 'basic', true,
+        TIMESTAMPTZ '2026-08-25 10:00:00+03')
+ON CONFLICT (external_ref) DO NOTHING
+RETURNING client_id;</code></pre>
+<pre><code class="language-text">+-----------+
+| client_id |
++-----------+
++-----------+</code></pre>
+<p>Ноль строк. Приложение, ожидающее <code>client_id</code> в ответе, получит пустоту
+и решит, что вставка не удалась, — хотя данные в базе в полном порядке.
+<code>DO NOTHING</code> годится там, где ответ не нужен (журналы, импорт); там, где
+приложению нужен идентификатор, пишут <code>DO UPDATE</code>, пусть даже присваивание
+в нём бессмысленно. Цена у него есть: он пишет новую версию строки, держит
+её блокировку до конца транзакции (раздел <a class="xref" href="../6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a> узла <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> части «Инженерия
+данных») и будит триггеры на <code>UPDATE</code> (см. узел <a class="xref" href="7.2-functions-triggers.html">7.2</a>). Без этой цены
+обходятся <code>DO NOTHING RETURNING</code> и, если строк ноль, <code>SELECT</code> по ключу — два
+обращения вместо одного.</p>
+<h2 id="742-merge-под-одновременной-вставкой">7.4.2 MERGE под одновременной вставкой</h2>
+<p>Второй способ сказать «вставь или обнови» вы видели в узле <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a> — <code>MERGE</code>:
+он сопоставляет строки источника с таблицей и для каждой выбирает ветку
+<code>WHEN MATCHED</code> или <code>WHEN NOT MATCHED</code>. В одиночку он делает то же, что
+<code>ON CONFLICT</code>, и его соблазнительно взять для регистрации клиента или загрузки
+модуля. Разница видна, только когда тот же ключ одновременно вставляет кто-то
+ещё.</p>
+<p>Сессия A добавляет в каталог новый модуль NM-7009 и ещё не зафиксировала
+транзакцию. Сессия B в это время загружает тот же артикул через <code>MERGE</code>:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] INSERT INTO neuromodules (category_id, article, title, generation, price,
+[A]                           stock_qty, is_certified, released_at)
+[A] VALUES (10, 'NM-7009', 'Ячейка-А96', 4, 1000.00, 1, true,
+[A]         DATE '2026-08-01');
+
+[B] MERGE INTO neuromodules AS n
+[B] USING (VALUES ('NM-7009', 2000.00, 5)) AS f (article, price, stock_qty)
+[B] ON n.article = f.article
+[B] WHEN MATCHED THEN UPDATE SET price = f.price, stock_qty = f.stock_qty
+[B] WHEN NOT MATCHED THEN
+[B]     INSERT (category_id, article, title, generation, price, stock_qty,
+[B]             is_certified, released_at)
+[B]     VALUES (10, f.article, 'Ячейка-А96', 4, f.price, f.stock_qty, true,
+[B]             DATE '2026-08-01');
+      ← B ждёт, чем закончится транзакция A
+
+[A] COMMIT;
+
+[B] ERROR:  23505: duplicate key value violates unique constraint "neuromodules_article_key"
+[B] DETAIL:  Key (article)=(NM-7009) already exists.
+[B] SELECT article, price, stock_qty FROM neuromodules WHERE article = 'NM-7009';
+[B] | article |  price  | stock_qty |
+[B] | NM-7009 | 1000.00 |         1 |</code></pre>
+<p>B ждала и всё равно проиграла. На <code>READ COMMITTED</code> каждая команда видит данные
+на момент своего начала (узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>), и <code>MERGE</code> сопоставляет строки источника
+с тем, что увидел в этот момент. Незафиксированной строки A он не видел, пары
+для NM-7009 не нашёл и отнёс строку к ветке <code>WHEN NOT MATCHED</code>.</p>
+<p>Вставка наткнулась в уникальном индексе (раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a>) на строку A с тем же
+артикулом и стала ждать, чем кончится её транзакция: откатись A — вставка B
+прошла бы. A зафиксировала, и вставка B нарушила <code>UNIQUE</code>. Заново сопоставлять
+строку после ожидания <code>MERGE</code> не умеет, и на ветку <code>WHEN MATCHED</code> она уже
+не попадёт. Данные B не записаны: в каталоге цена и остаток A.</p>
+<p>Та же гонка с <code>ON CONFLICT</code>, на другом новом артикуле — NM-7010:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] INSERT INTO neuromodules (category_id, article, title, generation, price,
+[A]                           stock_qty, is_certified, released_at)
+[A] VALUES (10, 'NM-7010', 'Ячейка-А120', 4, 1000.00, 1, true,
+[A]         DATE '2026-08-01');
+
+[B] INSERT INTO neuromodules (category_id, article, title, generation, price,
+[B]                           stock_qty, is_certified, released_at)
+[B] VALUES (10, 'NM-7010', 'Ячейка-А120', 4, 2000.00, 5, true,
+[B]         DATE '2026-08-01')
+[B] ON CONFLICT (article) DO UPDATE
+[B] SET price = EXCLUDED.price, stock_qty = EXCLUDED.stock_qty
+[B] RETURNING article, old.price AS было, new.price AS стало;
+      ← B ждёт, чем закончится транзакция A
+
+[A] COMMIT;
+
+[B] | article |  было   |  стало  |
+[B] | NM-7010 | 1000.00 | 2000.00 |</code></pre>
+<p>B тоже ждала, но после фиксации A не упала, а перешла на ветку <code>DO UPDATE</code>
+и обновила уже зафиксированную строку: <code>было</code> — цена, которую записала A.
+<code>ON CONFLICT</code> ищет конфликт по ключу до вставки и, наткнувшись на чужую
+незафиксированную строку, после ожидания ищет его заново. Поэтому на уровне
+изоляции по умолчанию, <code>READ COMMITTED</code>, он обещает ровно один из двух
+исходов — вставку или обновление — при любой одновременности.</p>
+<p>Отсюда правило для backend-кода:</p>
+<ul>
+<li>одновременные «вставь или обнови» по уникальному ключу — регистрация
+клиента, повтор запроса из приложения — пишут через <code>ON CONFLICT</code>;</li>
+<li><code>MERGE</code> — для пакетной сверки: загрузка прайса, ночная синхронизация
+с внешним каталогом, где таблицу в это время пишет один процесс и
+одновременность вы контролируете сами. Там он сильнее: несколько веток
+с условиями, удаление, сопоставление по любому условию, а не только
+по уникальному ключу. Как грузить им журнал окнами, показывает узел <a class="xref" href="../6-data/6.7-etl.html">6.7</a>
+части «Инженерия данных» (раздел <a class="xref" href="../6-data/6.7-etl.html#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>);</li>
+<li>если <code>MERGE</code> всё же идёт наперегонки со вставками, его <code>23505</code> перехватывают
+и повторяют транзакцию целиком (раздел <a class="xref" href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>): при повторе строка уже видна,
+и <code>MERGE</code> пойдёт по ветке <code>WHEN MATCHED</code>. Число попыток ограничивают
+так же, как для прочих кодов раздела <a class="xref" href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>.</li>
+</ul>
+<p>Обе расшифровки зафиксировали по модулю; их убирает раздел <a class="xref" href="#748-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.4.8</a>.</p>
+<h2 id="743-потерянное-обновление">7.4.3 Потерянное обновление</h2>
+<p>Второй инцидент, самый дорогой. Обработчик заказа делает то, что кажется
+очевидным: прочитать остаток, вычесть, записать.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT stock_qty AS "A прочитал" FROM neuromodules WHERE module_id = 5;
+[A] | A прочитал |
+[A] |          6 |
+
+[B] BEGIN;
+[B] SELECT stock_qty AS "B прочитал" FROM neuromodules WHERE module_id = 5;
+[B] | B прочитал |
+[B] |          6 |
+
+[A] UPDATE neuromodules SET stock_qty = 5 WHERE module_id = 5;
+[A] COMMIT;
+
+[B] UPDATE neuromodules SET stock_qty = 5 WHERE module_id = 5;
+[B] COMMIT;
+
+[B] SELECT stock_qty AS "итог на складе" FROM neuromodules WHERE module_id = 5;
+[B] | итог на складе |
+[B] |              5 |</code></pre>
+<p>Продано два модуля, списан один. Обе транзакции отработали без ошибок,
+обе «правы»: каждая прочитала 6 и записала 5. Это классическое <strong>потерянное
+обновление</strong> из узла <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>, и заметьте — ни одной ошибки в журнале не будет.</p>
+<p>Ошибка в самой схеме работы: значение прочитано в приложении, вычислено
+в приложении и записано как готовое число. Между чтением и записью прошло
+время, за которое мир изменился.</p>
+<p>Обе транзакции зафиксированы, и в базе теперь остаток 5. Вернём исходные
+шесть готовым числом — это возврат данных, а не приём из урока, — чтобы
+следующая расшифровка началась с того же числа, что и эта:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 6 WHERE module_id = 5
+RETURNING module_id, article, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+---------+-----------+
+| module_id | article | stock_qty |
++-----------+---------+-----------+
+|         5 | NM-2002 |         6 |
++-----------+---------+-----------+</code></pre>
+<p>Правильный вариант не читает вовсе — он поручает вычитание серверу:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1
+[A] WHERE module_id = 5 AND stock_qty &gt;= 1 RETURNING stock_qty AS "A списал";
+[A] | A списал |
+[A] |        5 |
+
+[B] BEGIN;
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1
+[B] WHERE module_id = 5 AND stock_qty &gt;= 1 RETURNING stock_qty AS "B списал";
+      ← B ждёт, пока A не завершит транзакцию
+
+[A] COMMIT;
+
+[B] | B списал |
+[B] |        4 |
+[B] COMMIT;
+
+[B] SELECT stock_qty AS "итог на складе" FROM neuromodules WHERE module_id = 5;
+[B] | итог на складе |
+[B] |              4 |</code></pre>
+<p>Списано два, остаток 4. Разница в одной строке кода: <code>stock_qty = stock_qty - 1</code>
+вместо <code>stock_qty = 5</code>. Сервер вычисляет новое значение <strong>в момент записи</strong>,
+уже после того, как дождался чужой блокировки, и берёт актуальное число,
+а не то, что читало приложение секунду назад.</p>
+<p>Эта расшифровка тоже зафиксировала списание, поэтому снова возвращаем остаток
+к шести — дальше глава и задачи рассчитывают на исходное число:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 6 WHERE module_id = 5
+RETURNING module_id, article, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+---------+-----------+
+| module_id | article | stock_qty |
++-----------+---------+-----------+
+|         5 | NM-2002 |         6 |
++-----------+---------+-----------+</code></pre>
+<p>Условие <code>AND stock_qty &gt;= 1</code> — вторая половина приёма. Оно не даёт остатку уйти
+в минус, и оно же сообщает результат: если товара не осталось, команда изменит
+ноль строк.</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 1
+WHERE module_id = 6 AND stock_qty &gt;= 1
+RETURNING module_id, article, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+---------+-----------+
+| module_id | article | stock_qty |
++-----------+---------+-----------+
++-----------+---------+-----------+</code></pre>
+<p>Модуль NM-2003 распродан, и <code>RETURNING</code> не вернул ничего. Для приложения это
+и есть ответ «не хватило товара» — надёжный, потому что проверка и списание
+произошли одной командой, между ними невозможно вклиниться.</p>
+<p>Запомните эту пару как рабочий шаблон:</p>
+<ul>
+<li><strong>никогда</strong> — прочитать <strong>без блокировки</strong>, посчитать в приложении, записать;
+если вычисление действительно нужно приложению, читайте через <code>FOR UPDATE</code>
+(узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>);</li>
+<li><strong>всегда</strong> — изменить одной командой с условием и посмотреть, сколько строк
+она затронула.</li>
+</ul>
+<h2 id="744-очередь-заданий-skip-locked">7.4.4 Очередь заданий: SKIP LOCKED</h2>
+<p>Третий инцидент. Четыре потока фонового обработчика берут заказы в работу
+одним и тем же запросом — и мешают друг другу: первый заблокировал первые
+строки, остальные три встали в очередь за теми же строками.</p>
+<p><code>FOR UPDATE</code> из узла <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a> заставляет ждать. Дополнение <code>SKIP LOCKED</code> меняет
+поведение на противоположное: <strong>пропустить занятое и взять следующее</strong>.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT order_id, status FROM orders WHERE status = 'paid'
+[A] ORDER BY order_id LIMIT 2 FOR UPDATE SKIP LOCKED;
+[A] | order_id | status |
+[A] |       10 | paid   |
+[A] |       13 | paid   |
+[A] SELECT clock_timestamp() AS "A: взял в работу";
+[A] |       A: взял в работу        |
+[A] | 2026-09-23 11:32:03.552211+00 |
+
+[B] SELECT clock_timestamp() AS "B: пришёл за работой";
+[B] |     B: пришёл за работой      |
+[B] | 2026-09-23 11:32:03.647253+00 |
+[B] BEGIN;
+[B] SELECT order_id, status FROM orders WHERE status = 'paid'
+[B] ORDER BY order_id LIMIT 2 FOR UPDATE SKIP LOCKED;
+[B] | order_id | status |
+[B] |       17 | paid   |
+[B] |       30 | paid   |
+[B] SELECT clock_timestamp() AS "B: взял в работу";
+[B] |       B: взял в работу        |
+[B] | 2026-09-23 11:32:03.977488+00 |
+
+[A] COMMIT;
+[A] SELECT clock_timestamp() AS "A: зафиксировал";
+[A] |        A: зафиксировал        |
+[A] | 2026-09-23 11:32:04.207671+00 |
+
+[B] COMMIT;</code></pre>
+<p>Обратите внимание на отметки времени: B получил работу в 11:32:03.977 —
+<strong>раньше</strong>, чем A в 11:32:04.207 зафиксировал свою пачку. Строки 10 и 13
+всё ещё были заняты, но B их не ждал: пропустил и взял следующие, другую
+работу. Время у вас будет своё, порядок событий — тот же. Именно так пишут
+обработчики очередей: каждый поток берёт свою пачку, потоки масштабируются
+линейно.</p>
+<p>Три условия, без которых приём не работает.</p>
+<p><strong><code>LIMIT</code> обязателен.</strong> Без него первый же обработчик заблокирует всю очередь,
+а остальные, пропустив все занятые строки, мгновенно получат пустой результат —
+работать по-прежнему будет один поток.</p>
+<p><strong>Блокировка живёт до конца транзакции.</strong> Взяли пачку — обработали — перевели
+взятые строки дальше по статусам (<code>UPDATE orders SET status = 'assembling' WHERE order_id IN (…)</code>) — зафиксировали. Перевод статуса обязателен: после
+<code>COMMIT</code> блокировки сняты, и заказ, оставшийся в <code>paid</code>, условие
+<code>status = 'paid'</code> отдаст следующему потоку. Если обработка занимает минуты,
+транзакция висит минуты, и это отдельный риск (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>).</p>
+<p><strong>Порядок не гарантирован.</strong> <code>SKIP LOCKED</code> по определению отдаёт не то, что
+идёт первым, а то, что свободно. Для очереди заданий это приемлемо, для
+строгой последовательности — нет.</p>
+<h2 id="745-не-ждать-вечно">7.4.5 Не ждать вечно</h2>
+<p>Из тикета: «запросы висели по 40 секунд, приложение отваливалось по своему
+тайм-ауту, а база продолжала их выполнять». Это самая коварная часть инцидента:
+пользователь ушёл, ответ никому не нужен, а сервер по-прежнему занят.</p>
+<p>Против жалобы тикета у PostgreSQL пять ограничителей, и каждый отвечает на свой
+вопрос. Все они — настройки сеанса, и по умолчанию все выключены: ноль — предела
+нет.</p>
+<pre><code class="language-sql">SELECT name, setting, unit
+FROM pg_settings
+WHERE name IN ('statement_timeout', 'lock_timeout', 'transaction_timeout',
+               'idle_in_transaction_session_timeout',
+               'client_connection_check_interval')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+-------------------------------------+---------+------+
+|                name                 | setting | unit |
++-------------------------------------+---------+------+
+| client_connection_check_interval    | 0       | ms   |
+| idle_in_transaction_session_timeout | 0       | ms   |
+| lock_timeout                        | 0       | ms   |
+| statement_timeout                   | 0       | ms   |
+| transaction_timeout                 | 0       | ms   |
++-------------------------------------+---------+------+</code></pre>
+<p><strong><code>statement_timeout</code></strong> — сколько может выполняться одна команда.</p>
+<pre><code class="language-sql">SET statement_timeout = '150ms';</code></pre>
+<pre><code class="language-sql">SELECT pg_sleep(2);</code></pre>
+<pre><code class="language-text">ERROR:  57014: canceling statement due to statement timeout</code></pre>
+<p>Код <code>57014</code> — «выполнение отменено». Команда снята сервером, соединение живо.
+Если команда шла внутри <code>BEGIN</code>, транзакция перешла в состояние ошибки и её
+нужно откатить (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>); здесь <code>BEGIN</code> не было, поэтому следующая команда
+выполняется как обычно. Значение выставляют не глобально,
+а под задачу: короткое для запросов из веб-интерфейса, длинное для ночных
+отчётов.</p>
+<pre><code class="language-sql">RESET statement_timeout;</code></pre>
+<p><strong><code>lock_timeout</code></strong> — сколько ждать чужую блокировку. Ограничивает только
+ожидание, не саму работу.</p>
+<p><strong><code>NOWAIT</code></strong> — не ждать вообще: если строка занята, ошибка немедленно.</p>
+<p>Оба на живых сессиях: A держит строку, B пробует подойти двумя способами.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT module_id, stock_qty FROM neuromodules WHERE module_id = 5 FOR UPDATE;
+
+[B] SELECT module_id, stock_qty FROM neuromodules WHERE module_id = 5
+[B] FOR UPDATE NOWAIT;
+[B] ERROR:  55P03: could not obtain lock on row in relation "neuromodules"
+
+[B] SET lock_timeout = '500ms';
+[B] SELECT module_id, stock_qty FROM neuromodules WHERE module_id = 5 FOR UPDATE;
+[B] ERROR:  55P03: canceling statement due to lock timeout
+[B] RESET lock_timeout;
+
+[A] ROLLBACK;</code></pre>
+<p>Обе ошибки имеют код <code>55P03</code>, и обе для приложения означают одно: строка
+занята, попробуй позже. Разница в поведении: <code>NOWAIT</code>
+отвечает мгновенно, <code>lock_timeout</code> даёт полсекунды на то, что конкурент,
+возможно, вот-вот закончит. В конце B возвращает <code>lock_timeout</code> к нулю
+(настройка сеансовая, как и <code>statement_timeout</code> выше), а A отпускает строку.</p>
+<p>Что выбрать. Интерактивной операции (пользователь смотрит на экран) —
+<code>NOWAIT</code> или очень короткий <code>lock_timeout</code>: лучше сразу «попробуйте ещё раз»,
+чем крутящийся индикатор. Фоновой — умеренный <code>lock_timeout</code> с повтором.</p>
+<p><strong><code>idle_in_transaction_session_timeout</code></strong> обрывает соединение, которое открыло
+транзакцию и ушло думать. Такое соединение не выполняет ничего, но держит
+блокировки и мешает уборке старых версий строк. На рабочем сервере этот параметр
+должен быть выставлен всегда.</p>
+<p><strong><code>transaction_timeout</code></strong> ограничивает транзакцию целиком — работу и простой
+вместе, а команду вне явной транзакции — как одну транзакцию. Истёк срок —
+сервер закрывает сеанс, а не отменяет команду:</p>
+<pre><code class="language-text">[A] SET transaction_timeout = '500ms';
+[A] BEGIN;
+[A] SELECT pg_sleep(1);
+[A] FATAL:  25P04: terminating connection due to transaction timeout
+[A] server closed the connection unexpectedly
+[A] connection to server was lost
+
+[B] SHOW transaction_timeout;
+[B] | transaction_timeout |
+[B] | 0                   |</code></pre>
+<p>Уровень <code>FATAL</code>, а не <code>ERROR</code>, и код <code>25P04</code>: незафиксированная работа A
+откатилась вместе с сеансом, приложение увидит обрыв соединения (раздел <a class="xref" href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>),
+а ваш <code>psql</code> подключится заново (<code>Attempting reset: Succeeded.</code>) — уже без
+<code>SET</code>. Сессию B это не задело: настройка живёт в сеансе A. Полсекунды здесь —
+чтобы опыт не ждал; на рабочем сервере срок берут с запасом над самой долгой
+честной транзакцией.</p>
+<p><strong><code>client_connection_check_interval</code></strong> отвечает на жалобу тикета прямее всех:
+пока идёт долгий запрос, сервер раз в заданный промежуток проверяет, на месте ли
+клиент, и, если соединение закрыто, прекращает и запрос, и сеанс. Помогает он,
+только если приложение, бросив ждать, закрыло соединение: соединение,
+вернувшееся в пул, сервер считает живым, и там остаётся <code>statement_timeout</code>.</p>
+<h2 id="746-что-повторять-а-что-нет">7.4.6 Что повторять, а что нет</h2>
+<p>Приложение получило ошибку. Повторять запрос или отдавать ошибку
+пользователю — решает <strong>код ошибки</strong>, а не текст сообщения.</p>
+<table>
+<thead>
+<tr><th>SQLSTATE</th><th>Что произошло</th><th>Повторять?</th></tr>
+</thead>
+<tbody>
+<tr><td><code>40001</code></td><td>Конфликт сериализации</td><td>Да, с задержкой</td></tr>
+<tr><td><code>40P01</code></td><td>Взаимоблокировка</td><td>Да, с задержкой</td></tr>
+<tr><td><code>55P03</code></td><td>Строка или таблица заняты</td><td>Да, с задержкой</td></tr>
+<tr><td><code>57014</code></td><td>Отменено по тайм-ауту</td><td>Осторожно: сначала понять почему</td></tr>
+<tr><td>нет кода, <code>08006</code>, <code>57P01</code>, <code>25P04</code></td><td>Соединение оборвалось</td><td>Только новым соединением и только идемпотентную</td></tr>
+<tr><td><code>23505</code></td><td>Нарушено <code>UNIQUE</code></td><td>Нет: повтор даст ту же ошибку</td></tr>
+<tr><td><code>23503</code></td><td>Нарушен внешний ключ</td><td>Нет</td></tr>
+<tr><td><code>23514</code></td><td>Нарушен <code>CHECK</code></td><td>Нет</td></tr>
+<tr><td><code>22P02</code></td><td>Некорректное значение</td><td>Нет: ошибка во входных данных</td></tr>
+</tbody>
+</table>
+<p>Граница проходит по смыслу: коды класса <code>40</code> и <code>55P03</code> означают «сейчас
+не получилось, обстоятельства изменятся», класс <code>23</code> — «эти данные неверны,
+и через секунду они не станут верными». Исключение одно, и оно разобрано
+в разделе <a class="xref" href="#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>: <code>23505</code> от <code>MERGE</code>, проигравшего гонку за новый ключ, повтор
+лечит, — но по коду его от настоящего дубля не отличить, поэтому повторяют
+его только там, где <code>MERGE</code> заведомо идёт наперегонки со вставками.</p>
+<p>Два правила повтора, которые нарушают чаще всего.</p>
+<p><strong>Повторяют транзакцию целиком, а не команду.</strong> После ошибки транзакция
+находится в состоянии сбоя (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>, код <code>25P02</code>), и следующая команда в ней
+не выполнится. Откат — и с начала.</p>
+<p><strong>Между попытками делают паузу, и растущую.</strong> Три потока, синхронно повторяющие
+запрос без паузы, воспроизведут ту же взаимоблокировку. Пауза с ростом
+и небольшим разбросом разводит их во времени.</p>
+<p>И ограничение сверху: три-пять попыток. Если не вышло, это уже не гонка,
+а неисправность, и приложению следует прямо сказать об этом пользователю.</p>
+<p><strong>Обрыв соединения — особый случай.</strong> Кода у такой ошибки может и не быть
+(драйвер узла <a class="xref" href="7.6-app-sql.html">7.6</a> получает её как ошибку соединения без кода). Если связь
+пропала на <code>COMMIT</code>, исход неизвестен: транзакция могла зафиксироваться,
+а ответ — потеряться. Поэтому повторяют её только новым соединением и только
+если она идемпотентна — с ключом из раздела <a class="xref" href="#741-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%BE%D1%81%D1%82%D1%8C-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D0%BE%D0%B7%D0%B4%D0%B0%D0%B2%D0%B0%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8C">7.4.1</a>: повтор найдёт уже записанный
+заказ и второго не создаст.</p>
+<h2 id="747-разбор-ошибок">7.4.7 Разбор ошибок</h2>
+<p><strong>Повтор без ключа идемпотентности.</strong></p>
+<p>Так выглядит второй запрос из инцидента №1, если бы <code>ON CONFLICT</code> не было:</p>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, phone, city, tier,
+                     is_active, registered_at)
+VALUES ('CRM-9001', 'Другое имя', 'other@meridian.example',
+        '+70000000001', 'Москва', 'basic', true,
+        TIMESTAMPTZ '2026-08-25 10:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "clients_external_ref_key"
+DETAIL:  Key (external_ref)=(CRM-9001) already exists.</code></pre>
+<p>Это <strong>хорошая</strong> ошибка: ограничение сработало и не дало появиться дублю.
+Плохой сценарий — тот, где <code>UNIQUE</code> нет вовсе: тогда 84 дубля из тикета
+спокойно лягут в таблицу и никто ничего не заметит до отчёта.</p>
+<p>Отсюда порядок действий, а не наоборот: сначала ограничение в схеме, потом
+<code>ON CONFLICT</code> в коде. Ограничение — гарантия, <code>ON CONFLICT</code> — удобство.</p>
+<p><strong>Изменение после ошибки в той же транзакции.</strong></p>
+<pre><code class="language-sql">BEGIN;
+UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 'нет такого';</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type integer: "нет такого"
+LINE 1: ...s SET stock_qty = stock_qty - 1 WHERE module_id = 'нет таког...
+                                                             ^</code></pre>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 5;</code></pre>
+<pre><code class="language-text">ERROR:  25P02: current transaction is aborted, commands ignored until end of transaction block</code></pre>
+<pre><code class="language-sql">ROLLBACK;</code></pre>
+<p>Первая команда упала на разборе значения, и транзакция закрылась для работы.
+Приложение, которое поймало ошибку и наивно повторило <strong>только последнюю
+команду</strong>, получит <code>25P02</code> и будет считать, что база сломалась. Повторять
+надо с <code>BEGIN</code>.</p>
+<h2 id="748-уборка">7.4.8 Уборка</h2>
+<p>Примеры главы оставили в базе клиента <code>CRM-9001</code> и модули NM-7009 и NM-7010
+из расшифровок раздела <a class="xref" href="#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a> и сдвинули счётчики клиентов и модулей: номер
+берут все вставки, и удачные, и отбитые — <code>ON CONFLICT</code>, <code>UNIQUE</code> и проигравший
+гонку <code>MERGE</code>. Уберите и то, и другое до задач. Строки находим по их ключам,
+а счётчики ставим на наибольший номер, оставшийся в таблице, — его вернёт
+подзапрос с <code>max</code>. Повторять уборку безопасно:</p>
+<pre><code class="language-sql">DELETE FROM clients WHERE external_ref = 'CRM-9001';
+DELETE FROM neuromodules WHERE article IN ('NM-7009', 'NM-7010');
+SELECT setval('clients_client_id_seq', (SELECT max(client_id) FROM clients)),
+       setval('neuromodules_module_id_seq', (SELECT max(module_id) FROM neuromodules));</code></pre>
+<pre><code class="language-text">+--------+--------+
+| setval | setval |
++--------+--------+
+|    300 |     24 |
++--------+--------+</code></pre>
+<h2 id="749-проверьте-себя">7.4.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос. В вопросах 1 и 2 сервер покажет,
+правы ли вы; в вопросе 3 запроса нет, и правы ли вы, покажет разбор — в начале
+решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/7.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Раздел <a class="xref" href="#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a> требует, чтобы на рабочем сервере
+<code>idle_in_transaction_session_timeout</code> был выставлен всегда. Выставлен ли он
+на вашем сервере и что станет с соединением, которое открыло транзакцию
+и ушло думать?</p>
+<pre><code class="language-sql">SHOW idle_in_transaction_session_timeout;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/7.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Обработчик считает, на сколько процентов пачка из четырёх штук
+исчерпает остаток модуля NM-2003, и, как велит его политика, повторяет любую
+ошибку с растущей паузой. Найдите ошибку в политике: что ответит сервер и что
+дадут повторы?</p>
+<pre><code class="language-sql">SELECT article, 100 * 4 / stock_qty AS pct
+FROM neuromodules
+WHERE article = 'NM-2003';</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/7.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3</a> остаток списывает команда
+<code>UPDATE … SET stock_qty = stock_qty - 1 WHERE … AND stock_qty &gt;= 1</code>, и перед
+ней нет <code>SELECT … FOR UPDATE</code>. Почему ей не нужна явная блокировка, без
+которой схема «прочитать — посчитать — записать» теряет обновление? Какое
+правило узла <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a> это объясняет?</p>
+<p><a href="../../solutions/7.4.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="7410-задачи">7.4.10 Задачи</h2>
+<ol>
+<li>Сделайте идемпотентной вставку заказа: придумайте ключ запроса, добавьте
+ограничение и напишите <code>INSERT ... ON CONFLICT ... RETURNING</code>, который
+при повторе вернёт тот же <code>order_id</code>. Контроль: 1 строка.</li>
+<li>Перепишите «прочитать остаток, вычесть, записать» одной командой для случая,
+когда списывается сразу несколько штук. Что должно быть в условии?</li>
+<li>Напишите запрос выборки заданий для обработчика доставок: брать не больше
+пяти заказов в статусе <code>paid</code> по возрастанию номера, не мешая другим
+потокам. Контроль: последняя строка — 33.</li>
+<li>На очереди, оставленной задачей 3, проверьте на двух сессиях, что без
+<code>SKIP LOCKED</code> второй обработчик ждёт. Сколько именно он ждёт и от чего это
+зависит?</li>
+<li>Выставьте <code>lock_timeout</code> в 200 мс и убедитесь, что вторая сессия сдаётся
+с кодом <code>55P03</code>. Затем добейтесь того же кода через <code>NOWAIT</code>.</li>
+<li>Для каждого кода из таблицы раздела <a class="xref" href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>, кроме строки обрыва соединения,
+придумайте запрос «Меридиана», который его вызывает. Проверьте догадки
+на базе; остаток модуля 5 в разборе — после списания задачи 2.</li>
+<li>Покажите техлиду из тикета на двух сессиях, почему <code>statement_timeout</code>
+не решил бы проблему ждущих потоков, а <code>SKIP LOCKED</code> решает: пока A держит
+первый оплаченный заказ очереди, оставленной задачей 3, B берёт голову той же
+очереди сначала с <code>statement_timeout</code> в полсекунды, затем с <code>SKIP LOCKED</code>.</li>
+<li>Транзакция обработчика держится минуту: взял пачку, сходил во внешний сервис,
+зафиксировал. Чем это опасно и как перестроить работу?</li>
+<li>Склад раз в час присылает пачку «артикул, название, цена, остаток», и
+загружает её один процесс. Напишите загрузку через <code>MERGE</code>: остаток
+известных модулей обновить, новые добавить, по каждой строке сообщить, что
+с ней сделано. Почему этот запрос нельзя запускать одновременно с
+нескольких экземпляров загрузчика?</li>
+</ol>
+<h2 id="7411-коротко">7.4.11 Коротко</h2>
+<ul>
+<li>Повтор запроса узнают по ключу операции: <code>ON CONFLICT</code> с <code>DO UPDATE</code>
+и <code>RETURNING</code> вернёт при повторе тот же идентификатор, а <code>DO NOTHING</code> —
+пустоту (раздел <a class="xref" href="#741-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%BE%D1%81%D1%82%D1%8C-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D0%BE%D0%B7%D0%B4%D0%B0%D0%B2%D0%B0%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8C">7.4.1</a>).</li>
+<li>Одновременные «вставь или обнови» по уникальному ключу пишут через
+<code>ON CONFLICT</code>: <code>MERGE</code> сопоставляет строки по снимку начала команды
+и проигрывает гонку с <code>23505</code> (раздел <a class="xref" href="#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>).</li>
+<li>Остаток меняют одной командой с условием — <code>stock_qty = stock_qty - 1</code>
+и <code>stock_qty &gt;= 1</code> — и судят по числу затронутых строк (раздел <a class="xref" href="#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3</a>).</li>
+<li>Очередь берут через <code>FOR UPDATE SKIP LOCKED</code> с <code>LIMIT</code> и до <code>COMMIT</code>
+переводят взятые строки дальше по статусам; порядка такая выборка
+не обещает (раздел <a class="xref" href="#744-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-skip-locked">7.4.4</a>).</li>
+<li><code>statement_timeout</code> отменяет команду (<code>57014</code>), <code>transaction_timeout</code>
+закрывает сеанс (<code>25P04</code>), <code>lock_timeout</code> ограничивает ожидание блокировки, а
+<code>NOWAIT</code> отказывает сразу — оба с <code>55P03</code> (раздел <a class="xref" href="#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a>).</li>
+<li>Повторять ли, решает код: <code>55P03</code> повторяют всей транзакцией и с паузой,
+<code>23505</code> — нет, кроме проигравшего гонку <code>MERGE</code> (разделы <a class="xref" href="#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a> и <a class="xref" href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>).</li>
+<li>Оборванное соединение не чинят: исход фиксации неизвестен, и повторяют
+только идемпотентную транзакцию — новым соединением (раздел <a class="xref" href="#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Приёмы этого узла живут в коде сервиса, и узел <a class="xref" href="7.6-app-sql.html">7.6</a> переносит их туда:
+драйвер и параметры вместо склейки, транзакции, которые драйвер открывает
+сам, повтор по коду ошибки из программы и тайм-ауты; пул соединений —
+следующий за ним узел <a class="xref" href="7.7-app-pool.html">7.7</a>. Узел <a class="xref" href="7.5-dev-monitoring.html">7.5</a> отвечает на вопрос, которого этот узел
+не касается, — как узнать, что сервису плохо, до звонка от пользователей.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="7.3-triggers-practice.html">← 7.3 Триггеры в деле</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/7.4.html">Решения задач</a> <a class="next" href="7.5-dev-monitoring.html">7.5 Наблюдение за приложением →</a></nav>
+</body>
+</html>

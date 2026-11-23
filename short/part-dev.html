@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Коротко: Часть 7 · Разработка приложений — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#71-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D1%8B-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BE%D1%87%D0%BD%D0%BE%D0%B9-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1 Фикстуры, сброс стенда и проверки ссылочной целостности</a></li>
+<li><a href="#72-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80%D1%8B-%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%BE">7.2 Функции и триггеры: устройство</a></li>
+<li><a href="#73-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80%D1%8B-%D0%B2-%D0%B4%D0%B5%D0%BB%D0%B5-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B9-%D1%81%D1%82%D1%80%D0%B0%D0%B6-%D0%BF%D0%B5%D1%80%D0%B5%D1%85%D0%BE%D0%B4%D0%B0-upsert">7.3 Триггеры в деле: журнал изменений, страж перехода, UPSERT</a></li>
+<li><a href="#74-%D0%BD%D0%B0%D0%B4%D1%91%D0%B6%D0%BD%D0%B0%D1%8F-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B9-%D0%B8-%D0%B3%D0%BE%D0%BD%D0%BA%D0%B8">7.4 Надёжная запись: повтор транзакций и гонки</a></li>
+<li><a href="#75-%D0%BD%D0%B0%D0%B1%D0%BB%D1%8E%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B7%D0%B0-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D0%B7%D0%B0%D0%B4%D0%B5%D1%80%D0%B6%D0%BA%D0%B0-p95p99-%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D1%8C">7.5 Наблюдение за приложением: задержка p95/p99 и целостность</a></li>
+<li><a href="#76-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8-%D0%B8-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8B">7.6 Драйвер: подключение, параметры, транзакции, ошибки и повторы</a></li>
+<li><a href="#77-%D0%BF%D1%83%D0%BB-%D1%82%D0%B5%D1%81%D1%82-%D0%B1%D0%B5%D0%B7-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7 Пул, тест без следа и миграции</a></li>
+</ol>
+</details>
+<main>
+<h1 id="коротко-часть-7--разработка-приложений">Коротко: Часть 7 · Разработка приложений</h1>
+<p>Итоги узлов части — разделы «Коротко» глав в порядке чтения. Каждый пункт — правило узла и раздел, где оно показано; ссылка под итогом ведёт в главу.</p>
+<h2 id="71-фикстуры-сброс-стенда-и-проверки-ссылочной-целостности">7.1 Фикстуры, сброс стенда и проверки ссылочной целостности</h2>
+<ul>
+<li>Фикстуру строят арифметикой от номера строки: <code>(n * 7) % 60 + 1</code> даёт те же
+номера при каждом запуске, а взаимно простые множитель и длина отрезка
+обходят его весь (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#712-%D1%87%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D0%BD%D0%B0%D0%B1%D0%BE%D1%80-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%BE%D0%B9">7.1.2</a>).</li>
+<li>У тестовой таблицы те же ограничения, что у рабочей, значения берутся
+из настоящих строк, а суммы с копейками добавляют нарочно: стенд мягче
+продакшена проверяет не то (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a>).</li>
+<li>Полный сброс — <code>TRUNCATE</code>: с <code>RESTART IDENTITY</code> нумерация начнётся заново,
+а <code>CASCADE</code> без подтверждения очистит и ссылающиеся таблицы, поэтому
+его пробуют только внутри транзакции и откатывают (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>).</li>
+<li>Эталон возвращают одной транзакцией: <code>TRUNCATE</code>, вставка
+с <code>OVERRIDING SYSTEM VALUE</code> и <code>setval</code> на наибольший номер (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>).</li>
+<li>Копия через <code>AS SELECT</code> уносит только колонки, типы и строки; <code>LIKE</code>
+с <code>INCLUDING ALL</code> переносит ограничения, кроме внешних ключей (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>).</li>
+<li>Стенд проверяют запросами с пустым ответом (сироты — <code>LEFT JOIN</code> с <code>IS NULL</code>,
+дубликаты — <code>HAVING count(*) &gt; 1</code>) и испытывают каждый порчей (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>).</li>
+<li><code>TRUNCATE</code> таблицы, на которую ссылаются, без <code>CASCADE</code> сервер отвергает,
+а код отказа при удалении родителя зависит от режима ключа: у <code>RESTRICT</code>
+это <code>23001</code> (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#717-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.1.7</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.1-fixtures.html#7111-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.1.11 в главе</a></p>
+<h2 id="72-функции-и-триггеры-устройство">7.2 Функции и триггеры: устройство</h2>
+<ul>
+<li>Правило, которое повторяют многие запросы, записывают функцией один раз;
+<code>IMMUTABLE</code> и <code>STABLE</code> — обещания, которые сервер не проверяет, но
+использует, и ложь в них даёт устаревший ответ (разделы <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#721-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D1%8F-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B4%D0%B8%D0%BD-%D1%80%D0%B0%D0%B7">7.2.1</a> и <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#722-%D0%B2%D1%82%D0%BE%D1%80%D0%BE%D0%B9-%D1%8F%D0%B7%D1%8B%D0%BA-%D1%82%D0%B0%D0%BC-%D0%B3%D0%B4%D0%B5-sql-%D0%BD%D0%B5-%D1%85%D0%B2%D0%B0%D1%82%D0%B0%D0%B5%D1%82">7.2.2</a>).</li>
+<li>Тело на PL/pgSQL проверяется при исполнении: новую функцию вызывают хотя бы
+раз, а параметры и переменные метят приставками, чтобы их имена
+не столкнулись с колонками (раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#723-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B-%D0%BD%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-p_-%D0%B0-%D0%BF%D0%B5%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-v_">7.2.3</a>).</li>
+<li>Триггер привязывает функцию с <code>RETURNS trigger</code> к событию таблицы: без
+привязки она не сработает, а позвать её напрямую нельзя (раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#724-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.2.4</a>).</li>
+<li>Правишь строку — <code>BEFORE</code>, реагируешь на факт — <code>AFTER</code>: присваивание <code>NEW</code>
+в <code>AFTER</code> уходит в никуда (раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#725-before-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D1%83-after--%D1%83%D0%B6%D0%B5-%D0%BD%D0%B5%D1%82">7.2.5</a>).</li>
+<li><code>FOR EACH ROW</code> срабатывает на каждую строку и молчит, если строк нет;
+<code>FOR EACH STATEMENT</code> — один раз на команду, даже холостую (раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#726-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D0%BB%D0%B8-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0">7.2.6</a>).</li>
+<li><code>RETURN NULL</code> в <code>BEFORE</code>-триггере тихо отменяет строку, поэтому загрузку
+под триггерами сверяют счётчиками «подано» и «принято» (раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#727-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D1%81%D1%87%D0%B5%D0%B7%D0%B0%D0%B5%D1%82-%D0%BC%D0%BE%D0%BB%D1%87%D0%B0">7.2.7</a>).</li>
+<li>Лишние вызовы отсекают <code>UPDATE OF</code> и <code>WHEN</code> с <code>IS DISTINCT FROM</code>, а порядок
+триггеров одного события задаёт алфавит их имён (разделы <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#728-%D0%BA%D0%B0%D0%BA-%D0%BD%D0%B5-%D0%B1%D1%83%D0%B4%D0%B8%D1%82%D1%8C-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%B7%D1%80%D1%8F">7.2.8</a> и <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#729-%D0%BA%D1%82%D0%BE-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9">7.2.9</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.2-functions-triggers.html#7214-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.2.14 в главе</a></p>
+<h2 id="73-триггеры-в-деле-журнал-изменений-страж-перехода-upsert">7.3 Триггеры в деле: журнал изменений, страж перехода, UPSERT</h2>
+<ul>
+<li>Журнал изменений — <code>AFTER</code>-триггер на три события: функция различает их
+по <code>TG_OP</code> и пишет <code>OLD</code>, <code>NEW</code> и <code>current_user</code> (раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#731-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B9-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.1</a>).</li>
+<li>Запись журнала живёт в транзакции изменения: <code>ROLLBACK</code> забирает её вместе
+с изменением, и отменённая попытка следа не оставляет (раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#732-%D1%87%D0%B5%D0%B3%D0%BE-%D1%8D%D1%82%D0%BE%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D1%91%D1%82">7.3.2</a>).</li>
+<li>Запрет перехода между состояниями — <code>BEFORE</code>-триггер с <code>RAISE EXCEPTION</code>,
+а свой код через <code>USING ERRCODE</code> отличает этот отказ от прочих; свойства
+одной строки остаются за ограничением (раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#733-%D1%81%D1%82%D1%80%D0%B0%D0%B6-%D0%BF%D0%B5%D1%80%D0%B5%D1%85%D0%BE%D0%B4%D0%B0-%D1%82%D1%80%D0%B5%D1%82%D1%8C%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.3</a>).</li>
+<li>Выключенный триггер молчит для всех сеансов, и разрыв данных и журнала
+виден только сверкой с показанием, снятым заранее: выключают его на время
+загрузки в её же транзакции и в ней же включают (раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>).</li>
+<li>Под <code>ON CONFLICT</code> триггер <code>BEFORE INSERT</code> срабатывает и тогда, когда вместо
+вставки случилось обновление: попыток он видит больше, чем строк
+(раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#735-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80%D1%8B-%D0%B8-upsert">7.3.5</a>).</li>
+<li><code>information_schema.triggers</code> печатает строку на событие и не знает
+состояния; полную картину с <code>tgenabled</code> даёт <code>pg_trigger</code>, а служебные
+триггеры отсекает <code>NOT t.tgisinternal</code> (раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#736-%D0%B3%D0%B4%D0%B5-%D0%BF%D0%BE%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B5%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%B2%D0%B8%D1%81%D0%B8%D1%82-%D0%BD%D0%B0-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">7.3.6</a>).</li>
+<li>Триггер, обновляющий свою же таблицу, будит себя до <code>54001</code>; отметку
+времени ставят присваиванием <code>NEW</code> в <code>BEFORE</code>-триггере (раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#737-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.3.7</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.3-triggers-practice.html#7311-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.3.11 в главе</a></p>
+<h2 id="74-надёжная-запись-повтор-транзакций-и-гонки">7.4 Надёжная запись: повтор транзакций и гонки</h2>
+<ul>
+<li>Повтор запроса узнают по ключу операции: <code>ON CONFLICT</code> с <code>DO UPDATE</code>
+и <code>RETURNING</code> вернёт при повторе тот же идентификатор, а <code>DO NOTHING</code> —
+пустоту (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#741-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%BE%D1%81%D1%82%D1%8C-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D0%BE%D0%B7%D0%B4%D0%B0%D0%B2%D0%B0%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8C">7.4.1</a>).</li>
+<li>Одновременные «вставь или обнови» по уникальному ключу пишут через
+<code>ON CONFLICT</code>: <code>MERGE</code> сопоставляет строки по снимку начала команды
+и проигрывает гонку с <code>23505</code> (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>).</li>
+<li>Остаток меняют одной командой с условием — <code>stock_qty = stock_qty - 1</code>
+и <code>stock_qty &gt;= 1</code> — и судят по числу затронутых строк (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3</a>).</li>
+<li>Очередь берут через <code>FOR UPDATE SKIP LOCKED</code> с <code>LIMIT</code> и до <code>COMMIT</code>
+переводят взятые строки дальше по статусам; порядка такая выборка
+не обещает (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#744-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-skip-locked">7.4.4</a>).</li>
+<li><code>statement_timeout</code> отменяет команду (<code>57014</code>), <code>transaction_timeout</code>
+закрывает сеанс (<code>25P04</code>), <code>lock_timeout</code> ограничивает ожидание блокировки, а
+<code>NOWAIT</code> отказывает сразу — оба с <code>55P03</code> (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a>).</li>
+<li>Повторять ли, решает код: <code>55P03</code> повторяют всей транзакцией и с паузой,
+<code>23505</code> — нет, кроме проигравшего гонку <code>MERGE</code> (разделы <a class="xref" href="../book/7-dev/7.4-robust-crud.html#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a> и <a class="xref" href="../book/7-dev/7.4-robust-crud.html#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>).</li>
+<li>Оборванное соединение не чинят: исход фиксации неизвестен, и повторяют
+только идемпотентную транзакцию — новым соединением (раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.4-robust-crud.html#7411-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.4.11 в главе</a></p>
+<h2 id="75-наблюдение-за-приложением-задержка-p95p99-и-целостность">7.5 Наблюдение за приложением: задержка p95/p99 и целостность</h2>
+<ul>
+<li>Среднее задержки на дашборд не ставят: немногие повисшие запросы поднимают
+его, а сами в нём теряются. Показывают перцентили <code>p50</code>, <code>p95</code> и <code>p99</code>
+через <code>percentile_disc</code> (раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#752-%D1%81%D1%80%D0%B5%D0%B4%D0%BD%D0%B5%D0%B5-%D0%B8-%D0%BF%D0%B5%D1%80%D1%86%D0%B5%D0%BD%D1%82%D0%B8%D0%BB%D0%B8">7.5.2</a>).</li>
+<li><code>percentile_disc</code> берёт значения в порядке, заданном в <code>WITHIN GROUP</code>,
+и возвращает одно из них — длительность настоящего запроса (раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#752-%D1%81%D1%80%D0%B5%D0%B4%D0%BD%D0%B5%D0%B5-%D0%B8-%D0%BF%D0%B5%D1%80%D1%86%D0%B5%D0%BD%D1%82%D0%B8%D0%BB%D0%B8">7.5.2</a>).</li>
+<li>Разрез <code>GROUP BY endpoint</code> с сортировкой по <code>p95</code> показывает, где болит:
+большой разрыв между медианой и хвостом значит, что немногие вызовы
+чего-то ждут (раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#753-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7-%D0%BF%D0%BE-%D1%8D%D0%BD%D0%B4%D0%BF%D0%BE%D0%B8%D0%BD%D1%82%D0%B0%D0%BC">7.5.3</a>).</li>
+<li>Обещание задают порогом: долю запросов, не уложившихся в него, даёт
+пороговый счёт, а рядом всегда смотрят долю неуспешных ответов
+(раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#754-%D0%BF%D0%BE%D1%80%D0%BE%D0%B3%D0%B8-%D0%B8-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.5.4</a>).</li>
+<li>Журнал сворачивают по паре «эндпоинт + час» через <code>ON CONFLICT</code>, чтобы
+повтор не задваивал итоги, и лишь потом чистят закрытый час. Счётчики
+свёртки складываются, перцентили — нет (раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#755-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D1%82%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%BE%D0%B1%D0%BB%D0%B5%D0%BC%D0%BE%D0%B9">7.5.5</a>).</li>
+<li>Монитор целостности в норме не возвращает строк, правило для него берут
+у владельца данных, «чего-то не хватает» ищут через <code>LEFT JOIN</code> и <code>IS NULL</code>
+и проверяют на заведомом нарушении (разделы <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#756-%D0%BC%D0%BE%D0%BD%D0%B8%D1%82%D0%BE%D1%80-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.5.6</a> и <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#757-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.5.7</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.5-dev-monitoring.html#7511-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.5.11 в главе</a></p>
+<h2 id="76-драйвер-подключение-параметры-транзакции-ошибки-и-повторы">7.6 Драйвер: подключение, параметры, транзакции, ошибки и повторы</h2>
+<ul>
+<li>Строка подключения <code>DSN</code> не содержит пароля: она попадает в настройки,
+журналы и систему контроля версий, а пароль драйвер берёт сам
+(раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#761-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">7.6.1</a>).</li>
+<li>Значение в запрос — только параметром, <code>%s</code> и отдельный кортеж: сервер
+получает текст с <code>$1</code> и значение порознь, и ввод остаётся значением
+(раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#762-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B-%D0%B0-%D0%BD%D0%B5-%D1%81%D0%BA%D0%BB%D0%B5%D0%B9%D0%BA%D0%B0">7.6.2</a>).</li>
+<li>Драйвер открывает транзакцию первой же командой, и до <code>commit()</code> соединение
+стоит <code>idle in transaction</code>; блок <code>with conn.transaction()</code> фиксирует на
+выходе и откатывает при исключении (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>).</li>
+<li>Ошибка прерывает транзакцию: каждая следующая команда получает <code>25P02</code>,
+пока код не вызовет <code>rollback()</code> (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#764-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">7.6.4</a>).</li>
+<li>Повтор решают по <code>e.sqlstate</code>, а не по тексту, и повторяют транзакцию
+целиком вместе с фиксацией: <code>40001</code> приходит и при фиксации (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#765-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BA%D0%BE%D0%B4%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8">7.6.5</a>).</li>
+<li>Пределы ожидания задают соединению ключом <code>options</code>; после <code>57014</code>, как
+после любой ошибки, — <code>rollback()</code> (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#766-%D1%82%D0%B0%D0%B9%D0%BC-%D0%B0%D1%83%D1%82%D1%8B-%D0%B8%D0%B7-%D0%BA%D0%BE%D0%B4%D0%B0">7.6.6</a>).</li>
+<li>Деньги приходят <code>Decimal</code>, моменты — <code>datetime</code> с поясом сеанса; <code>datetime</code>
+без пояса сервер читает в поясе сеанса, поэтому моменты передают с поясом
+(раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#767-%D1%82%D0%B8%D0%BF%D1%8B-%D0%BD%D0%B0-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B5">7.6.7</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.6-app-sql.html#7611-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.6.11 в главе</a></p>
+<h2 id="77-пул-тест-без-следа-и-миграции">7.7 Пул, тест без следа и миграции</h2>
+<ul>
+<li>Соединения держат открытыми и раздают пулом <code>ConnectionPool</code>; исчерпанный
+пул отвечает заёмщику <code>PoolTimeout</code>, и кода SQLSTATE у этой ошибки нет
+(раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>).</li>
+<li><code>SET</code> меняет настройку сеанса, и она переживает возврат соединения в пул;
+настройку под одну задачу ставят <code>SET LOCAL</code> в транзакции (раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>).</li>
+<li>Крючок <code>reset</code> выполняет <code>RESET ALL</code> и заканчивается <code>commit()</code>; базовые
+настройки задают ключом <code>options</code>: к ним <code>RESET ALL</code> и возвращает
+(раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>).</li>
+<li>Тест идёт внутри <code>conn.transaction(force_rollback=True)</code>: откат убирает
+строки фикстуры, но не счётчик, поэтому номера фикстуры задают явно или
+возвращают счётчик через <code>setval</code> (раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2</a>).</li>
+<li>Запрос за списком и ещё по запросу на каждый его элемент заменяют одним
+<code>LEFT JOIN</code>, а замечают такую ловушку счётчиком запросов (раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</li>
+<li><code>CREATE INDEX CONCURRENTLY</code> внутри транзакции не выполняется: этот шаг
+миграции идёт при <code>autocommit = True</code>, а годность индекса проверяют
+по <code>pg_index</code> (раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</li>
+<li>Миграция ставит предел ожидания блокировки первой командой своей транзакции,
+а сдавшуюся повторяет целиком (раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</li>
+</ul>
+<p><a href="../book/7-dev/7.7-app-pool.html#777-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 7.7.7 в главе</a></p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+</body>
+</html>

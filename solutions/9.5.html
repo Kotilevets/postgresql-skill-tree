@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 9.5 «Журнал аудита сервера: pgaudit» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.5-pgaudit.html">← Глава 9.5 Журнал аудита сервера</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-95-журнал-аудита-сервера-pgaudit">Решения к узлу 9.5 «Журнал аудита сервера: pgaudit»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава: журнал на триггерах
+убран в разделе <a class="xref" href="../book/9-sec/9.5-pgaudit.html#956-%D0%B8%D1%82%D0%BE%D0%B3-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B9-%D0%BF%D0%BE%D0%BB%D0%BE%D0%B2%D0%B8%D0%BD%D1%8B">9.5.6</a> (<code>clients_audit</code>, <code>log_clients</code> и триггер
+<code>clients_audit_trg</code> удалены), а правки клиентов, сделанные опытами
+<a class="xref" href="../book/9-sec/9.5-pgaudit.html#951-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%B5%D1%81%D1%82%D1%8C">9.5.1</a> и <a class="xref" href="../book/9-sec/9.5-pgaudit.html#955-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B1%D0%B5%D0%B7-%D0%B5%D0%B4%D0%B8%D0%BD%D0%BE%D0%B9-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">9.5.5</a>, возвращены разделом «Уборка» в конце главы: телефон
+клиента 2 и активность клиента 5 снова такие, как в свежей базе. Массовую
+правку уровня из <a class="xref" href="../book/9-sec/9.5-pgaudit.html#954-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B0%D1%82%D0%B5%D0%BB%D1%8C">9.5.4</a> опыт откатил сам.</p>
+<p>Задачи делятся на три группы, и работают они в разных местах. Задачи 1, 2,
+6 и 7 выполняются на учебном сервере <code>meridian-pg</code> — там всё, что касается
+триггеров, ролей и арифметики. Задачи 3, 4 и 5 требуют <code>pgaudit</code>, то есть
+стенда <code>mer-audit</code>, и его журнал — это журнал сервера, а не таблица:
+командами он читается через <code>docker logs</code>. Задача 8 — письменный ответ
+по тикету, выполнять на сервере в ней нечего.</p>
+<p>Что вы увидите на стенде. У задач 3, 4 и 5 под командами напечатано то, что
+они выводят на стенде: строки журнала, в начале которых стоят время, роль
+и база (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#958-%D1%87%D1%82%D0%BE-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BE-%D0%BD%D0%B0-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B5">9.5.8</a>). Метки времени у вас будут свои, остальное совпадёт.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9517-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.5.17</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом учебного сервера; стенд для них не нужен.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: у <code>log_lock_waits</code> — <code>superuser</code>, у <code>log_checkpoints</code> — <code>sighup</code>,
+у <code>log_disconnections</code> — <code>superuser-backend</code>, у <code>shared_preload_libraries</code> —
+<code>postmaster</code>.</p>
+<pre><code class="language-sql">SELECT name, context
+FROM pg_settings
+WHERE name IN ('log_checkpoints', 'log_disconnections', 'log_lock_waits',
+               'shared_preload_libraries')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+--------------------------+-------------------+
+|           name           |      context      |
++--------------------------+-------------------+
+| log_checkpoints          | sighup            |
+| log_disconnections       | superuser-backend |
+| log_lock_waits           | superuser         |
+| shared_preload_libraries | postmaster        |
++--------------------------+-------------------+</code></pre>
+<p>Командой <code>SET</code> в своём сеансе суперпользователь меняет только
+<code>log_lock_waits</code>: контекст <code>superuser</code> означает ровно это, а обычная роль
+получит отказ, если суперпользователь не выдал ей право менять эту настройку
+(раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>). <code>log_checkpoints</code> вступает в силу после перечитывания
+конфигурации. <code>log_disconnections</code> устроен как <code>log_connections</code> из раздела
+<a class="xref" href="../book/9-sec/9.5-pgaudit.html#957-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">9.5.7</a>: его задают только при открытии соединения, и внутри сеанса его
+не меняет даже суперпользователь. <code>shared_preload_libraries</code> меняется только
+перезапуском сервера — поэтому и <code>pgaudit</code>, который через неё загружается,
+на ходу не включить. Перечитать: раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#957-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">9.5.7</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: сервер ответит отказом с кодом <code>42704</code>: такой настройки на нём нет.</p>
+<pre><code class="language-sql">SHOW pgaudit.log;</code></pre>
+<pre><code class="language-text">ERROR:  42704: unrecognized configuration parameter "pgaudit.log"</code></pre>
+<p>Настройки <code>pgaudit</code> появляются на сервере только вместе с его библиотекой,
+а её сервер загружает при старте через <code>shared_preload_libraries</code>
+(раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#957-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">9.5.7</a>). На <code>meridian-pg</code> библиотеки нет, поэтому нет и
+<code>pgaudit.log</code>: ответ не «аудит выключен», а «такого параметра нет». Ошибка
+проверки — в её порядке: сначала смотрят, загружена ли библиотека, то есть
+<code>shared_preload_libraries</code> в <code>pg_settings</code>, и только потом — что она пишет.
+Перечитать: раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#958-%D1%87%D1%82%D0%BE-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BE-%D0%BD%D0%B0-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B5">9.5.8</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: построчный журнал оставит 119 записей, журнал сервера — одну.</p>
+<pre><code class="language-sql">SELECT count(*) AS "строк задето"
+FROM clients
+WHERE city = 'Москва';</code></pre>
+<pre><code class="language-text">+--------------+
+| строк задето |
++--------------+
+|          119 |
++--------------+</code></pre>
+<p>Триггер <code>FOR EACH ROW</code> вызывается на каждую строку, которую задела команда,
+и ему всё равно, изменилось ли значение: <code>tier = tier</code> — тоже обновление
+строки. Сколько строк вернул запрос, столько записей легло бы в журнал
+на триггерах. Журнал сервера пишет не строки, а команду: одна команда
+<code>UPDATE</code> над одной таблицей — одна запись класса <code>WRITE</code>, как в разделе
+<a class="xref" href="../book/9-sec/9.5-pgaudit.html#9510-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D0%B8-%D0%B5%D1%91-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B">9.5.10</a>, задень она хоть ноль строк, хоть тысячу. Поэтому журнал на триггерах
+растёт вместе с данными, а журнал сервера — вместе с числом команд.
+Перечитать: узел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html">7.2</a>, раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#726-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D0%BB%D0%B8-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0">7.2.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: чтение 360 доставленных заказов оставило в журнале 0 записей, а одно
+обновление — запись от «postgres»: триггера на чтение нет.</p>
+<p>Журнал повторяет устройство из раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#951-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%B5%D1%81%D1%82%D1%8C">9.5.1</a>, только на <code>orders</code>: таблица
+для записей, функция, которая берёт <code>NEW</code> для вставки и обновления
+и <code>OLD</code> для удаления, и построчный триггер на три операции.</p>
+<pre><code class="language-sql">CREATE TABLE orders_audit (
+    audit_id  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    order_id  integer     NOT NULL,
+    action    text        NOT NULL,
+    actor     text        NOT NULL,
+    logged_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION log_orders() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        INSERT INTO orders_audit (order_id, action, actor)
+        VALUES (OLD.order_id, TG_OP, current_user);
+    ELSE
+        INSERT INTO orders_audit (order_id, action, actor)
+        VALUES (NEW.order_id, TG_OP, current_user);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER orders_audit_trg
+    AFTER INSERT OR UPDATE OR DELETE ON orders
+    FOR EACH ROW EXECUTE FUNCTION log_orders();</code></pre>
+<p>Теперь читаем заказы — именно то, что в случае утечки и происходит:</p>
+<pre><code class="language-sql">SELECT order_id, status, promo_code, total_amount
+FROM orders
+WHERE status = 'delivered'
+ORDER BY order_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+----------+-----------+------------+--------------+
+| order_id |  status   | promo_code | total_amount |
++----------+-----------+------------+--------------+
+|        1 | delivered |            |    339200.00 |
+|        3 | delivered |            |    197200.00 |
+|        6 | delivered |            |    625000.00 |
+|        9 | delivered | MERIDIAN10 |     60750.00 |
+|       11 | delivered |            |    549700.00 |
++----------+-----------+------------+--------------+</code></pre>
+<p>Под условие подошли все 360 доставленных заказов, <code>LIMIT 5</code> оставил
+на экране только первые пять. Сравним прочитанное
+с записанным одним запросом — так, как в разделе <a class="xref" href="../book/9-sec/9.5-pgaudit.html#952-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BD%D0%B5%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE">9.5.2</a>:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM orders WHERE status = 'delivered') AS "строк прочитано",
+       (SELECT count(*) FROM orders_audit) AS "записей в журнале";</code></pre>
+<pre><code class="language-text">+-----------------+-------------------+
+| строк прочитано | записей в журнале |
++-----------------+-------------------+
+|             360 |                 0 |
++-----------------+-------------------+</code></pre>
+<p>Под условие подошли все 360 строк — их и посчитал сервер, показав
+первые пять, — а журнал пуст. Здесь важно
+не сделать поспешный вывод «журнал сломан»: он исправен, и это надо
+показать той же проверкой, которой мы показывали пустоту. Меняем одну
+строку:</p>
+<pre><code class="language-sql">UPDATE orders SET promo_code = 'MERIDIAN10' WHERE order_id = 1;</code></pre>
+<pre><code class="language-sql">SELECT order_id, action, actor FROM orders_audit ORDER BY audit_id;</code></pre>
+<pre><code class="language-text">+----------+--------+----------+
+| order_id | action |  actor   |
++----------+--------+----------+
+|        1 | UPDATE | postgres |
++----------+--------+----------+</code></pre>
+<p>Изменение записано, чтение — нет. Причина не в настройке и не в правах:
+триггера на <code>SELECT</code> в PostgreSQL нет вовсе, и попытка его создать
+отвергается грамматикой — настоящая ошибка <code>42601</code> показана в разделе
+<a class="xref" href="../book/9-sec/9.5-pgaudit.html#952-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BD%D0%B5%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE">9.5.2</a>. Чтение не меняет данных, а триггер таблицы — механизм, привязанный
+к изменению строки; ловить им чтение не за что.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: построчный журнал после пустых удалений — 0 записей, триггер уровня
+команды пишет «DELETE (команда)»; транзакция, выключатель и слепота к чтению
+остаются.</p>
+<p>Продолжаем журнал из задачи 1: таблица <code>orders_audit</code>, функция
+<code>log_orders</code> и триггер на <code>orders</code> созданы там, без них запросы ниже
+не выполнятся. Сначала убедимся, что построчный журнал, как и в <a class="xref" href="../book/9-sec/9.5-pgaudit.html#955-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B1%D0%B5%D0%B7-%D0%B5%D0%B4%D0%B8%D0%BD%D0%BE%D0%B9-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">9.5.5</a>,
+такие команды пропускает: очистим его, чтобы считать с нуля, и выполним два
+удаления по условиям, под которые не подходит ни одна строка:</p>
+<pre><code class="language-sql">DELETE FROM orders_audit;</code></pre>
+<pre><code class="language-sql">DELETE FROM orders WHERE promo_code = 'NOSUCHCODE';
+DELETE FROM orders WHERE order_id = -1;</code></pre>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM orders WHERE promo_code = 'NOSUCHCODE') AS "заказов под условие",
+       (SELECT count(*) FROM orders_audit) AS "записей в журнале";</code></pre>
+<pre><code class="language-text">+---------------------+-------------------+
+| заказов под условие | записей в журнале |
++---------------------+-------------------+
+|                   0 |                 0 |
++---------------------+-------------------+</code></pre>
+<p>Записей появилось <strong>ноль</strong>. Причина в слове «построчный»: триггер объявлен
+<code>FOR EACH ROW</code>, то есть сервер вызывает функцию один раз на каждую
+затронутую строку. Строк не затронуто ни одной — функция не вызвана ни
+разу. Обе команды при этом выполнились успешно: <code>DELETE</code>, не нашедший
+строк, не ошибка.</p>
+<p>Для аудита это плохо наоборот. Удачное удаление — обычная работа;
+а вот перебор несуществующих значений («а есть ли заказ с таким
+промокодом?») как раз и выдаёт того, кто прощупывает базу, — и именно
+он не оставляет следа.</p>
+<p>Дыру закрывает триггер уровня команды из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#726-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D0%BB%D0%B8-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0">7.2.6</a>: он срабатывает один раз
+на команду независимо от числа строк. Добавим его к тому же журналу:</p>
+<pre><code class="language-sql">CREATE FUNCTION log_orders_stmt() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO orders_audit (order_id, action, actor)
+    VALUES (0, TG_OP || ' (команда)', current_user);
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER orders_audit_stmt_trg
+    AFTER DELETE ON orders
+    FOR EACH STATEMENT EXECUTE FUNCTION log_orders_stmt();</code></pre>
+<pre><code class="language-sql">DELETE FROM orders WHERE promo_code = 'NOSUCHCODE';</code></pre>
+<pre><code class="language-sql">SELECT order_id, action, actor FROM orders_audit ORDER BY audit_id;</code></pre>
+<pre><code class="language-text">+----------+------------------+----------+
+| order_id |      action      |  actor   |
++----------+------------------+----------+
+|        0 | DELETE (команда) | postgres |
++----------+------------------+----------+</code></pre>
+<p>Та же команда, тот же нулевой результат — и запись появилась. Ноль
+в колонке <code>order_id</code> не случайность и не ошибка: у триггера уровня
+команды нет ни <code>OLD</code>, ни <code>NEW</code> — эти записи не заполняются независимо
+от числа задетых строк, поэтому положить в <code>order_id</code> нечего и при
+удачном удалении сотни строк. Это и есть граница приёма: триггер уровня
+команды отвечает на вопрос «была ли попытка», но не на вопрос «к какой
+строке она относилась».</p>
+<p>Остальных слабостей из таблицы <a class="xref" href="../book/9-sec/9.5-pgaudit.html#956-%D0%B8%D1%82%D0%BE%D0%B3-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B9-%D0%BF%D0%BE%D0%BB%D0%BE%D0%B2%D0%B8%D0%BD%D1%8B">9.5.6</a> он не снимает: по-прежнему работает
+внутри транзакции (после <code>ROLLBACK</code> запись исчезнет вместе с попыткой),
+по-прежнему выключается командой <code>ALTER TABLE … DISABLE TRIGGER</code>,
+не видит <code>SELECT</code> и не замечает изменения структуры таблицы — это
+не изменение строк.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: первое число — номер команды в сеансе — растёт с каждым <code>SELECT</code>, второе
+— номер подкоманды — не меняется; метки времени у вас свои.</p>
+<p>Здесь нужен стенд: <code>pgaudit</code> загружается при старте сервера, и на учебном
+сервере <code>meridian-pg</code> его нет (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#957-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">9.5.7</a>).</p>
+<pre><code class="language-bash">bash lab/audit/up.sh</code></pre>
+<p>Ближе всего к задаче опыт из раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9512-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D1%8B">9.5.12</a>: он выполняет <strong>две</strong> команды
+в одном сеансе, а затем выводит строки журнала, появившиеся с метки <code>T0</code>:</p>
+<pre><code class="language-bash">T0=$(docker exec mer-audit date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+docker exec mer-audit psql -U postgres -d meridian \
+    -c "CREATE TABLE audit_probe (id integer)" \
+    -c "DROP TABLE audit_probe" &gt;/dev/null
+sleep 1
+docker logs --since "$T0" mer-audit 2&gt;&amp;1 | grep 'AUDIT:'</code></pre>
+<p>Его вывод напечатан в разделе <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9512-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D1%8B">9.5.12</a>: первая команда получила <code>1,1</code>,
+вторая — <code>2,1</code>. Для задачи в этих командах заменяют аргументы <code>-c</code> на три
+<code>SELECT</code>: каждое <code>-c</code> — отдельная команда того же сеанса, а всё остальное
+менять не нужно.</p>
+<pre><code class="language-bash">T0=$(docker exec mer-audit date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+docker exec mer-audit psql -U postgres -d meridian \
+    -c "SELECT count(*) FROM clients" \
+    -c "SELECT count(*) FROM orders" \
+    -c "SELECT count(*) FROM drones" &gt;/dev/null
+sleep 1
+docker logs --since "$T0" mer-audit 2&gt;&amp;1 | grep 'AUDIT:'</code></pre>
+<pre><code class="language-text">2026-10-14 18:59:00.382 UTC postgres@meridian LOG:  AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.clients,SELECT count(*) FROM clients,&lt;none&gt;
+2026-10-14 18:59:00.382 UTC postgres@meridian LOG:  AUDIT: SESSION,2,1,READ,SELECT,TABLE,public.orders,SELECT count(*) FROM orders,&lt;none&gt;
+2026-10-14 18:59:00.383 UTC postgres@meridian LOG:  AUDIT: SESSION,3,1,READ,SELECT,TABLE,public.drones,SELECT count(*) FROM drones,&lt;none&gt;</code></pre>
+<p>Метки времени у вас будут свои. Ответ на вопрос задачи. <strong>Первое</strong> число —
+порядковый номер команды среди записанных в журнал в этом сеансе: на трёх
+<code>SELECT</code> он пошёл <code>1</code>, <code>2</code>, <code>3</code>. <strong>Второе</strong> — номер подкоманды внутри команды;
+у обычного <code>SELECT</code> подкоманд нет, и он остался <code>1</code>. Считаются только те
+команды, которые в журнал попали: <code>SET</code> номер не займёт, пока не включён
+класс <code>misc_set</code> (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#959-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">9.5.9</a>), — так <code>SET ROLE</code> в опыте <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9514-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BD%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">9.5.14</a> оставил
+первой записи сеанса <code>1,1</code>.</p>
+<p>Важное следствие — счётчик сеансовый, а не общий. Каждое новое соединение
+начинает с <code>1</code>, поэтому по одному числу нельзя судить о том, сколько
+команд выполнено на сервере; связать записи в цепочку можно только внутри
+одного сеанса и только вместе с полем префикса, называющим процесс или
+соединение. Отсюда практический вывод для разбора инцидента: <code>log_line_prefix</code>
+на рабочем сервере должен нести идентификатор сеанса, иначе номера
+из разных соединений перемешаются и порядок событий не восстановить. В префиксе
+стенда <code>%m %u@%d</code> его нет: время и роль есть, а сеанса нет.</p>
+<p>Убрать стенд, когда он больше не нужен:</p>
+<pre><code class="language-bash">bash lab/audit/down.sh</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: записей две, класса <code>ROLE</code>, — на <code>CREATE ROLE</code> и на <code>GRANT</code>; поля объекта
+у роли пусты, а в записи о праве тип — таблица без имени.</p>
+<p>Классы событий перечисляются параметром <code>pgaudit.log</code>. На стенде включены
+три — <code>read, write, ddl</code> (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#958-%D1%87%D1%82%D0%BE-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BE-%D0%BD%D0%B0-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B5">9.5.8</a>); класс <code>role</code> в их число не входит,
+поэтому его надо добавить. Без этого опыт не получится вовсе: класс <code>ROLE</code>
+не наследуется от <code>ddl</code>, а перекрывает его, и при составе <code>read, write, ddl</code> обе команды задачи проходят мимо журнала, не оставляя ни одной
+записи. Проще всего сменить параметр в самом сеансе — так в опыте раздела
+<a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a> временно выключается сеансовый аудит строкой
+<code>-c "SET pgaudit.log = 'none'"</code>. Но тогда <code>SET</code> обязан стоять в том же
+вызове psql, что и команды, которые должны попасть в журнал: каждый
+<code>docker exec … psql</code> открывает своё соединение, а сеансовая настройка
+из чужого соединения не действует. Если класс нужен постоянно, его задают
+для всего сервера командой <code>ALTER SYSTEM SET pgaudit.log</code>, добавив <code>role</code>
+к <code>read, write, ddl</code>, и после <code>ALTER SYSTEM</code> обязателен
+<code>SELECT pg_reload_conf()</code>.</p>
+<p>Опыт целиком — один сеанс на три команды и чтение журнала с метки <code>T0</code>, как
+опыт раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9512-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D1%8B">9.5.12</a> в задаче 3:</p>
+<pre><code class="language-bash">T0=$(docker exec mer-audit date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+docker exec mer-audit psql -U postgres -d meridian \
+    -c "SET pgaudit.log = 'read, write, ddl, role'" \
+    -c "CREATE ROLE mer_audited" \
+    -c "GRANT SELECT ON clients TO mer_audited" &gt;/dev/null
+sleep 1
+docker logs --since "$T0" mer-audit 2&gt;&amp;1 | grep 'AUDIT:'</code></pre>
+<pre><code class="language-text">2026-10-14 18:59:02.682 UTC postgres@meridian LOG:  AUDIT: SESSION,1,1,ROLE,CREATE ROLE,,,CREATE ROLE mer_audited,&lt;none&gt;
+2026-10-14 18:59:02.683 UTC postgres@meridian LOG:  AUDIT: SESSION,2,1,ROLE,GRANT,TABLE,,GRANT SELECT ON clients TO mer_audited,&lt;none&gt;</code></pre>
+<p>Что записал журнал (метки у вас будут свои). Записей две — на создание роли
+и на выдачу права: обе команды относятся к классу <code>ROLE</code>, в который входит
+всё, что касается ролей и прав, — <code>CREATE ROLE</code>, <code>ALTER ROLE</code>, <code>DROP ROLE</code>,
+<code>GRANT</code>, <code>REVOKE</code>. Счётчик команд сеанса дошёл до <code>2</code>, а <code>SET</code> номера
+не занял: класс <code>misc_set</code> не включён (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#959-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">9.5.9</a>).</p>
+<p>Отличие от записей класса <code>READ</code> из раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#959-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">9.5.9</a> — в полях объекта.
+У чтения там стояли тип <code>TABLE</code> и полное имя <code>public.clients</code>. Здесь
+у <code>CREATE ROLE</code> пусты оба поля: роль — объект уровня кластера, у неё нет
+ни схемы, ни таблицы. А у <code>GRANT</code> тип объекта как раз <code>TABLE</code>, ведь право
+выдано на таблицу, — но имени объекта запись не несёт: какая это таблица,
+видно только из текста команды. Фильтровать записи класса <code>ROLE</code> по имени
+объекта, как фильтруют <code>READ</code>, не получится.</p>
+<p>Замечание об опыте раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>: ту же роль заводит и он, но класс <code>role</code>
+в нём не включён, а <code>SET pgaudit.log = 'none'</code> стоит в другом его вызове
+и с обратной целью. Повторённый как есть, он не оставит в журнале ни одной
+из этих двух записей — для задачи он годится образцом оформления, но не
+готовым опытом.</p>
+<p>Почему этот класс включают постоянно, даже когда <code>read</code> не включают
+никогда. Записей он даёт мало: роли создают и права выдают редко, счёт
+идёт на единицы в месяц. А отвечает он на вопрос, который в разборе любого
+инцидента задают первым: кто и когда выдал себе или другому лишнее право.
+Правило из раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a> — <code>ddl</code> и <code>role</code> держать включёнными всегда —
+именно об этом соотношении цены и пользы.</p>
+<p>Роль после опыта надо убрать: она заводится на уровне кластера
+и переживает удаление базы. Делается это так же, как в конце опыта раздела
+<a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>:</p>
+<pre><code class="language-bash">docker exec mer-audit psql -U postgres -d meridian \
+    -c "DROP OWNED BY mer_audited" -c "DROP ROLE IF EXISTS mer_audited" &gt;/dev/null</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: первый сеанс записал только чтение заказов, пообъектной записью; чтение
+клиентов попало лишь из второго сеанса — сеансовой.</p>
+<p>Пообъектный режим устроен так (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>): заводится роль-маркер, её
+имя кладётся в параметр <code>pgaudit.role</code>, и дальше в журнал попадают
+обращения только к тем объектам, на которые этой роли выдано
+соответствующее право. Права раздаются обычным <code>GRANT</code> из узла <a class="xref" href="../book/9-sec/9.1-dcl.html">9.1</a>:
+<code>SELECT</code> ставит под наблюдение чтение, <code>UPDATE</code> — обновление. Сама роль
+никуда не подключается.</p>
+<p>Опыт раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a> настраивал наблюдение за <code>clients</code>. Чтобы наблюдать
+<code>orders</code> вместо <code>clients</code>, в его настройке меняется ровно одно — таблица
+в <code>GRANT</code>. Ни <code>pgaudit.role</code>, ни <code>ALTER SYSTEM</code>, ни перечитывание
+конфигурации трогать не нужно: настройка называет роль, а не таблицы,
+и список наблюдаемых объектов задаётся её правами:</p>
+<pre><code class="language-bash">docker exec mer-audit psql -U postgres -d meridian \
+    -c "CREATE ROLE mer_audited" \
+    -c "GRANT SELECT ON orders TO mer_audited" &gt;/dev/null
+docker exec mer-audit psql -U postgres -c "ALTER SYSTEM SET pgaudit.role = 'mer_audited'" &gt;/dev/null
+docker exec mer-audit psql -U postgres -c "SELECT pg_reload_conf()" &gt;/dev/null</code></pre>
+<p>Проверяется это теми же командами, какими глава проверяла исходную настройку,
+и ещё одним чтением клиентов — уже в новом сеансе, где <code>pgaudit.log</code> прежний:</p>
+<pre><code class="language-bash">T0=$(docker exec mer-audit date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+docker exec mer-audit psql -U postgres -d meridian \
+    -c "SET pgaudit.log = 'none'" \
+    -c "SELECT count(*) FROM clients" \
+    -c "SELECT count(*) FROM orders" &gt;/dev/null
+docker exec mer-audit psql -U postgres -d meridian \
+    -c "SELECT count(*) FROM clients" &gt;/dev/null
+sleep 1
+docker logs --since "$T0" mer-audit 2&gt;&amp;1 | grep 'AUDIT:'</code></pre>
+<pre><code class="language-text">2026-10-14 18:59:07.440 UTC postgres@meridian LOG:  AUDIT: OBJECT,1,1,READ,SELECT,TABLE,public.orders,SELECT count(*) FROM orders,&lt;none&gt;
+2026-10-14 18:59:07.757 UTC postgres@meridian LOG:  AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.clients,SELECT count(*) FROM clients,&lt;none&gt;</code></pre>
+<p>Метки у вас будут свои. Строка <code>SET</code> в первом сеансе выключает сеансовый
+аудит на время опыта — иначе оба запроса попали бы в журнал по классу <code>read</code>,
+и работы пообъектного режима было бы не видно. Дальше выполняются два чтения.
+При настройке из главы в журнал попадала запись об обращении
+к <code>public.clients</code> (её вывод — в разделе <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>); после замены таблицы
+в <code>GRANT</code> всё поменялось местами: первая запись — обращение
+к <code>public.orders</code>, а чтение клиентов в том же сеансе не записано вовсе. Вид
+этой записи <code>OBJECT</code>, как и в главе, а не <code>SESSION</code> — по нему и отличают
+пообъектный аудит от сеансового.</p>
+<p>Обратите внимание, что «чтение клиентов больше не записывается» —
+утверждение о <strong>пообъектном</strong> режиме, а не о журнале вообще. Стоит вернуть
+<code>pgaudit.log</code> прежнее значение, и чтение клиентов снова окажется в журнале,
+уже как <code>SESSION</code>: это вторая запись, от второго сеанса, где <code>SET</code> не было, —
+и счёт у нового сеанса снова начался с <code>1,1</code>. Один и тот же запрос может
+не попасть в журнал по одному правилу и попасть по другому, и при разборе
+инцидента это стоит помнить.</p>
+<p>После опыта настройка снимается, а роль удаляется, потому что она объект
+уровня сервера и переживает базу (<a class="xref" href="../book/9-sec/9.1-dcl.html#9111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D1%80%D0%BE%D0%BB%D1%8C-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D0%B0%D0%B5%D1%82-%D0%B1%D0%B0%D0%B7%D1%83">9.1.11</a>):</p>
+<pre><code class="language-bash">docker exec mer-audit psql -U postgres -c "ALTER SYSTEM RESET pgaudit.role" &gt;/dev/null
+docker exec mer-audit psql -U postgres -c "SELECT pg_reload_conf()" &gt;/dev/null
+docker exec mer-audit psql -U postgres -d meridian \
+    -c "DROP OWNED BY mer_audited" -c "DROP ROLE IF EXISTS mer_audited" &gt;/dev/null</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: журнал называет роль соединения: в строке «mer_app_orders» — «postgres»;
+нужна своя роль для подключения у каждого приложения.</p>
+<p>Причина в том, <strong>какое</strong> имя попадает в строку журнала. В префиксе строк журнала
+стенда (<code>%m %u@%d</code>, раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#958-%D1%87%D1%82%D0%BE-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BE-%D0%BD%D0%B0-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B5">9.5.8</a>) стоит <code>%u</code>, а это роль, которой открыто
+соединение; обычно она совпадает с <code>session_user</code>. Действующая роль после
+<code>SET ROLE</code> — это <code>current_user</code>, и она в префикс не попадает. У сеанса из
+раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9514-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BD%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">9.5.14</a> соединение открыто ролью <code>postgres</code>, а <code>SET ROLE mer_support</code>
+сменил только <code>current_user</code>, поэтому журнал и назвал <code>postgres</code>.</p>
+<p>Что эти два имени расходятся, видно прямым запросом. Заведём роль
+приложения и переключимся на неё:</p>
+<pre><code class="language-sql">CREATE ROLE mer_app_orders LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_app_orders;
+GRANT SELECT ON orders TO mer_app_orders;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_app_orders;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", session_user AS "подключился";</code></pre>
+<pre><code class="language-text">+----------------+-------------+
+|   действует    | подключился |
++----------------+-------------+
+| mer_app_orders | postgres    |
++----------------+-------------+</code></pre>
+<p>Одна строка, два разных имени — и журнал видит только правое. Прибираем
+за собой, роль живёт в кластере и переживёт удаление базы:</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">DROP OWNED BY mer_app_orders;
+DROP ROLE IF EXISTS mer_app_orders;</code></pre>
+<p>Схема подключения четырёх приложений «Меридиана», при которой этой
+проблемы нет: <strong>у каждого приложения своя роль для подключения</strong>.
+Не общая служебная роль с последующим <code>SET ROLE</code>, а четыре разные роли
+с правом входа — скажем, <code>mer_app_delivery</code>, <code>mer_app_catalog</code>,
+<code>mer_app_support</code>, <code>mer_app_bi</code>, — и у каждой ровно те права, которые
+нужны её приложению. Тогда поле <code>%u</code> в каждой записи журнала
+называет приложение, и вопрос «кто читал» получает ответ без всяких
+дополнительных построений. Проверить схему сервер может и сам: журнал
+подключений из конца раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9514-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BD%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">9.5.14</a> при каждом входе пишет строку
+<code>connection authorized</code> с ролью, и у каждого приложения она окажется своей.</p>
+<p>Права при этом удобно оставить на групповых ролях без входа, как в узле
+<a class="xref" href="../book/9-sec/9.1-dcl.html">9.1</a>: групповая роль описывает набор прав, роли приложений в неё включаются.
+Это не мешает аудиту — в журнал попадает имя подключившейся роли, а она
+у каждого приложения своя.</p>
+<p>Чего делать не стоит: пытаться «починить» аудит, дописав в префикс что-то
+про действующую роль. Настоящая причина не в префиксе — она в том, что
+одно соединение обслуживает несколько действующих лиц, и любая запись
+о таком соединении неизбежно неоднозначна. Если приложение всё же обязано
+переключать роли внутри сеанса (например, работает от имени конечного
+пользователя ради политик изоляции строк из узла <a class="xref" href="../book/9-sec/9.2-rls.html">9.2</a>), серверный аудит
+надо дополнять журналом внутри базы, который видит <code>current_user</code>, —
+и этим занимается следующий узел, 9.6.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: 86400000 записей в сутки, от 11,2 до 32,2 гигабайта, до 0,94 терабайта в
+месяц; постоянно — аудит структуры и прав и пообъектный на персональные данные.</p>
+<p>Оценка прямая: тысяча запросов в секунду, класс <code>read</code> даёт строку
+на каждый <code>SELECT</code>. Остаётся назначить длину строки, и здесь важно
+не принять учебную запись за типичную. Строку из раздела <a class="xref" href="../book/9-sec/9.5-pgaudit.html#959-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">9.5.9</a> измерим
+целиком, с префиксом: метка времени у вас другая, но той же длины.</p>
+<pre><code class="language-sql">SELECT octet_length('2026-10-14 18:58:39.051 UTC postgres@meridian LOG:  AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.clients,SELECT count(*) FROM clients,&lt;none&gt;') AS "байт в строке";</code></pre>
+<pre><code class="language-text">+---------------+
+| байт в строке |
++---------------+
+|           139 |
++---------------+</code></pre>
+<p>Сто тридцать девять байт, а запрос в записи из четырёх слов. Это нижняя
+граница. На рабочем сервере в префиксе стоят ещё номер процесса
+и идентификатор сеанса (задача 3), а текст запроса длиннее в разы, поэтому
+вторую величину берём с запасом — 400 байт, почти втрое больше учебной.
+Посчитаем обе.</p>
+<pre><code class="language-sql">SELECT 1000 * 60 * 60 * 24 AS "строк за сутки",
+       round(1000 * 60 * 60 * 24 * 139.0 / 1024 / 1024 / 1024, 1) AS "гигабайт по 139 байт",
+       round(1000 * 60 * 60 * 24 * 400.0 / 1024 / 1024 / 1024, 1) AS "гигабайт по 400 байт",
+       round(1000 * 60 * 60 * 24 * 400.0 * 30 / 1024 / 1024 / 1024 / 1024, 2) AS "терабайт за месяц";</code></pre>
+<pre><code class="language-text">+----------------+----------------------+----------------------+-------------------+
+| строк за сутки | гигабайт по 139 байт | гигабайт по 400 байт | терабайт за месяц |
++----------------+----------------------+----------------------+-------------------+
+|       86400000 |                 11.2 |                 32.2 |              0.94 |
++----------------+----------------------+----------------------+-------------------+</code></pre>
+<p>Восемьдесят шесть миллионов строк <strong>в сутки</strong> — и от одиннадцати до тридцати
+двух гигабайт, смотря какой длины окажется запись; по верхней оценке это почти
+терабайт в месяц. Разброс втрое вывода не меняет: месячное хранение такого
+журнала обойдётся дороже хранения самих данных, а искать в нём нужное придётся
+отдельной системой. И это ещё без учёта того, что при
+<code>pgaudit.log_relation = on</code> запрос к нескольким таблицам даёт по строке на
+каждую.</p>
+<p>Хуже объёма другое: запись в журнал происходит <strong>в том же процессе</strong>,
+который выполняет запрос. Даже нижняя оценка, одиннадцать гигабайт в сутки, —
+это постоянная запись на диск, конкурирующая с полезной работой сервера,
+и на пиковой нагрузке аудит начинает влиять на время ответа.</p>
+<p>Что стоит держать включённым постоянно:</p>
+<ul>
+<li><code>ddl</code> — изменения структуры редки, а знать о каждом необходимо;</li>
+<li><code>role</code> — изменения прав и ролей ещё реже, а в разборе инцидента это
+первый вопрос;</li>
+<li>пообъектный режим на таблицы с персональными данными — <code>clients</code>,
+<code>biometric_scans</code>, — то есть точечное наблюдение вместо сплошного.</li>
+</ul>
+<p>Что не стоит: сеансовые <code>read</code> и <code>write</code> на всю базу. <code>write</code> дешевле
+<code>read</code>, но и он на потоке заказов даёт тот же порядок величин. Ровно это
+и написано в разделе <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>: сеансовый аудит — на <code>ddl</code> и <code>role</code>,
+пообъектный — на персональные данные, остальное журналу не нужно.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: кто читал — аудит сервера, сеансовый на чтение или пообъектный;
+неудачные изменения — его аудит записи и структуры: он живёт вне транзакции;
+кто менял структуру — аудит структуры; расширение включают перезапуском сервера.</p>
+<p>Ответ регулятору по тикету MER-2470.</p>
+<p><strong>Вопрос 1: кто читал таблицу премиальных клиентов.</strong> Отвечает аудит
+на стороне сервера — расширение <code>pgaudit</code>, класс событий <code>read</code>.
+Журнал изменений на триггерах ответить на этот вопрос не может
+в принципе: триггера на <code>SELECT</code> в PostgreSQL не существует, это
+ограничение грамматики языка, а не настройка и не нехватка прав. Чтобы
+ответ был, к моменту утечки должно было быть включено одно из двух:
+либо сеансовый класс <code>read</code>, либо — что на рабочем сервере разумнее —
+пообъектный аудит, при котором под наблюдением стоят именно таблицы
+с персональными данными. Второй режим даёт кратно меньше записей при
+том же ответе.</p>
+<p><strong>Вопрос 2: были ли попытки изменить данные, не завершившиеся успехом.</strong>
+Отвечает тот же серверный аудит, классы <code>write</code> и <code>ddl</code>. Оговорюсь сразу:
+<code>write</code> включается двумя способами — сеансовым на всю базу, что дорого
+(см. задачу 7), либо пообъектным на названные таблицы, и предлагается
+второе. Причина, по которой на этот вопрос молчит наш журнал, — не в его
+устройстве, а в его расположении: он ведётся таблицей внутри базы, то есть
+внутри той же транзакции, что и само изменение. <code>ROLLBACK</code> убирает запись
+вместе с изменением, и попытка следа не оставляет. Журнал сервера живёт вне
+транзакции: команда была выполнена, и это факт независимо от того, чем
+транзакция кончилась. Отдельно отмечу вторую слепую зону нашего журнала: он
+построчный, поэтому команда, не задевшая ни одной строки, в него не попадает
+вовсе — а именно перебор несуществующих значений и выдаёт того, кто
+прощупывает базу. Серверный аудит пишет команду, а не строки, и этой зоны не
+имеет.</p>
+<p><strong>Вопрос 3: кто и когда менял структуру таблицы.</strong> Отвечает класс <code>ddl</code>.
+Изменение структуры — это не изменение строк, и триггер <code>AFTER UPDATE</code>
+на таблице его не видит по определению. В записи класса <code>DDL</code> видно
+и команду (<code>CREATE TABLE</code>, <code>DROP TABLE</code>, <code>ALTER TABLE</code>), и объект полным
+именем.</p>
+<p><strong>Что должно быть включено, чтобы ответы появились.</strong> Расширение
+<code>pgaudit</code> загружается при старте сервера через <code>shared_preload_libraries</code>,
+поэтому включение требует перезапуска — на ходу расширение не добавить.
+Постоянный состав: <code>pgaudit.log = 'ddl, role'</code> для всего сервера плюс
+пообъектный режим (<code>pgaudit.role</code> и роль-маркер) на таблицы
+с персональными данными. Роли-маркеру выдаётся не только <code>SELECT</code>,
+но и <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code> на эти таблицы: тогда и попытки записи,
+включая откатившиеся, попадают в журнал — без сеансового класса <code>write</code>
+на всю базу, который в задаче 7 признан слишком дорогим.</p>
+<p>Отдельным пунктом — <code>log_line_prefix</code>. Сама строка <code>AUDIT</code> не несёт ни имени
+пользователя, ни времени: и то и другое приходит из префикса строки журнала. Он
+обязан нести метку времени (<code>%m</code>), роль, которой открыто соединение (<code>%u</code>), и
+номер процесса (<code>%p</code>) или идентификатор сеанса (<code>%c</code>). Иначе журнал отвечает
+«что сделано», но не «кто и когда», — а именно об этом спрашивают вопросы 1 и 3.
+На учебном стенде префикс — <code>%m %u@%d</code> (раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#958-%D1%87%D1%82%D0%BE-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BE-%D0%BD%D0%B0-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B5">9.5.8</a>): время и роль у каждой
+записи есть, а номера процесса нет, и записи двух одновременных сеансов в нём
+не разделить.</p>
+<p>Параметр <code>pgaudit.log_relation</code> в этот состав не входит. Он заставляет
+называть каждую задетую таблицу отдельной строкой, но действует только
+на сеансовый аудит команд классов <code>read</code> и <code>write</code>, а сеансовых <code>read</code>
+и <code>write</code> здесь нет. Пообъектному режиму он и не нужен: единица
+наблюдения в нём — сам объект, и его имя в записи стоит и так
+(раздел <a class="xref" href="../book/9-sec/9.5-pgaudit.html#9513-%D0%BD%D0%B5-%D0%B2%D1%81%D1%91-%D0%BF%D0%BE%D0%B4%D1%80%D1%8F%D0%B4">9.5.13</a>).</p>
+<p><strong>И одно предупреждение, которое прошу учесть при постановке задачи.</strong>
+Журнал сервера называет ту роль, которой <strong>открыто соединение</strong>. Сейчас
+приложения «Меридиана» подключаются одной служебной ролью и переключаются
+внутри сеанса через <code>SET ROLE</code>; при такой схеме все записи будут названы
+одним и тем же именем, и вопрос «кто читал» останется без ответа даже при
+полностью включённом аудите. Поэтому вместе с включением <code>pgaudit</code> нужно
+развести приложения по отдельным ролям для подключения. Это не настройка
+аудита, а изменение схемы доступа, и по срокам оно длиннее.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задача 1 оставила на <code>orders</code> построчный триггер с функцией и таблицу журнала,
+задача 2 — триггер уровня команды со своей функцией. Убрать их нужно не порядка
+ради: задача 3 узла <a class="xref" href="../book/9-sec/9.6-audit-triggers.html">9.6</a> заводит журнал на <code>orders</code> под теми же именами —
+<code>orders_audit</code>, <code>log_orders()</code>, <code>orders_audit_trg</code>, — и оставленные здесь
+объекты остановят её на первом же <code>CREATE TABLE</code> ошибкой <code>42P07</code>. Заодно вернём
+промокод заказа 1, изменённый в задаче 1. <code>IF EXISTS</code> без ошибки пропускает
+то, чего уже нет (решена только задача 1 — триггера уровня команды нет),
+а промокод задан явно, поэтому блок безопасен и при повторе, и после любой
+одной задачи.</p>
+<pre><code class="language-sql">DROP TRIGGER IF EXISTS orders_audit_stmt_trg ON orders;
+DROP TRIGGER IF EXISTS orders_audit_trg ON orders;
+DROP FUNCTION IF EXISTS log_orders_stmt();
+DROP FUNCTION IF EXISTS log_orders();
+DROP TABLE IF EXISTS orders_audit;
+UPDATE orders SET promo_code = NULL WHERE order_id = 1;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.5-pgaudit.html">← Глава 9.5 Журнал аудита сервера</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

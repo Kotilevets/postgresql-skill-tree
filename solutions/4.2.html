@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 4.2 «Блокировки и уровни изоляции: FOR UPDATE» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/4-tx/4.2-locks-isolation.html">← Глава 4.2 Блокировки и уровни изоляции</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-42-блокировки-и-уровни-изоляции-for-update">Решения к узлу 4.2 «Блокировки и уровни изоляции: FOR UPDATE»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава. Глава ничего
+не создаёт, а данные, которые меняли её опыты, возвращает: остаток модуля 6
+(«Кортекс-6 Инженер») после её примеров равен нулю, как и в исходной базе;
+остатки модулей 1 и 2, сертификаты категории 7 и дроны — исходные. Задачи
+про две сессии показаны расшифровками <code>[A]</code>/<code>[B]</code>: их команды набирают
+в двух окнах <code>psql</code>, подключённых к одной базе; отметки времени — часы
+сервера, у вас они будут свои. Опыт, который фиксирует изменения, сразу после
+себя возвращает данные, чтобы следующий начинался с тех же чисел, а раздел
+«Уборка» в конце делает то же для задачи, взятой отдельно.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#428-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">4.2.8</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 82 при вычитании в самой команде и 85 при записи готового числа —
+списание одного из операторов потеряется; ограничение никого не остановит.</p>
+<pre><code class="language-sql">SELECT module_id, stock_qty
+FROM neuromodules
+WHERE module_id = 2;</code></pre>
+<pre><code class="language-text">+-----------+-----------+
+| module_id | stock_qty |
++-----------+-----------+
+|         2 |        88 |
++-----------+-----------+</code></pre>
+<p>Оба итога считаются от этих 88: одно списание — минус три, два — минус
+шесть.</p>
+<pre><code class="language-sql">SELECT module_id, stock_qty,
+       stock_qty - 3 AS minus_3,
+       stock_qty - 6 AS minus_6
+FROM neuromodules
+WHERE module_id = 2;</code></pre>
+<pre><code class="language-text">+-----------+-----------+---------+---------+
+| module_id | stock_qty | minus_3 | minus_6 |
++-----------+-----------+---------+---------+
+|         2 |        88 |      85 |      82 |
++-----------+-----------+---------+---------+</code></pre>
+<p>С <code>SET stock_qty = stock_qty - 3</code> вторая команда ждёт, пока первая транзакция
+не завершится, а дождавшись фиксации, берёт строку уже в новой версии, с 85,
+и вычитает из неё: выйдет 82, колонка <code>minus_6</code>. Готовое число каждый оператор
+посчитал из прочитанных 88, поэтому вторая запись кладёт те же 85 поверх
+первой — потерянное обновление, колонка <code>minus_3</code>. Ограничение <code>CHECK</code> здесь
+не поможет: остатка хватает на обоих, и ошибки не будет ни у кого.
+Перечитать: раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#421-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">4.2.1</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: оба обработчика получат заказ 19 — обычное чтение ничего не блокирует;
+к нему дописывают блокировку, которая пропускает занятые строки.</p>
+<pre><code class="language-sql">SELECT order_id, placed_at
+FROM orders
+WHERE status = 'created'
+ORDER BY placed_at
+LIMIT 1;</code></pre>
+<pre><code class="language-text">+----------+------------------------+
+| order_id |       placed_at        |
++----------+------------------------+
+|       19 | 2026-03-18 07:00:00+00 |
++----------+------------------------+</code></pre>
+<p>Обычный <code>SELECT</code> строк не блокирует (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>): оба обработчика читают
+одну и ту же зафиксированную версию строки, видят статус <code>created</code> и берут
+заказ 19. Это связка «прочитал — подумал — записал» из раздела <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#421-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">4.2.1</a>, только
+на очереди. Чтение с <code>FOR UPDATE</code> заблокировало бы заказ, но второй обработчик
+ждал бы первого. Приписанное к запросу <code>FOR UPDATE SKIP LOCKED</code> пропускает
+занятые строки: второй обработчик сразу получит следующий по возрасту заказ
+в статусе <code>created</code> — так из раздела <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#423-for-update-%D0%B7%D0%B0%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%B8-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B8">4.2.3</a> строится очередь задач.
+Перечитать: раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#423-for-update-%D0%B7%D0%B0%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%B8-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B8">4.2.3</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: правило может нарушиться в категориях 4, 6, 7, 8, 10 и 13, где
+сертифицированных по два; в категориях 2 и 3 оно устоит, а в категории 11
+единственный сертификат никто не снимет.</p>
+<pre><code class="language-sql">SELECT category_id, count(*) AS certified
+FROM neuromodules
+WHERE is_certified
+GROUP BY category_id
+ORDER BY category_id;</code></pre>
+<pre><code class="language-text">+-------------+-----------+
+| category_id | certified |
++-------------+-----------+
+|           2 |         3 |
+|           3 |         3 |
+|           4 |         2 |
+|           6 |         2 |
+|           7 |         2 |
+|           8 |         2 |
+|          10 |         2 |
+|          11 |         1 |
+|          13 |         2 |
++-------------+-----------+</code></pre>
+<p>Каждый инженер проверяет правило на своём снимке, а пишут они в разные
+строки, поэтому <code>REPEATABLE READ</code> конфликта не видит (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>). Где
+сертифицированных два, оба увидят двойку, оба снимут по сертификату, и
+не останется ни одного — так кончился опыт главы с категорией 7. Где их три,
+после двух снятий один останется: правило устоит, хотя каждый решал
+по устаревшей картине. Защитит любую категорию <code>SERIALIZABLE</code>: одна из двух
+транзакций получит <code>40001</code>. Перечитать: раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: команда B ждёт, пока A не завершит транзакцию, и, ожив после отката
+A, отвечает <code>UPDATE 4</code>: изменены все дроны хаба, в том числе дрон 1.</p>
+<p>Сессия A меняет дрон 1 и не фиксирует транзакцию — строка остаётся
+заблокированной. Команда B меняет четыре строки, и одна из них занята: этого
+хватает, чтобы повисла вся команда. Ошибки нет, приглашение не возвращается.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] UPDATE drones SET status = 'maintenance' WHERE drone_id = 1;
+[B] BEGIN;
+[B] UPDATE drones SET status = 'maintenance' WHERE hub_id = 1;
+      ← сессия B висит: дрон 1 держит незавершённая транзакция A
+[A] ROLLBACK;
+[B] UPDATE 4
+      ← B ожила, когда A откатила свою транзакцию
+[B] ROLLBACK;</code></pre>
+<p>Команда — одно целое: пока не изменены все её строки, она не закончена, и одной
+занятой строки хватает, чтобы ждала вся. Ждать B будет сколько угодно:
+блокировка держится до конца транзакции, а не до конца команды. Оживила её не
+фиксация, а откат A — важно завершение транзакции, а не то, чем она
+кончилась. После этого B изменила все четыре дрона хаба, в том числе дрон 1.
+Обе транзакции откатаны, и статусы дронов остались исходными.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: не ждёт ни разу: чтение дрона 1 сразу показывает «idle» — изменение
+A не зафиксировано, — а дрон 2 сразу получает новый статус.</p>
+<p>Чтение и запись другой строки проходят мимо чужой блокировки: A держит только
+дрон 1, и только от тех, кто хочет его изменить. Дрон 2 после опыта
+возвращаем в <code>in_flight</code>.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] UPDATE drones SET status = 'maintenance' WHERE drone_id = 1;
+[B] SELECT drone_id, status FROM drones WHERE drone_id = 1;
+[B] | drone_id | status |
+[B] |        1 | idle   |
+[B] UPDATE drones SET status = 'charging' WHERE drone_id = 2 RETURNING drone_id, status;
+[B] | drone_id |  status  |
+[B] |        2 | charging |
+      ← транзакция A всё ещё открыта, но B ни разу не ждала
+[A] ROLLBACK;
+[B] UPDATE drones SET status = 'in_flight' WHERE drone_id = 2 RETURNING drone_id, status;
+[B] | drone_id |  status   |
+[B] |        2 | in_flight |</code></pre>
+<p>Чтение дрона 1 прошло сразу и показало <code>idle</code> — последнюю зафиксированную
+версию строки: изменение A не зафиксировано, и B его не видит. Это правило
+раздела <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a> «читатели не блокируют писателей и не ждут их». Изменение дрона 2
+тоже прошло без ожидания: блокировка строчная, и дрон 2 никто не держит.
+Ждут только за конкретные строки и только те, кто хочет их изменить.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: обе сессии видят остаток 1, второй <code>UPDATE</code> ждёт фиксации A и всё
+равно пишет ноль: после двух продаж остаток — 0.</p>
+<p>Повторяем инцидент из тикета на модуле 6. Сначала ставим остаток в одну штуку,
+затем обе сессии читают его обычным <code>SELECT</code> — он строк не блокирует — и обе
+видят единицу. Обе решают продать и пишут константу <code>0</code>. Второй <code>UPDATE</code>
+дождётся первого (строка заблокирована), но ждать здесь бесполезно: он всё
+равно запишет заранее вычисленный ноль.</p>
+<pre><code class="language-text">[A] UPDATE neuromodules SET stock_qty = 1 WHERE module_id = 6;
+[A] BEGIN;
+[A] SELECT stock_qty AS "A видит остаток" FROM neuromodules WHERE module_id = 6;
+[A] | A видит остаток |
+[A] |               1 |
+
+[B] BEGIN;
+[B] SELECT stock_qty AS "B видит остаток" FROM neuromodules WHERE module_id = 6;
+[B] | B видит остаток |
+[B] |               1 |
+
+[A] UPDATE neuromodules SET stock_qty = 0 WHERE module_id = 6;
+
+[B] UPDATE neuromodules SET stock_qty = 0 WHERE module_id = 6;
+      ← B ждёт: строку держит A
+
+[A] COMMIT;
+      ← UPDATE в B прошёл в момент фиксации A, без ошибки
+
+[B] COMMIT;
+[B] SELECT stock_qty AS "остаток после двух продаж" FROM neuromodules WHERE module_id = 6;
+[B] | остаток после двух продаж |
+[B] |                         0 |</code></pre>
+<p>Обе транзакции зафиксировались, ошибок не было, продано две штуки при
+остатке в одну. Это и есть потерянное обновление: решение B принято на
+устаревшем значении, и блокировка на записи уже ничего не исправляет.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: с <code>NOWAIT</code> вторая сессия сразу получает код <code>55P03</code>, а <code>SKIP LOCKED</code>
+отдал бы ей только модуль 5; с вычитанием в самой команде остаток доходит до 0,
+а следующее списание отвергает код <code>23514</code>.</p>
+<p><strong>Первый способ — <code>FOR UPDATE NOWAIT</code>.</strong> Читаем с блокировкой, как
+в разделе <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#423-for-update-%D0%B7%D0%B0%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%B8-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B8">4.2.3</a>, но не ждём. Простой <code>FOR UPDATE</code> поставил бы B в очередь,
+а с <code>NOWAIT</code> сервер, застав строку занятой, сразу отвечает ошибкой <code>55P03</code>:
+остаток прямо сейчас оформляет кто-то другой. Решения на устаревшем остатке
+B не принимает — о конкуренте она узнаёт ещё до чтения и может повторить
+попытку через мгновение. <code>SKIP LOCKED</code> ответил бы иначе: без ошибки и без
+ожидания, но и без занятой строки — она просто выпадает из результата. Чтобы
+это было видно, после отказа B просит с <code>SKIP LOCKED</code> модули 5 и 6 сразу.</p>
+<pre><code class="language-text">[A] UPDATE neuromodules SET stock_qty = 1 WHERE module_id = 6;
+[A] BEGIN;
+[A] SELECT stock_qty AS "A читает с блокировкой" FROM neuromodules WHERE module_id = 6 FOR UPDATE NOWAIT;
+[A] | A читает с блокировкой |
+[A] |                      1 |
+
+[B] BEGIN;
+[B] SELECT stock_qty AS "B читает без ожидания" FROM neuromodules WHERE module_id = 6 FOR UPDATE NOWAIT;
+[B] ERROR:  55P03: could not obtain lock on row in relation "neuromodules"
+[B] ROLLBACK;
+      ← B не ждала: строка занята, и отказ пришёл сразу
+
+[B] SELECT module_id, stock_qty FROM neuromodules WHERE module_id IN (5, 6) ORDER BY module_id FOR UPDATE SKIP LOCKED;
+[B] | module_id | stock_qty |
+[B] |         5 |         6 |
+      ← занятый модуль 6 пропущен молча
+
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 6;
+[A] COMMIT;</code></pre>
+<p>Остаток модуля 6 после опыта — ноль, как в исходной базе. Для продажи
+последней штуки <code>SKIP LOCKED</code> не годится: пустой ответ по модулю 6 неотличим
+от «такого товара нет». Его место — очередь задач из <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#423-for-update-%D0%B7%D0%B0%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%B8-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B8">4.2.3</a>, где обработчику
+всё равно, какую из свободных записей взять.</p>
+<p><strong>Второй способ — <code>SET stock_qty = stock_qty - 1</code>.</strong> Работает, потому что
+чтение и запись сливаются в одну команду: сервер вычитает единицу из той
+версии строки, которую видит в момент выполнения <code>UPDATE</code>. В <code>READ COMMITTED</code>
+вторая сессия, дождавшись первой, перечитывает строку заново и вычитает уже
+из нуля — получается -1, и её останавливает не блокировка, а ограничение
+<code>CHECK</code> <code>neuromodules_stock_nonneg_chk</code>. Одной сессией это выглядит так.</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 1 WHERE module_id = 6 RETURNING module_id, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+-----------+
+| module_id | stock_qty |
++-----------+-----------+
+|         6 |         1 |
++-----------+-----------+</code></pre>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 6 RETURNING module_id, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+-----------+
+| module_id | stock_qty |
++-----------+-----------+
+|         6 |         0 |
++-----------+-----------+</code></pre>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 6;</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "neuromodules" violates check constraint "neuromodules_stock_nonneg_chk"
+DETAIL:  Failing row contains (6, 3, NM-2003, Кортекс-6 Инженер, 6, 312500.00, 14.90, -1, t, 2026-04-15).</code></pre>
+<p>В двух сессиях видно, откуда берётся правильное число. Остаток здесь
+намеренно поставлен в две штуки, чтобы обе сессии дошли до конца: <code>UPDATE</code>
+в B висит, пока A не зафиксировался, а дождавшись — перечитывает строку
+заново.</p>
+<pre><code class="language-text">[A] UPDATE neuromodules SET stock_qty = 2 WHERE module_id = 6;
+[A] BEGIN;
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 6
+[A] RETURNING stock_qty AS "A: списал, не фиксирую";
+[A] | A: списал, не фиксирую |
+[A] |                      1 |
+
+[B] BEGIN;
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 6
+[B] RETURNING stock_qty AS "B: дождался и списал";
+      ← B ждёт: строку держит незавершённая транзакция A
+
+[A] COMMIT;
+
+[B] | B: дождался и списал |
+[B] |                    0 |
+      ← B вычел из того, что оставил A, а не из прочитанного раньше
+[B] COMMIT;</code></pre>
+<p>B получил ноль, а не единицу: вычитание считается от той версии строки,
+которую сессия видит в момент, когда её команда наконец пошла. Поэтому
+списание и не теряется. Начнись опыт с остатка в одну штуку, то же
+перечитывание дало бы B -1 — и строку отвергло бы ограничение <code>CHECK</code>,
+как в опыте с одной сессией выше.</p>
+<p>Разница между способами — в том, когда приложение узнаёт о конкуренте.
+С <code>FOR UPDATE NOWAIT</code> — ещё до решения: оператору можно сказать «товар сейчас
+оформляют, повторите»; с вычитанием — из ошибки уже на записи. Оба варианта
+не дают продать несуществующее, но первый позволяет объяснить оператору
+причину до списания.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: на <code>READ COMMITTED</code> один запрос в одной транзакции вернул 88 и 80; на
+<code>REPEATABLE READ</code> — 88 оба раза, а 80 сессия A видит только после фиксации.</p>
+<p>На <code>READ COMMITTED</code> каждая команда видит данные на момент своего начала:
+между двумя одинаковыми <code>SELECT</code> сессия B успевает зафиксировать списание,
+и второй запрос возвращает другое число. Опыт на модуле 2, остаток 88.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT stock_qty AS "A видит остаток" FROM neuromodules WHERE module_id = 2;
+[A] | A видит остаток |
+[A] |              88 |
+
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 8 WHERE module_id = 2
+[B] RETURNING stock_qty AS "B изменил и зафиксировал";
+[B] | B изменил и зафиксировал |
+[B] |                       80 |
+
+[A] SELECT stock_qty AS "A видит остаток снова" FROM neuromodules WHERE module_id = 2;
+[A] | A видит остаток снова |
+[A] |                    80 |
+[A] COMMIT;</code></pre>
+<p>Один запрос в одной транзакции вернул 88 и 80 — неповторяющееся чтение.
+Списание B зафиксировано, поэтому перед вторым опытом вернём модулю 2 исходный
+остаток — иначе опыт начнётся не с 88:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 88 WHERE module_id = 2;</code></pre>
+<p>Теперь то же самое на <code>REPEATABLE READ</code>: снимок делается первой командой
+транзакции, и второй <code>SELECT</code> возвращает то же число, хотя B уже
+зафиксировал списание. Чужая фиксация становится видна только после <code>COMMIT</code>
+сессии A.</p>
+<pre><code class="language-text">[A] BEGIN ISOLATION LEVEL REPEATABLE READ;
+[A] SELECT stock_qty AS "A видит остаток" FROM neuromodules WHERE module_id = 2;
+[A] | A видит остаток |
+[A] |              88 |
+
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 8 WHERE module_id = 2
+[B] RETURNING stock_qty AS "B изменил и зафиксировал";
+[B] | B изменил и зафиксировал |
+[B] |                       80 |
+
+[A] SELECT stock_qty AS "A видит остаток снова" FROM neuromodules WHERE module_id = 2;
+[A] | A видит остаток снова |
+[A] |                    88 |
+[A] COMMIT;
+[A] SELECT stock_qty AS "A после фиксации" FROM neuromodules WHERE module_id = 2;
+[A] | A после фиксации |
+[A] |               80 |</code></pre>
+<p>Обратите внимание: B в обоих опытах ничего не ждала — писатель не ждёт
+читателя, и уровень изоляции читателя на это не влияет. Возвращаем остаток
+и после этого опыта:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 88 WHERE module_id = 2;</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: <code>UPDATE</code> в A получает код <code>40001</code> прямо на команде; повтор всей
+транзакции проходит и вычитает из 80 — остаток 79.</p>
+<p>Тот же опыт, что во второй половине задачи 5, и с того же остатка 88:
+транзакция <code>REPEATABLE READ</code> читает строку, B её меняет и фиксирует,
+а A теперь пытается изменить ту же строку. Сервер не может
+выполнить <code>UPDATE</code> поверх версии, которой в снимке A нет, и отвечает <code>40001</code>
+прямо на команде <code>UPDATE</code>. С этого момента транзакция отменена, <code>COMMIT</code>
+завершает её как откат. Повтор всей транзакции заново проходит: новый снимок
+уже содержит изменение B.</p>
+<pre><code class="language-text">[A] BEGIN ISOLATION LEVEL REPEATABLE READ;
+[A] SELECT stock_qty AS "A видит остаток" FROM neuromodules WHERE module_id = 2;
+[A] | A видит остаток |
+[A] |              88 |
+
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 8 WHERE module_id = 2
+[B] RETURNING stock_qty AS "B изменил и зафиксировал";
+[B] | B изменил и зафиксировал |
+[B] |                       80 |
+
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 2;
+[A] ERROR:  40001: could not serialize access due to concurrent update
+[A] COMMIT;
+      ← транзакция уже отменена: COMMIT сработал как ROLLBACK
+
+[A] BEGIN ISOLATION LEVEL REPEATABLE READ;
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 2
+[A] RETURNING stock_qty AS "A: вторая попытка";
+[A] | A: вторая попытка |
+[A] |                79 |
+[A] COMMIT;</code></pre>
+<p>Вторая попытка вычла единицу из 80, а не из 88: повторять надо всю
+транзакцию, потому что старый снимок устарел целиком. Оба списания
+зафиксированы, возвращаем исходный остаток:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 88 WHERE module_id = 2;</code></pre>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: жертва получает код <code>40P01</code>, и номера процессов в сообщении — те, что
+напечатал <code>pg_backend_pid()</code>; при одном порядке строк круга нет, и обе
+транзакции списывают: остатки 140 и 86.</p>
+<p>Круг замыкается на двух строках: A держит модуль 1 и ждёт модуль 2, B держит
+модуль 2 и ждёт модуль 1. Чтобы номера процессов в сообщении было с чем
+сравнить, каждая сессия сначала печатает свой <code>pg_backend_pid()</code>. Через
+секунду ожидания (параметр <code>deadlock_timeout</code>) сервер находит круг
+и отменяет одну транзакцию. Какую именно — решает не очередь, а таймер:
+круг ищет каждая ждущая сессия сама, по своему <code>deadlock_timeout</code>, и жертвой
+становится та, чья проверка первой застала круг замкнувшимся. Здесь вторая
+команда отправлена меньше чем через секунду после первой, поэтому круг
+успела увидеть проверка A — она и стала жертвой.</p>
+<pre><code class="language-text">[A] SELECT pg_backend_pid() AS "A: номер процесса";
+[A] | A: номер процесса |
+[A] |             24090 |
+
+[B] SELECT pg_backend_pid() AS "B: номер процесса";
+[B] | B: номер процесса |
+[B] |             24097 |
+
+[A] BEGIN;
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1;
+
+[B] BEGIN;
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 2;
+
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 2;
+      ← A ждёт B
+
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1;
+      ← B ждёт A: круг замкнулся
+
+[A] ERROR:  40P01: deadlock detected
+[A] DETAIL:  Process 24090 waits for ShareLock on transaction 1999662; blocked by process 24097.
+[A] Process 24097 waits for ShareLock on transaction 1999661; blocked by process 24090.
+[A] HINT:  See server log for query details.
+[A] CONTEXT:  while updating tuple (0,36) in relation "neuromodules"
+      ← UPDATE в B прошёл: A освободил модуль 1
+[A] ROLLBACK;
+
+[B] ROLLBACK;</code></pre>
+<p>В <code>DETAIL</code> два номера процессов — 24090 и 24097 — совпадают с тем, что
+показал <code>pg_backend_pid()</code> в A и B. Номера транзакций (1999661, 1999662)
+принадлежат тем же двум сессиям, и две строки <code>DETAIL</code> — две половины
+круга: A ждёт завершения транзакции B, B — транзакции A.
+Строка <code>CONTEXT</code> называет версию строки, на которой отменённая команда
+остановилась: это модуль 2, которого A так и не дождалась. У вас все эти
+номера будут свои.</p>
+<p>Своей может оказаться и жертва. Набирая команды руками в двух окнах, легко
+потратить на переключение больше секунды: тогда проверка A случится раньше,
+чем B встанет в очередь, круга она ещё не увидит, и разорвёт его проверка B.
+Картина получится зеркальной: <code>ERROR</code> придёт в B, а уцелеет A. Это такой же
+правильный исход: роли сессий здесь симметричны.</p>
+<p>Уцелевшая сессия могла бы зафиксировать оба своих списания, но списания
+здесь нужны были только для опыта, поэтому и она кончается <code>ROLLBACK</code>, как
+в <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#426-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0">4.2.6</a>. Остатки модулей остаются исходными, 142 и 88, и исправленный
+вариант начинается с тех же чисел.</p>
+<p>Лечение — один порядок обращения к строкам в обеих транзакциях: сначала
+модуль 1, потом модуль 2. Тогда B встаёт в очередь на первой же строке и
+просто ждёт фиксации A, а круга не возникает.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1;
+
+[B] BEGIN;
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1
+[B] RETURNING clock_timestamp() AS "B: дождался модуля 1";
+      ← B ждёт на первой строке, модуль 2 ещё никем не занят
+
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 2;
+[A] COMMIT;
+[A] SELECT clock_timestamp() AS "A: зафиксировано";
+[A] |       A: зафиксировано        |
+[A] | 2026-09-23 02:43:39.514206+00 |
+
+[B] |     B: дождался модуля 1      |
+[B] | 2026-09-23 02:43:39.511873+00 |
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 2;
+[B] COMMIT;
+[B] SELECT module_id, stock_qty FROM neuromodules WHERE module_id IN (1, 2) ORDER BY module_id;
+[B] | module_id | stock_qty |
+[B] |         1 |       140 |
+[B] |         2 |        86 |</code></pre>
+<p>Обе транзакции завершились, ошибок нет: B получила модуль 1 в момент
+фиксации A и дальше прошла без ожидания. Каждая списала по единице с обоих
+модулей, поэтому 142 и 88 стали 140 и 86. Возвращаем исходные остатки:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 142 WHERE module_id = 1;
+UPDATE neuromodules SET stock_qty = 88 WHERE module_id = 2;</code></pre>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: списание отчёт не ждёт — остаток 141 сразу; отчёт насчитал 440, а
+у модуля 1 — 142, как до списания: части сходятся; колонка добавлена только
+после <code>COMMIT</code> отчёта.</p>
+<p>Обычный <code>SELECT</code> строк не блокирует: сервер хранит несколько версий строки
+(многоверсионность, раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>), писатель создаёт новую версию, а читатель
+берёт ту, что видна его снимку. На <code>REPEATABLE READ</code> снимок один на всю
+транзакцию (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>), и обе части отчёта читают одну картину. Ниже A —
+отчёт, B — сначала оператор, потом миграция.</p>
+<pre><code class="language-text">[A] BEGIN ISOLATION LEVEL REPEATABLE READ;
+[A] SELECT sum(stock_qty) AS "A: остаток категории 2" FROM neuromodules WHERE category_id = 2;
+[A] | A: остаток категории 2 |
+[A] |                    440 |
+
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1
+[B] RETURNING stock_qty AS "B: списал, не ожидая отчёта";
+[B] | B: списал, не ожидая отчёта |
+[B] |                         141 |
+
+[A] SELECT module_id, stock_qty FROM neuromodules WHERE category_id = 2 ORDER BY module_id;
+[A] | module_id | stock_qty |
+[A] |         1 |       142 |
+[A] |         2 |        88 |
+[A] |         3 |       210 |
+
+[B] BEGIN;
+[B] ALTER TABLE neuromodules ADD COLUMN note text;
+      ← B ждёт: таблицу читает открытая транзакция отчёта
+
+[A] COMMIT;
+
+[B] ALTER TABLE
+      ← команда прошла в момент фиксации отчёта
+[B] ROLLBACK;</code></pre>
+<p>Списание прошло сразу и зафиксировалось, а отчёт и после него видит 142:
+строки 142, 88 и 210 дают те же 440, что итог. На <code>READ COMMITTED</code> второй
+запрос увидел бы 141, и строки разошлись бы с итогом на единицу.</p>
+<p>Конфликтует отчёт с командами, которые меняют саму таблицу: с большинством
+форм <code>ALTER TABLE</code>, с <code>TRUNCATE</code> и <code>DROP TABLE</code> (щадящие формы — в разделе
+<a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>). Им нужна вся таблица, и они ждут, пока не завершатся все транзакции,
+которые её читают, а за ждущей командой встают все новые запросы к таблице.
+Поэтому миграцию схемы не запускают во время долгого отчёта или запускают
+с пределом ожидания (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#427-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.2.7</a>). Колонку B откатила вместе со своей
+транзакцией, списание возвращаем:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 142 WHERE module_id = 1;</code></pre>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: на <code>REPEATABLE READ</code> обе фиксации проходят, и свободных остаётся 0; на
+<code>SERIALIZABLE</code> вторая фиксация получает код <code>40001</code>, и свободным остаётся
+дрон 4.</p>
+<p>Это тот же конфликт, что с сертификатами в разделе <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>, только на дронах:
+диспетчеры меняют разные строки — дрон 1 и дрон 4, — а пересекаются на чтении,
+на числе свободных дронов хаба. Сначала опыт на <code>REPEATABLE READ</code>:</p>
+<pre><code class="language-text">[A] BEGIN ISOLATION LEVEL REPEATABLE READ;
+[A] SELECT count(*) AS "A: свободно в хабе 1" FROM drones WHERE hub_id = 1 AND status = 'idle';
+[A] | A: свободно в хабе 1 |
+[A] |                    2 |
+
+[B] BEGIN ISOLATION LEVEL REPEATABLE READ;
+[B] SELECT count(*) AS "B: свободно в хабе 1" FROM drones WHERE hub_id = 1 AND status = 'idle';
+[B] | B: свободно в хабе 1 |
+[B] |                    2 |
+
+[A] UPDATE drones SET status = 'in_flight' WHERE drone_id = 1;
+
+[B] UPDATE drones SET status = 'in_flight' WHERE drone_id = 4;
+
+[A] COMMIT;
+
+[B] COMMIT;
+[B] SELECT count(*) AS "осталось свободных" FROM drones WHERE hub_id = 1 AND status = 'idle';
+[B] | осталось свободных |
+[B] |                  0 |
+      ← обе зафиксировались, и в хабе не осталось ни одного свободного дрона
+
+[A] UPDATE drones SET status = 'idle' WHERE drone_id IN (1, 4);
+      ← возвращаем дроны и повторяем опыт на строгом уровне
+
+[A] BEGIN ISOLATION LEVEL SERIALIZABLE;
+[A] SELECT count(*) AS "A: свободно в хабе 1" FROM drones WHERE hub_id = 1 AND status = 'idle';
+[A] | A: свободно в хабе 1 |
+[A] |                    2 |
+
+[B] BEGIN ISOLATION LEVEL SERIALIZABLE;
+[B] SELECT count(*) AS "B: свободно в хабе 1" FROM drones WHERE hub_id = 1 AND status = 'idle';
+[B] | B: свободно в хабе 1 |
+[B] |                    2 |
+
+[A] UPDATE drones SET status = 'in_flight' WHERE drone_id = 1;
+
+[B] UPDATE drones SET status = 'in_flight' WHERE drone_id = 4;
+
+[A] COMMIT;
+
+[B] COMMIT;
+[B] ERROR:  40001: could not serialize access due to read/write dependencies among transactions
+[B] DETAIL:  Reason code: Canceled on identification as a pivot, during commit attempt.
+[B] SELECT count(*) AS "осталось свободных" FROM drones WHERE hub_id = 1 AND status = 'idle';
+[B] | осталось свободных |
+[B] |                  1 |</code></pre>
+<p>На <code>REPEATABLE READ</code> каждая транзакция проверила правило на своём снимке,
+и обе проверки были верны, но вместе они увели из хаба оба дрона. На
+<code>SERIALIZABLE</code> вторая фиксация отвергнута с кодом <code>40001</code>, и свободным остался
+дрон 4. Диспетчер B повторит транзакцию целиком (<a class="xref" href="../book/4-tx/4.2-locks-isolation.html#425-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.2.5</a>): новый снимок покажет
+единицу, и правило не даст отправить последний дрон.</p>
+<p>Первая транзакция второго опыта зафиксировалась и отправила в полёт дрон 1.
+Возвращаем обоим дронам исходный статус:</p>
+<pre><code class="language-sql">UPDATE drones SET status = 'idle' WHERE drone_id IN (1, 4);</code></pre>
+<h2 id="уборка">Уборка</h2>
+<p>Расшифровки фиксируют свои изменения по-настоящему, и опыты внутри задач
+возвращают остатки и статусы сами. Уборка возвращает всё, что трогают задачи,
+к исходным значениям — для того, кто прервал опыт на середине; после любой
+из задач и при повторе она работает одинаково. Если задачи вы не решаете,
+выполните её сразу после главы.</p>
+<pre><code class="language-sql">UPDATE drones SET status = 'idle' WHERE drone_id IN (1, 4);
+UPDATE drones SET status = 'in_flight' WHERE drone_id = 2;
+UPDATE neuromodules SET stock_qty = 142 WHERE module_id = 1;
+UPDATE neuromodules SET stock_qty = 88 WHERE module_id = 2;
+UPDATE neuromodules SET stock_qty = 0 WHERE module_id = 6;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/4-tx/4.2-locks-isolation.html">← Глава 4.2 Блокировки и уровни изоляции</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

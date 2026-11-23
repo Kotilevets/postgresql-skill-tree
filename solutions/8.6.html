@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 8.6 «Взаимоблокировки, соединения и пул» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.6-deadlocks-connections.html">← Глава 8.6 Взаимоблокировки, соединения и пул</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-86-взаимоблокировки-соединения-и-пул">Решения к узлу 8.6 «Взаимоблокировки, соединения и пул»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава, — а это исходная база.
+Своих объектов глава не заводит; первая её расшифровка свои правки откатывает,
+после второй глава тут же возвращает дронам 1 и 2 исходные статусы — <code>idle</code> и
+<code>in_flight</code>, а колонку <code>note</code>, которую миграция в <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a> добавляет дронам, обе
+расшифровки раздела тут же и удаляют. Объектов узла <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a> здесь тоже нет: его
+уборка удалила архив, журнал и расширение <code>pg_buffercache</code>. Настройки сеанса —
+умолчания: <code>work_mem</code> — 4 МБ, <code>log_lock_waits</code> выключен.</p>
+<p>Настройки ниже меняются только на сеанс — <code>SET</code> и <code>RESET</code>, как и в решениях
+узла <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a>: правка уровня сервера переживает и сеанс, и перезапуск, и трогать
+её ради упражнения не стоит.</p>
+<p>Задачи 1, 2 и 3 одним подключением не решаются: их команды набирают в двух
+окнах psql, а у задачи 1 — в трёх, и решения показаны расшифровками сессий
+<code>[A]</code>, <code>[B]</code> и <code>[C]</code>. Все задачи берутся отдельно. Задача 4 сама собирает себе
+журнал <code>telemetry_flood</code> — тот же, что в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>; его и таблицы замера удаляет
+раздел «Уборка» в конце файла.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#868-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.6.8</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: мест не хватит: <code>wanted</code> = 100 и <code>max_conn</code> = 100, но обычной роли
+из них достаётся только 97.</p>
+<pre><code class="language-sql">SELECT 5 * 20 AS wanted, setting::int AS max_conn
+FROM pg_settings
+WHERE name = 'max_connections';</code></pre>
+<pre><code class="language-text">+--------+----------+
+| wanted | max_conn |
++--------+----------+
+|    100 |      100 |
++--------+----------+</code></pre>
+<p>Соединения пулов занимают места так же, как любые другие (раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>),
+а резерв <code>superuser_reserved_connections</code> обычной роли не отдаётся. Места
+сервиса — разность потолка и резерва:</p>
+<pre><code class="language-sql">SELECT c.setting::int - r.setting::int AS app_slots
+FROM pg_settings AS c CROSS JOIN pg_settings AS r
+WHERE c.name = 'max_connections'
+  AND r.name = 'superuser_reserved_connections';</code></pre>
+<pre><code class="language-text">+-----------+
+| app_slots |
++-----------+
+|        97 |
++-----------+</code></pre>
+<p>Даже на сервере без других клиентов пулы откроют 97 соединений, а последние
+три получат первый текст отказа из раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>: свободные места ещё есть,
+но они из резерва. Поэтому пулы считают от мест обычной роли и оставляют
+запас — скриптам обслуживания и новому экземпляру, который при выкладке
+поднимается раньше, чем уходит старый. Перечитать: раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>worst</code> = <code>800 MB</code>; с потолком вдесятеро выше вдесятеро вырастет
+и заявка.</p>
+<pre><code class="language-sql">SELECT c.setting::int AS slots,
+       w.setting::int AS work_mem_kb,
+       pg_size_pretty(c.setting::bigint * 2 * w.setting::bigint * 1024) AS worst
+FROM pg_settings AS c CROSS JOIN pg_settings AS w
+WHERE c.name = 'max_connections'
+  AND w.name = 'work_mem';</code></pre>
+<pre><code class="language-text">+-------+-------------+--------+
+| slots | work_mem_kb | worst  |
++-------+-------------+--------+
+|   100 |        4096 | 800 MB |
++-------+-------------+--------+</code></pre>
+<p>Лимит <code>work_mem</code> выдаётся каждой операции каждого сеанса, поэтому худшая
+заявка растёт вместе с числом мест: сто мест по два лимита — восемьсот
+мегабайт при скромных четырёх на операцию. Поднятый потолок множит не только
+процессы из раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>, но и эту заявку — ещё один довод держать мест
+немного и ставить перед сервером пул. Перечитать: узел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a>, раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>statement_timeout</code> и <code>work_mem</code> (<code>user</code>) клиент поставит, и
+в транзакционном режиме они уйдут к соседу; у <code>log_lock_waits</code> — <code>superuser</code>,
+обычной роли без выданного права его не поставить; у <code>max_connections</code> —
+<code>postmaster</code>, из сеанса его не меняет никто.</p>
+<pre><code class="language-sql">SELECT name, context
+FROM pg_settings
+WHERE name IN ('statement_timeout', 'work_mem', 'log_lock_waits',
+               'max_connections')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+-------------------+------------+
+|       name        |  context   |
++-------------------+------------+
+| log_lock_waits    | superuser  |
+| max_connections   | postmaster |
+| statement_timeout | user       |
+| work_mem          | user       |
++-------------------+------------+</code></pre>
+<p>Настройку <code>user</code> ставит любой клиент, и в транзакционном режиме она остаётся
+на соединении для следующего, как <code>statement_timeout</code> на стенде в разделе
+<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#865-%D0%BF%D1%83%D0%BB-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC">8.6.5</a>. Настройку <code>superuser</code> обычная роль без выданного права командой <code>SET</code>
+не поставит, а <code>postmaster</code> не ставит из сеанса никто — это отказ <code>55P02</code>
+из раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#867-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.6.7</a>. Защищать от соседей приходится настройки <code>user</code>: их ставят
+через <code>SET LOCAL</code> внутри транзакции. Перечитать: раздел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#865-%D0%BF%D1%83%D0%BB-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC">8.6.5</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: ждёт одна миграция, и держит её «meridian-report» в состоянии
+«idle in transaction»; сколько длится его транзакция, у вас будет своё;
+из окна отчёта держатель увидел бы себя за работой, а не в простое.</p>
+<p>Запрос — первый запрос раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a> с двумя колонками о держателе: его
+состояние <code>state</code> и длительность его транзакции, <code>now() - h.xact_start</code>.
+Отчёт и миграция — те же, что в <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a>, а спрашивает третье окно. Из окна
+отчёта ответ вышел бы ложным: держатель, задав вопрос сам, увидел бы себя
+<code>active</code> — он же выполняет этот запрос, — и простой бы не показался.
+Длительность у вас будет своя: столько прошло от <code>BEGIN</code> отчёта до вопроса.</p>
+<pre><code class="language-text">[A] SET application_name = 'meridian-report';
+[A] BEGIN;
+[A] SELECT count(*) AS "A: отчёт читает дроны" FROM drones;
+[A] | A: отчёт читает дроны |
+[A] |                    16 |
+
+[B] SET application_name = 'meridian-migration';
+[B] ALTER TABLE drones ADD COLUMN note text;
+      ← B ждёт: таблицу читает открытая транзакция A
+
+[C] SELECT w.application_name AS waiting,
+[C]        h.application_name AS holder,
+[C]        h.state AS holder_state,
+[C]        now() - h.xact_start AS holder_tx
+[C] FROM pg_stat_activity AS w
+[C] JOIN pg_stat_activity AS h ON h.pid = ANY (pg_blocking_pids(w.pid))
+[C] WHERE w.datname = current_database()
+[C] ORDER BY waiting;
+[C] |      waiting       |     holder      |    holder_state     |    holder_tx    |
+[C] | meridian-migration | meridian-report | idle in transaction | 00:00:01.084612 |
+
+[A] COMMIT;
+
+[B] ALTER TABLE
+[B] ALTER TABLE drones DROP COLUMN note;</code></pre>
+<p>Строка читается так: миграцию держит отчёт, который ничего не делает, —
+состояние <code>idle in transaction</code>, — и держит столько, сколько показывает
+последняя колонка. Это и есть корень очереди: сам он никого не ждёт, а его
+ждут. Панель из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a> дала бы вторую строку — она ждёт миграцию, а у миграции
+состояние <code>active</code>: она выполняет <code>ALTER TABLE</code>, хотя и стоит в очереди.
+Поэтому по одной строке корень не найти: корень — тот держатель, которого
+нет среди ждущих.</p>
+<p>Последняя колонка говорит, сколько отчёт уже держит таблицу открытой
+транзакцией; на рабочем сервере там стояли бы те самые минуты из тикета.
+С корнем поступают по порядку из узла <a class="xref" href="../book/8-admin/8.3-diagnostics.html">8.3</a>, раздел <a class="xref" href="../book/8-admin/8.3-diagnostics.html#837-%D0%B2%D0%BC%D0%B5%D1%88%D0%B0%D1%82%D0%B5%D0%BB%D1%8C%D1%81%D1%82%D0%B2%D0%BE-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D1%81%D0%BD%D1%8F%D1%82%D1%8C">8.3.7</a>: сначала посмотреть,
+кто он и что держит, отменять у сессии в простое нечего, снимать — только
+если отчёт не закончит сам. А миграции нужен предел ожидания из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a>:
+не дождавшись, она сдастся, и очередь за ней распадётся.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: дедлока нет: B ждёт на первой же строке и получает обе уже
+с остатками 141 и 87, а её списание оставляет 140 и 86.</p>
+<p>Обе сессии берут обе строки одним запросом и в одном порядке — по
+<code>module_id</code>. В <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#426-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0">4.2.6</a> сессии списывали навстречу друг другу: A — модуль 1,
+затем 2, B — модуль 2, затем 1, и круг замыкался на втором шаге. Остатки
+на входе исходные — 142 и 88.</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT module_id, stock_qty FROM neuromodules
+[A] WHERE module_id IN (1, 2) ORDER BY module_id FOR UPDATE;
+[A] | module_id | stock_qty |
+[A] |         1 |       142 |
+[A] |         2 |        88 |
+
+[B] BEGIN;
+[B] SELECT module_id, stock_qty FROM neuromodules
+[B] WHERE module_id IN (1, 2) ORDER BY module_id FOR UPDATE;
+      ← B ждёт на первой же строке: модуль 1 занят сессией A
+
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id IN (1, 2);
+[A] COMMIT;
+      ← A зафиксировалась, B получает обе строки
+
+[B] | module_id | stock_qty |
+[B] |         1 |       141 |
+[B] |         2 |        87 |
+
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id IN (1, 2)
+[B] RETURNING module_id, stock_qty;
+[B] | module_id | stock_qty |
+[B] |         1 |       140 |
+[B] |         2 |        86 |
+[B] COMMIT;</code></pre>
+<p>Обе транзакции закрыты: A зафиксировалась в середине расшифровки, B — в её
+конце. Каталог остался с остатками 140 и 86; вернём исходные, чтобы задача 3
+начиналась с тех же чисел и тогда, когда её решают отдельно:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 142 WHERE module_id = 1;
+UPDATE neuromodules SET stock_qty = 88 WHERE module_id = 2;</code></pre>
+<p>Дедлока нет и быть не может: круг требует, чтобы A ждала B, а B ждала A,
+а здесь B встала в очередь на первой же строке и до второй не дошла.
+Захватывать нечего — значит, и держать нечего.</p>
+<p>Доказательство того, что задержка была настоящей, а не мнимой, —
+в остатках. B увидела 141 и 87, то есть уже уменьшенные сессией A: это
+блокирующее чтение из узла <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>, которое после снятия блокировки перечитывает
+строку заново. Ни одно списание не потерялось: 142 → 141 → 140.</p>
+<p>Цена решения — ожидание вместо аварии. Сессия B простояла столько,
+сколько работала A, и не получила ни одной ошибки. В обмен на это
+приложение обязано соблюдать порядок <strong>везде</strong>: одна забытая транзакция,
+берущая модули в обратном порядке, возвращает круг целиком.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: у «log_lock_waits» — «on» в сессии B; она дождалась и списала единицу
+(остаток 140), а журнал получил две записи её процесса: через секунду
+ожидания и в момент, когда блокировка получена, с полным временем ожидания.</p>
+<p>Параметр включается на сеанс. Уровень доступа у него <code>superuser</code> —
+обычной роли этого не сделать:</p>
+<pre><code class="language-sql">SET log_lock_waits = on;</code></pre>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name IN ('deadlock_timeout', 'log_lock_waits')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+------------------+---------+------+-----------+
+|       name       | setting | unit |  context  |
++------------------+---------+------+-----------+
+| deadlock_timeout | 1000    | ms   | superuser |
+| log_lock_waits   | on      |      | superuser |
++------------------+---------+------+-----------+</code></pre>
+<p>Порог записи — тот же <code>deadlock_timeout</code>, отдельной настройки у него нет:
+секунда ожидания, и в журнал уходит строка. Устраиваем ожидание длиннее
+секунды и заведомо без круга — ждёт только одна сторона:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1;
+      ← A держит модуль 1 и не фиксируется несколько секунд
+
+[B] SET log_lock_waits = on;
+[B] UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1
+[B] RETURNING module_id, stock_qty;
+      ← B ждёт; круга нет, B ничего не держит
+
+[A] COMMIT;
+
+[B] | module_id | stock_qty |
+[B] |         1 |       140 |</code></pre>
+<p>Обе сессии зафиксировали по списанию, и остаток модуля 1 теперь 140. Вернём
+исходный — опыт нужен ради журнала, а не ради остатка:</p>
+<pre><code class="language-sql">UPDATE neuromodules SET stock_qty = 142 WHERE module_id = 1;</code></pre>
+<p>След ищется в журнале сервера снаружи контейнера:</p>
+<pre><code class="language-bash">docker logs --since 2m meridian-pg</code></pre>
+<p>Записей две, и обе от процесса сессии B:</p>
+<pre><code class="language-text">2026-09-11 07:28:11.573 UTC [37959] LOG:  process 37959 still waiting for ShareLock on transaction 218824 after 1000.179 ms
+2026-09-11 07:28:11.573 UTC [37959] DETAIL:  Process holding the lock: 37952. Wait queue: 37959.
+2026-09-11 07:28:11.573 UTC [37959] CONTEXT:  while updating tuple (0,1) in relation "neuromodules"
+2026-09-11 07:28:11.573 UTC [37959] STATEMENT:  UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1
+	RETURNING module_id, stock_qty;
+2026-09-11 07:28:13.912 UTC [37959] LOG:  process 37959 acquired ShareLock on transaction 218824 after 3339.671 ms
+2026-09-11 07:28:13.912 UTC [37959] CONTEXT:  while updating tuple (0,1) in relation "neuromodules"
+2026-09-11 07:28:13.912 UTC [37959] STATEMENT:  UPDATE neuromodules SET stock_qty = stock_qty - 1 WHERE module_id = 1
+	RETURNING module_id, stock_qty;</code></pre>
+<p>Первая появляется через секунду после начала ожидания — порог тот же
+<code>deadlock_timeout</code>. Строка <code>DETAIL</code> называет держателя и очередь ожидающих,
+<code>CONTEXT</code> — версию строки и таблицу, <code>STATEMENT</code> — запрос целиком, вместе
+с его продолжением на следующей строке. Вторая запись появляется в момент,
+когда блокировка получена, и несёт полное время ожидания — здесь
+3339.671 мс. Номера процессов, транзакции и времена у вас будут свои.</p>
+<p>Читать их нужно вместе. Первая говорит, <strong>кто кого</strong> держал: номер процесса
+в <code>DETAIL</code> ищется в <code>pg_stat_activity</code> приёмом из 8.3, пока сессия жива.
+Вторая даёт длительность — то самое число, ради которого всё и включалось:
+без него неизвестно, ждали секунду с небольшим или полминуты.</p>
+<p>Ценность параметра именно в том, что дедлоком дело не кончилось. Про <code>40P01</code>
+приложение узнает само и напишет в свой журнал; ожидания без дедлока
+не видит никто — они выглядят как «иногда тормозит». Включать <code>log_lock_waits</code>
+на рабочем сервере можно и постоянно: запись стоит недорого, а порог в секунду
+отсекает обычную работу.</p>
+<pre><code class="language-sql">RESET log_lock_waits;</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: 3 строки, новых контекстов на каждом шаге — 0, рост меньше мегабайта
+— <code>t</code>: память сортировки возвращается вместе с концом запроса.</p>
+<p>Тяжёлому запросу нужна большая таблица, а в этом узле её нет: журнал
+<code>telemetry_flood</code> узел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a> собирал в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a> и за собой убрал. Соберём его
+заново той же командой — соединение с рядом <code>generate_series(1, 50)</code> множит
+на пятьдесят каждую запись телеметрии за последние сутки, 400 замеров
+18 августа, и выходит двадцать тысяч строк:</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_flood AS
+SELECT t.*
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id;</code></pre>
+<p>Мерить нужно одинаковыми командами — иначе в разницу попадёт не рост сессии, а
+разница между самими измерителями: контексты запроса попадают в его же замер.
+Поэтому таблица заводится отдельно, а все три замера делает один и тот же
+<code>INSERT</code>.</p>
+<pre><code class="language-sql">CREATE TABLE mem_probe (
+    step        integer,
+    contexts    bigint,
+    total_bytes numeric,
+    used_bytes  numeric
+);</code></pre>
+<pre><code class="language-sql">INSERT INTO mem_probe
+SELECT 0, count(*), sum(total_bytes), sum(used_bytes)
+FROM pg_backend_memory_contexts;</code></pre>
+<p>Тяжёлый запрос — та же сортировка журнала, что в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>, только результат
+кладётся в таблицу, чтобы двадцать тысяч строк не шли на экран:</p>
+<pre><code class="language-sql">SET work_mem = '64MB';
+
+CREATE TABLE flood_sorted AS
+SELECT * FROM telemetry_flood ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-sql">INSERT INTO mem_probe
+SELECT 1, count(*), sum(total_bytes), sum(used_bytes)
+FROM pg_backend_memory_contexts;</code></pre>
+<p>Повторим сортировку второй раз — чтобы отличить разовый рост от постоянного:</p>
+<pre><code class="language-sql">CREATE TABLE flood_sorted_again AS
+SELECT * FROM telemetry_flood ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-sql">INSERT INTO mem_probe
+SELECT 2, count(*), sum(total_bytes), sum(used_bytes)
+FROM pg_backend_memory_contexts;</code></pre>
+<pre><code class="language-sql">RESET work_mem;</code></pre>
+<p>Отчёт сравнивает каждый замер с нулевым — числом контекстов и порядком
+прироста, а не абсолютными килобайтами:</p>
+<pre><code class="language-sql">SELECT step,
+       contexts - first_value(contexts) OVER (ORDER BY step) AS new_contexts,
+       total_bytes - first_value(total_bytes) OVER (ORDER BY step)
+           &lt; 1024 * 1024                                     AS growth_under_1mb,
+       total_bytes &gt; 1024 * 1024                             AS total_over_1mb
+FROM mem_probe
+ORDER BY step;</code></pre>
+<pre><code class="language-text">+------+--------------+------------------+----------------+
+| step | new_contexts | growth_under_1mb | total_over_1mb |
++------+--------------+------------------+----------------+
+|    0 |            0 | t                | t              |
+|    1 |            0 | t                | t              |
+|    2 |            0 | t                | t              |
++------+--------------+------------------+----------------+</code></pre>
+<p>Не выросло ни одного контекста, а объём выделенного не поднялся и на
+мегабайт — при том что сортировка только что получила 64 МБ разрешения
+и заняла из них четыре с лишним мегабайта.</p>
+<p>Это и есть главное свойство <code>work_mem</code>: память операции живёт ровно столько,
+сколько идёт запрос. Она берётся под сортировку, отдаётся по её окончании и в
+замере следующей командой уже не видна. Вторая сортировка подтверждает: рост не
+накапливается.</p>
+<p>Что же тогда занято, раз <code>total_over_1mb</code> истинно на каждом шаге? Постоянная
+часть сессии — кэш каталога, кэши планов и разборов, буферы протокола:
+контексты, набранные за всю главу и все задачи. Это тот самый мегабайт
+с лишним из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>, и замер уточняет его смысл: память операции
+возвращается, поэтому <strong>нижняя граница</strong> цены соединения не зависит
+от того, шла сортировка или нет. Нулевой эта граница не бывает — мегабайт
+с лишним служебных структур сессия занимает и без единого тяжёлого запроса,
+а сессия с накопленными планами и открытыми файлами весит заметно больше
+(<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>). Пул нужен именно поэтому: платить приходится за каждое
+соединение, в том числе за простаивающее.</p>
+<p>Оговорка о точности замера: <code>pg_backend_memory_contexts</code> показывает
+контексты <strong>в момент своего выполнения</strong>, поэтому замер неизбежно
+содержит контексты самого запроса-измерителя. Ловушка на этом месте
+такая: если сделать первый замер одной командой, а второй — другой,
+разница получится между командами, а не между состояниями сессии.
+По той же причине в отчёте нет килобайтов: контексту измерителя может
+достаться лишний блок памяти, и последняя цифра поедет от запуска
+к запуску, ничего не говоря о сортировке. Устойчивы здесь число контекстов
+и порядок прироста — их и печатаем.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: дедлоки лечит единый порядок захвата и повтор, выкатку — предел
+ожидания миграции с повтором; слоты — пул, а не потолок: у «max_connections»
+— «postmaster», его меняет только перезапуск.</p>
+<p><strong>Жалоба 1 — «дважды получили deadlock detected».</strong>
+Настройка, которая за это отвечает, — <code>deadlock_timeout</code>, но трогать её
+не нужно: она задаёт задержку <strong>обнаружения</strong>, а не причину (<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#861-%D0%B4%D0%B5%D0%B4%D0%BB%D0%BE%D0%BA-%D0%B3%D0%BB%D0%B0%D0%B7%D0%B0%D0%BC%D0%B8-%D0%B0%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B0">8.6.1</a>).
+Причина — разный порядок захвата строк, и лечится она кодом, а не сервером.
+Доказательство: расшифровка раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#861-%D0%B4%D0%B5%D0%B4%D0%BB%D0%BE%D0%BA-%D0%B3%D0%BB%D0%B0%D0%B7%D0%B0%D0%BC%D0%B8-%D0%B0%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B0">8.6.1</a>, где виден круг, и расшифровки
+раздела <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#862-%D0%BB%D0%B5%D0%BA%D0%B0%D1%80%D1%81%D1%82%D0%B2%D0%BE-%D0%B5%D0%B4%D0%B8%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D1%85%D0%B2%D0%B0%D1%82%D0%B0">8.6.2</a> и задачи 2, где при едином порядке дело кончается
+ожиданием. Что менять: в коде — единый порядок захвата, зафиксированный
+в стандартах разработки (<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#862-%D0%BB%D0%B5%D0%BA%D0%B0%D1%80%D1%81%D1%82%D0%B2%D0%BE-%D0%B5%D0%B4%D0%B8%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D1%85%D0%B2%D0%B0%D1%82%D0%B0">8.6.2</a>), и обязательный повтор транзакции после
+<code>40P01</code> (узел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>; политику повторов разбирает узел <a class="xref" href="../book/7-dev/7.4-robust-crud.html">7.4</a>
+части «Разработка приложений»); на сервере — включить <code>log_lock_waits</code>, чтобы
+видеть и те столкновения, которые до дедлока не дошли (задача 3).</p>
+<p><strong>Жалоба 1, вторая половина — выкатка с <code>ALTER TABLE</code>.</strong> Причина — не настройка
+сервера, а открытая транзакция отчёта: её ждала миграция, а за миграцией встали
+все запросы к дронам (<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a>). Доказательство — цепочка <code>pg_blocking_pids</code>
+(задача 1) и строки <code>pg_locks</code>, где у миграции и у всех, кто за ней, <code>granted</code> —
+<code>f</code>. Отвечают за выкатку две настройки сеанса: миграция первой командой своей
+транзакции ставит <code>SET LOCAL lock_timeout</code> и, сдавшись, повторяется после паузы,
+а транзакции, простаивающие открытыми, закрывает тайм-аут простоя из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#866-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%B0%D0%B8%D0%B2%D0%B0%D1%8E%D1%89%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB-%D1%80%D0%BE%D0%BB%D0%B8">8.6.6</a>.</p>
+<p><strong>Жалоба 2 — «не смог подключиться, что-то про слоты».</strong> Отвечают
+<code>max_connections</code> и <code>superuser_reserved_connections</code> (<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>). Доказательство —
+текст ошибки: «remaining connection slots are reserved for roles with the
+SUPERUSER attribute» означает, что занято 97 мест из ста и сервис упёрся в
+резерв; «sorry, too many clients already» означает, что заняты все сто. Оба
+варианта — <code>53300</code>. Почему «к обеду само прошло»: утренний наплыв разошёлся,
+соединения закрылись. Что менять: не <code>max_connections</code>. Соединение — это
+процесс, и место он занимает всегда: задача 4 показала замером, что память
+сортировки возвращается, а мегабайт с лишним служебных структур у сессии
+остаётся. Поднять потолок значит умножить эту цену на всех и одновременно
+умножить худшую заявку по памяти из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>: сто соединений — сотни лимитов
+<code>work_mem</code> разом. К тому же поднять его быстро нельзя: <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#867-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.6.7</a> показал, что без
+перезапуска сервера потолок не меняется. Правильный ход — пул соединений перед
+сервером, десятки настоящих соединений на сотни клиентов, и выбор режима:
+транзакционный экономит больше, но отдаёт <code>SET</code> и временные таблицы, живущие на
+уровне сеанса, следующему клиенту (<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#865-%D0%BF%D1%83%D0%BB-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC">8.6.5</a>). Доказательство того, кто держит
+места, — запрос к <code>pg_stat_activity</code> из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#864-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BC%D0%B5%D1%81%D1%82%D0%B0-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2-%D1%86%D0%B5%D0%BD%D0%B0">8.6.4</a>, сгруппированный по
+<code>application_name</code> и <code>state</code>: простаивающие сеансы видны сразу. На них —
+тайм-ауты простоя из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#866-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%B0%D0%B8%D0%B2%D0%B0%D1%8E%D1%89%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB-%D1%80%D0%BE%D0%BB%D0%B8">8.6.6</a>, а на сервис, который способен занять всё, —
+предел соединений его роли.</p>
+<p>Итоговая сводка настроек, о которых идёт речь, — одним запросом:</p>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name IN ('work_mem', 'hash_mem_multiplier', 'deadlock_timeout',
+               'log_lock_waits', 'max_connections',
+               'superuser_reserved_connections')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+--------------------------------+---------+------+------------+
+|              name              | setting | unit |  context   |
++--------------------------------+---------+------+------------+
+| deadlock_timeout               | 1000    | ms   | superuser  |
+| hash_mem_multiplier            | 2       |      | user       |
+| log_lock_waits                 | off     |      | superuser  |
+| max_connections                | 100     |      | postmaster |
+| superuser_reserved_connections | 3       |      | postmaster |
+| work_mem                       | 4096    | kB   | user       |
++--------------------------------+---------+------+------------+</code></pre>
+<p>Колонка <code>context</code> заодно отвечает на вопрос «где это менять»: <code>user</code> —
+из сеанса, прямо сейчас; <code>superuser</code> — из сеанса, но только администратором;
+<code>postmaster</code> — только в конфигурации и с перезапуском сервера. Первая жалоба
+закрывается без остановки, вторая — нет, и это ещё один довод в пользу пула.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: сессионный режим; в транзакционном каждую настройку ставят
+<code>SET LOCAL</code> внутри транзакции — после <code>COMMIT</code> <code>work_mem</code> снова «4MB».</p>
+<p>Сервис держит настройки в сеансе: <code>SET</code> в начале подключения действует на все
+его запросы до конца сеанса. Это ровно то, что сессионный режим сохраняет, а
+транзакционный — отдаёт соседу (<a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#865-%D0%BF%D1%83%D0%BB-%D1%81%D0%B5%D1%81%D1%81%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC">8.6.5</a>): второй клиент той же базы пула получил
+<code>statement_timeout</code> первого. Поэтому сервису подходит сессионный режим: он
+выполняет <code>DISCARD ALL</code> при возврате соединения, и чужие настройки сервису
+не достанутся, а его — не уйдут к другим.</p>
+<p>Если мест не хватает и сервис переводят в транзакционный режим, настройки
+сеанса из него уходят. Каждую ставят на одну транзакцию — <code>SET LOCAL</code> внутри
+<code>BEGIN … COMMIT</code>, — и каждый запрос, которому они нужны, выполняют в такой
+транзакции. На <code>meridian-pg</code> видно, как долго живёт такая настройка:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+meridian=*# SET LOCAL work_mem = '64MB';
+SET
+meridian=*# SHOW work_mem;
++----------+
+| work_mem |
++----------+
+| 64MB     |
++----------+
+
+meridian=*# COMMIT;
+COMMIT
+meridian=# SHOW work_mem;
++----------+
+| work_mem |
++----------+
+| 4MB      |
++----------+</code></pre>
+<p>После <code>COMMIT</code> — снова умолчание: соединение уходит к следующему клиенту чистым.
+Настройку, общую для всех подключений сервиса, можно вместо этого закрепить за
+его ролью — значением по умолчанию для роли из раздела <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>; пул тогда ничего
+не переносит, сервер сам ставит её каждому новому соединению этой роли. Параметр
+подключения <code>options</code> с ключами <code>-c</code> для этого не годится: PgBouncer его при
+входе не принимает (раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a> — см. узел <a class="xref" href="../book/7-dev/7.7-app-pool.html">7.7</a> части «Разработка приложений»).</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: оба сеанса стенда: первый — за простой в открытой транзакции, и она
+откатилась, второй — за простой вне транзакции; на рабочем сервере их ищут
+по тексту, пока у «log_line_prefix» — «%m [%p]», без кода.</p>
+<p>Журнал стенда за опыт из <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html#866-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%B0%D0%B8%D0%B2%D0%B0%D1%8E%D1%89%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB-%D1%80%D0%BE%D0%BB%D0%B8">8.6.6</a> — две строки, по одной на сеанс <code>mer_app</code>:</p>
+<ul>
+<li><code>25P03 FATAL:  terminating connection due to idle-in-transaction timeout</code> —
+первый сеанс открыл транзакцию (<code>BEGIN; SELECT 1;</code>) и молчал внутри неё
+дольше <code>idle_in_transaction_session_timeout</code>. Сервер закрыл соединение, а
+открытая транзакция откатилась: всё, что она успела изменить, пропало бы.
+Здесь пропадать было нечему — она только читала;</li>
+<li><code>57P05 FATAL:  terminating connection due to idle-session timeout</code> — второй
+сеанс молчал вне транзакции дольше <code>idle_session_timeout</code>. Терять ему было
+нечего, он только занимал место.</li>
+</ul>
+<p>Оба клиента узнали об этом одинаково — ошибкой на следующей команде.</p>
+<p>На рабочем сервере такие строки ищут по коду или по тексту, и код в журнале
+есть, только если его велели писать. На <code>meridian-pg</code> журнал пишется
+с настройками по умолчанию:</p>
+<pre><code class="language-sql">SELECT name, setting, context
+FROM pg_settings
+WHERE name IN ('log_line_prefix', 'log_disconnections')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+--------------------+----------+-------------------+
+|        name        | setting  |      context      |
++--------------------+----------+-------------------+
+| log_disconnections | off      | superuser-backend |
+| log_line_prefix    | %m [%p]  | sighup            |
++--------------------+----------+-------------------+</code></pre>
+<p>Префикс строки — время (<code>%m</code>) и номер процесса (<code>%p</code>), кода в нём нет. Стенд
+ставит <code>%e</code> — код ошибки, — поэтому строки его журнала начинаются с <code>25P03</code>
+и <code>57P05</code>. На рабочем сервере в префикс добавляют ещё роль (<code>%u</code>) и имя
+приложения (<code>%a</code>), и тогда строка сама отвечает, кого отключили; меняется
+префикс перечитыванием конфигурации (<code>sighup</code>).</p>
+<p>Второй параметр рамки, <code>log_disconnections</code>, выключен. Включённый, он пишет при
+конце каждого сеанса строку
+<code>disconnection: session time: … user=… database=… host=…</code> — и у сеанса, который
+закрыл тайм-аут, тоже: она идёт сразу за его строкой <code>FATAL</code> с тем же номером
+процесса и называет роль и базу. Контекст <code>superuser-backend</code>: параметр задают в
+конфигурации сервера или суперпользователь при входе, а командой <code>SET</code> в
+открытом сеансе его не поменять. Без того и другого остаётся искать по тексту —
+<code>docker logs meridian-pg</code> и поиск по <code>idle-in-transaction timeout</code> или
+<code>idle-session timeout</code>, — а кого отключили, узнавать по другим строкам того же
+процесса, если они в журнале есть.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Глава своих объектов не оставила, а статусы дронов и остатки модулей каждая
+расшифровка и каждая задача вернули сами. Задача 4 завела журнал
+<code>telemetry_flood</code> и три таблицы замера — <code>mem_probe</code>, <code>flood_sorted</code>
+и <code>flood_sorted_again</code>. Удаляем их. Таблицы друг на друга не ссылаются, так что
+порядок удаления свободный; <code>IF EXISTS</code> пропускает то, чего нет, поэтому блок
+безопасен и при повторе, и после любой одной задачи.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS flood_sorted;
+DROP TABLE IF EXISTS flood_sorted_again;
+DROP TABLE IF EXISTS mem_probe;
+DROP TABLE IF EXISTS telemetry_flood;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.6-deadlocks-connections.html">← Глава 8.6 Взаимоблокировки, соединения и пул</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

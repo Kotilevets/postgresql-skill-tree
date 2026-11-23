@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.8 Панель дежурного: временные файлы, ожидания и блокировки — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="8.7-dba-monitoring.html">← 8.7 Мониторинг сервера</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.8.html">Решения задач</a> <a class="next" href="8.9-point-in-time.html">8.9 Восстановление на момент времени →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2330">Тикет MER-2330</a></li>
+<li><a href="#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1 Временные файлы: сортировка оставляет след</a></li>
+<li><a href="#882-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BD%D1%8B%D0%B5-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B2-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B5">8.8.2 Взаимные блокировки в статистике</a></li>
+<li><a href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3 Какие таблицы просят внимания</a></li>
+<li><a href="#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4 Панель одним запросом</a></li>
+<li><a href="#885-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.8.5 Разбор ошибок</a></li>
+<li><a href="#886-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">8.8.6 Уборка</a></li>
+<li><a href="#887-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.8.7 Проверьте себя</a></li>
+<li><a href="#888-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">8.8.8 Задачи</a></li>
+<li><a href="#889-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">8.8.9 Коротко</a></li>
+<li><a href="#%D0%B2%D0%B5%D1%85%D0%B0-%D0%B0%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80-%D0%B1%D0%B0%D0%B7-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85">Веха: Администратор баз данных</a></li>
+</ol>
+</details>
+<main>
+<h1 id="88-панель-дежурного-временные-файлы-ожидания-и-блокировки">8.8 Панель дежурного: временные файлы, ожидания и блокировки</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 8 · Администрирование → <strong>8.8</strong> · веха «Администратор баз данных»<br>
+<strong>Требует:</strong> <a href="8.7-dba-monitoring.html">8.7</a>, <a href="8.4-replication-backup.html">8.4</a><br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> временные файлы · взаимные блокировки в статистике ·
+детекторы по таблицам · очередь на очистку · время обслуживания ·
+заморозка и размер базы · панель дежурного</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2330">Тикет MER-2330</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2330
+ОТ:         Технический директор
+КОМУ:       Администратор баз данных
+ПРИОРИТЕТ:  повышенный
+
+Транзакции, откаты и кэш теперь считаются. Этого мало,
+чтобы спать спокойно. Хочу знать ещё три вещи: не сыплется
+ли на диск, не сталкиваются ли транзакции и какие таблицы
+просят внимания.
+
+И главное — всё на одной странице, которую дежурный
+открывает каждое утро и видит, что всё хорошо, — или что
+через неделю станет плохо. Числа, а не графики.</code></pre>
+<p>Последний узел маршрута администратора баз данных и его веха. Узел <a class="xref" href="8.7-dba-monitoring.html">8.7</a> научил
+читать накопительные счётчики: сырое значение не значит ничего, смысл есть у
+разности снимков и у доли за интервал. Здесь тот же приём обращён к
+неприятностям: временным файлам (<a class="xref" href="#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>), взаимным блокировкам (<a class="xref" href="#882-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BD%D1%8B%D0%B5-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B2-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B5">8.8.2</a>) и
+таблицам, которым нужен индекс или очистка (<a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>), — а раздел <a class="xref" href="#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a> сводит всё
+на одну страницу.</p>
+<p>От узла <a class="xref" href="8.7-dba-monitoring.html">8.7</a> здесь нужен только порядок работы со счётчиками: объекты его опытов
+удалила его же уборка, а расширение <code>pg_buffercache</code> этому узлу не понадобится.
+Всё, с чем узел работает, он создаёт сам: журнал для сортировки в <a class="xref" href="#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>,
+нагруженную таблицу в <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> и таблицу снимков, как в <a class="xref" href="8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>. Счётчики статистики
+к его началу помнят всё, что происходило в базе раньше, и узел их не обнуляет:
+он снимает их в начале каждого опыта и читает разности. Пересоздавать базу для
+этого узла не нужно.</p>
+<h2 id="881-временные-файлы-сортировка-оставляет-след">8.8.1 Временные файлы: сортировка оставляет след</h2>
+<p>Первая жалоба тикета MER-2270 из узла <a class="xref" href="8.5-dba-tuning.html">8.5</a> — «ночные отчёты задевают диск» —
+теперь измерима без чтения планов. Соберём тот же журнал, что в узле <a class="xref" href="8.5-dba-tuning.html">8.5</a>, —
+берём последние сутки, 400 замеров 18 августа, и множим каждый на пятьдесят.
+Автоочистку на учебной копии выключаем: двадцать тысяч только что вставленных
+строк позвали бы её посреди опыта, а у рабочих таблиц так не делают.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_flood WITH (autovacuum_enabled = off) AS
+SELECT t.*
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id;
+
+ANALYZE telemetry_flood;</code></pre>
+<p>Таблица снимков — та же, что в <a class="xref" href="8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>, с колонками, которые нужны этому узлу:
+фиксации и откаты, попадания и чтения, временные файлы с их объёмом и взаимные
+блокировки.</p>
+<pre><code class="language-sql">CREATE TABLE stat_snapshots (
+    taken_at      timestamptz NOT NULL,
+    xact_commit   bigint      NOT NULL,
+    xact_rollback bigint      NOT NULL,
+    blks_hit      bigint      NOT NULL,
+    blks_read     bigint      NOT NULL,
+    temp_files    bigint      NOT NULL,
+    temp_bytes    bigint      NOT NULL,
+    deadlocks     bigint      NOT NULL
+);</code></pre>
+<p>Отправка запросом к <code>pg_stat_database</code>, как в <a class="xref" href="8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>, и снимок:</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+INSERT INTO stat_snapshots
+SELECT clock_timestamp(), xact_commit, xact_rollback, blks_hit, blks_read,
+       temp_files, temp_bytes, deadlocks
+FROM pg_stat_database
+WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM telemetry_flood
+ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=2140.77..2190.77 rows=20000 width=170) (actual time=5.696..6.606 rows=20000.00 loops=1)
+  Sort Key: battery_pct, telemetry_id
+  Sort Method: external merge  Disk: 3640kB
+  -&gt;  Seq Scan on telemetry_flood  (cost=0.00..712.00 rows=20000 width=170) (actual time=0.007..0.831 rows=20000.00 loops=1)
+Planning Time: 0.114 ms
+Execution Time: 7.311 ms</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT d.temp_files - s.temp_files AS temp_files,
+       d.temp_bytes - s.temp_bytes AS temp_bytes,
+       pg_size_pretty(d.temp_bytes - s.temp_bytes) AS spilled
+FROM pg_stat_database AS d
+CROSS JOIN (SELECT * FROM stat_snapshots ORDER BY taken_at DESC LIMIT 1) AS s
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+------------+------------+---------+
+| temp_files | temp_bytes | spilled |
++------------+------------+---------+
+|          1 |    3727360 | 3640 kB |
++------------+------------+---------+</code></pre>
+<p>Сравните последнюю колонку со строкой плана: <code>3640 kB</code> в разности счётчиков и
+<code>Disk: 3640kB</code> в плане — это одно событие, увиденное с двух сторон.</p>
+<p>И вот почему счётчик важнее плана. План видит тот, кто уже знает, какой запрос
+смотреть. Счётчик <code>temp_files</code> виден <strong>всегда</strong>: он растёт сам, без чьего-либо
+участия, по любому запросу любого приложения. Дежурному не нужно ловить
+виновника — достаточно заметить, что за ночь разность снимков выросла на тысячу,
+и идти разбираться с <code>work_mem</code> из узла <a class="xref" href="8.5-dba-tuning.html">8.5</a>.</p>
+<p>Это третья метрика панели — после доли фиксаций и доли попаданий в кэш из узла
+<a class="xref" href="8.7-dba-monitoring.html">8.7</a> — и самая недооценённая: она ловит проблему до того, как на неё пожалуются.</p>
+<h2 id="882-взаимные-блокировки-в-статистике">8.8.2 Взаимные блокировки в статистике</h2>
+<p>Взаимные блокировки — вроде аварии из узла <a class="xref" href="8.6-deadlocks-connections.html">8.6</a> — счётчики тоже помнят. Сколько
+тупиков случилось с последнего снимка — того, что снят перед сортировкой в
+<a class="xref" href="#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>:</p>
+<pre><code class="language-sql">SELECT d.deadlocks - s.deadlocks AS deadlocks, d.conflicts, d.checksum_failures
+FROM pg_stat_database AS d
+CROSS JOIN (SELECT * FROM stat_snapshots ORDER BY taken_at DESC LIMIT 1) AS s
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+-----------+-----------+-------------------+
+| deadlocks | conflicts | checksum_failures |
++-----------+-----------+-------------------+
+|         0 |         0 |                 0 |
++-----------+-----------+-------------------+</code></pre>
+<p>Тупиков с последнего снимка нет. Сам счётчик <code>deadlocks</code> у вас, скорее всего, не
+ноль: он помнит тупики узла <a class="xref" href="8.6-deadlocks-connections.html">8.6</a>, если вы проходили его в этой же базе, — поэтому
+и здесь печатается разность. <code>conflicts</code> и <code>checksum_failures</code> напечатаны как
+есть — у здоровой базы они ноль за всё время. <code>conflicts</code> считает запросы,
+которые отменила реплика, — те самые отмены «conflict with recovery» из узла
+<a class="xref" href="8.4-replication-backup.html">8.4</a>. Ведёт его каждая реплика у себя, поэтому на основном сервере колонка всегда
+ноль, и смотрят её на репликах. <code>checksum_failures</code> работает, только если
+контрольные суммы включены, — это <code>data_checksums = on</code> из настроек, прочитанных
+в <a class="xref" href="8.7-dba-monitoring.html#871-%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA-%D0%B8-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D0%B5">8.7.1</a>. Эта колонка — не мониторинг, а сигнал тревоги: любое ненулевое значение
+означает, что диск начал портить данные.</p>
+<p>Устроим дедлок из узла <a class="xref" href="8.6-deadlocks-connections.html">8.6</a> и посмотрим на счётчик. Сессия A перед опытом снимает
+его сама — во временную таблицу своего сеанса, которая исчезнет вместе с
+сеансом:</p>
+<pre><code class="language-text">[A] CREATE TEMP TABLE deadlocks_before AS
+[A] SELECT deadlocks FROM pg_stat_database WHERE datname = current_database();
+[A] BEGIN;
+[A] UPDATE drones SET status = 'maintenance' WHERE drone_id = 1;
+
+[B] BEGIN;
+[B] UPDATE drones SET status = 'in_flight' WHERE drone_id = 2;
+
+[A] UPDATE drones SET status = 'maintenance' WHERE drone_id = 2
+[A] RETURNING drone_id, status;
+      ← A ждёт дрона 2, которого держит B
+
+[B] UPDATE drones SET status = 'in_flight' WHERE drone_id = 1;
+[B] ERROR:  40P01: deadlock detected
+[B] ROLLBACK;
+[B] SELECT pg_stat_force_next_flush();
+
+[A] | drone_id |   status    |
+[A] |        2 | maintenance |
+[A] ROLLBACK;
+[A] SELECT d.deadlocks - b.deadlocks AS deadlocks
+[A] FROM pg_stat_database AS d CROSS JOIN deadlocks_before AS b
+[A] WHERE d.datname = current_database();
+[A] | deadlocks |
+[A] |         1 |</code></pre>
+<p>Ответ жертвы здесь сокращён до строки <code>ERROR</code>: строки <code>DETAIL</code>, <code>HINT</code> и
+<code>CONTEXT</code>, разобранные в <a class="xref" href="8.6-deadlocks-connections.html#861-%D0%B4%D0%B5%D0%B4%D0%BB%D0%BE%D0%BA-%D0%B3%D0%BB%D0%B0%D0%B7%D0%B0%D0%BC%D0%B8-%D0%B0%D0%B4%D0%BC%D0%B8%D0%BD%D0%B8%D1%81%D1%82%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B0">8.6.1</a>, у вас будут под ней. Счётчик увидела <strong>другая</strong>
+сессия — та, что выжила. В этом и ценность: жертва свою ошибку получила и,
+скорее всего, повторила транзакцию, как показывал узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a> (политику повторов по
+кодам ошибок подробно разбирает узел <a class="xref" href="../7-dev/7.4-robust-crud.html">7.4</a> части «Разработка приложений»), так что
+приложение об аварии даже не сообщило. А в статистике след остался, и утренний
+обход его найдёт.</p>
+<p>Проверить это в одной сессии невозможно по природе явления — для тупика нужны
+двое. Выжившая A здесь откатывает свою транзакцию: опыту нужен только след в
+счётчике, а статусы дронов остаются прежними.</p>
+<p>Отправка <code>pg_stat_force_next_flush()</code> в B после отката нужна, чтобы A увидела
+отказ сразу: его записывает на счёт сама сессия-жертва (путь счётчика — на
+рисунке 1 в разделе <a class="xref" href="8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>). Голого вызова здесь хватает: отказ и откат B уже
+уехали сами или уедут с ним.</p>
+<h2 id="883-какие-таблицы-просят-внимания">8.8.3 Какие таблицы просят внимания</h2>
+<p>Последний разрез — по таблицам. Уберём за собой журнал из <a class="xref" href="#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>, чтобы панель
+показывала только то, что мы разбираем:</p>
+<pre><code class="language-sql">DROP TABLE telemetry_flood;</code></pre>
+<p>Счётчики по таблицам тоже накопительные, и точка отсчёта у них — тоже снимок:
+строки <code>pg_stat_user_tables</code> во всех таблицах сразу, в таблице
+<code>table_snapshots</code>.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TABLE table_snapshots AS
+SELECT clock_timestamp() AS taken_at, relname, seq_scan, seq_tup_read, idx_scan
+FROM pg_stat_user_tables;</code></pre>
+<pre><code class="language-sql">SELECT sum(total_amount) AS turnover FROM orders;</code></pre>
+<pre><code class="language-text">+-------------+
+|  turnover   |
++-------------+
+| 40766007.50 |
++-------------+</code></pre>
+<pre><code class="language-sql">SELECT sum(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) AS delivered_cnt
+FROM orders;</code></pre>
+<pre><code class="language-text">+---------------+
+| delivered_cnt |
++---------------+
+|           360 |
++---------------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT t.relname,
+       t.seq_scan - s.seq_scan         AS seq_scan,
+       t.seq_tup_read - s.seq_tup_read AS seq_tup_read,
+       t.idx_scan - s.idx_scan         AS idx_scan
+FROM pg_stat_user_tables AS t
+JOIN table_snapshots AS s USING (relname)
+WHERE t.relname = 'orders';</code></pre>
+<pre><code class="language-text">+---------+----------+--------------+----------+
+| relname | seq_scan | seq_tup_read | idx_scan |
++---------+----------+--------------+----------+
+| orders  |        2 |          878 |        0 |
++---------+----------+--------------+----------+</code></pre>
+<p>Два полных прохода, 878 прочитанных строк — ровно 2 × 439. Сами счётчики у вас к
+этому месту помнят все проходы по заказам с создания базы, а разность — только
+наши два. Счётчики по таблицам так же прозрачны, как общие, и так же требуют
+разности снимков.</p>
+<p>Теперь главный детектор дежурного — «где не хватает индекса». Создадим заметную
+таблицу — снова последние сутки, 400 замеров 18 августа, помноженные на
+пятьдесят, — и погоняем её. Автоочистку на ней выключаем: ниже мы оставим в ней
+пять тысяч мёртвых строк, и на рабочей таблице очистка за минуту убрала бы их
+раньше, чем детектор их увидит.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_hot WITH (autovacuum_enabled = off) AS
+SELECT row_number() OVER (ORDER BY t.telemetry_id, g.n) AS reading_id,
+       t.drone_id, t.battery_pct, t.recorded_at
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">ANALYZE telemetry_hot;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS readings
+FROM telemetry_hot
+WHERE reading_id BETWEEN 15000 AND 15049;</code></pre>
+<pre><code class="language-text">+----------+
+| readings |
++----------+
+|       50 |
++----------+</code></pre>
+<pre><code class="language-sql">SELECT round(avg(battery_pct), 1) AS avg_pct FROM telemetry_hot;</code></pre>
+<pre><code class="language-text">+---------+
+| avg_pct |
++---------+
+|    49.8 |
++---------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<p>Пятьдесят строк из двадцати тысяч — и ради них прочитана вся таблица. Именно
+такие запросы ищет детектор. Он тоже работает на разностях: снимок
+<code>table_snapshots</code> против текущих счётчиков. Таблицы, которой в снимке нет, тогда
+ещё не было — её счётчики считаются с нуля, отсюда <code>LEFT JOIN</code> и <code>coalesce</code>.
+Саму таблицу снимков детектор пропускает: её читает каждый наш запрос к
+разностям, и число её проходов зависит только от того, сколько раз вы в неё
+смотрели. Вот только написать детектор правильно с первого раза почти не
+выходит:</p>
+<pre><code class="language-sql">SELECT t.relname,
+       t.seq_scan - coalesce(s.seq_scan, 0)         AS seq_scan,
+       t.seq_tup_read - coalesce(s.seq_tup_read, 0) AS seq_tup_read,
+       t.idx_scan - coalesce(s.idx_scan, 0)         AS idx_scan
+FROM pg_stat_user_tables AS t
+LEFT JOIN table_snapshots AS s USING (relname)
+WHERE t.relname &lt;&gt; 'table_snapshots'
+  AND t.seq_scan - coalesce(s.seq_scan, 0) &gt; 0
+  AND t.idx_scan - coalesce(s.idx_scan, 0) = 0
+ORDER BY seq_tup_read DESC, relname;</code></pre>
+<pre><code class="language-text">+---------+----------+--------------+----------+
+| relname | seq_scan | seq_tup_read | idx_scan |
++---------+----------+--------------+----------+
+| orders  |        2 |          878 |        0 |
++---------+----------+--------------+----------+</code></pre>
+<p>Детектор нашёл одну мелочь — таблицу на 439 строк, которой индекс не нужен
+(телеметрия в выборку не попала: <code>CREATE TABLE … AS</code> для <code>telemetry_hot</code> отбирал
+сутки через индекс по <code>recorded_at</code>, и разность <code>idx_scan</code> у неё не ноль). А
+саму <code>telemetry_hot</code> на 20 000 строк детектор <strong>потерял</strong>. Почему:</p>
+<pre><code class="language-sql">SELECT t.relname,
+       t.seq_scan - coalesce(s.seq_scan, 0)         AS seq_scan,
+       t.seq_tup_read - coalesce(s.seq_tup_read, 0) AS seq_tup_read,
+       t.idx_scan - coalesce(s.idx_scan, 0)         AS idx_scan,
+       t.idx_scan IS NULL                           AS no_index_at_all
+FROM pg_stat_user_tables AS t
+LEFT JOIN table_snapshots AS s USING (relname)
+WHERE t.relname IN ('orders', 'telemetry_hot')
+ORDER BY t.relname;</code></pre>
+<pre><code class="language-text">+---------------+----------+--------------+----------+-----------------+
+|    relname    | seq_scan | seq_tup_read | idx_scan | no_index_at_all |
++---------------+----------+--------------+----------+-----------------+
+| orders        |        2 |          878 |        0 | f               |
+| telemetry_hot |        2 |        40000 |          | t               |
++---------------+----------+--------------+----------+-----------------+</code></pre>
+<p>У таблицы, где индексов нет <strong>вовсе</strong>, <code>idx_scan</code> не ноль, а <code>NULL</code> — считать
+нечего, и разность с <code>NULL</code> тоже <code>NULL</code>. Условие «разность равна нулю» для неё
+не истинно и не ложно, и строка выпадает из выборки. Самый горячий кандидат
+исчезает именно потому, что он самый запущенный. Знакомая по узлу <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>
+трёхзначная логика здесь стоит пропущенной проблемы.</p>
+<p>Правильный детектор считает разности один раз, в подзапросе, и пустую разность
+индексных проходов приравнивает к нулю:</p>
+<pre><code class="language-sql">SELECT relname, seq_scan, seq_tup_read,
+       round(seq_tup_read::numeric / seq_scan) AS avg_rows_per_scan
+FROM (SELECT t.relname,
+             t.seq_scan - coalesce(s.seq_scan, 0)         AS seq_scan,
+             t.seq_tup_read - coalesce(s.seq_tup_read, 0) AS seq_tup_read,
+             t.idx_scan - coalesce(s.idx_scan, 0)         AS idx_scan
+      FROM pg_stat_user_tables AS t
+      LEFT JOIN table_snapshots AS s USING (relname)
+      WHERE t.relname &lt;&gt; 'table_snapshots') AS d
+WHERE seq_scan &gt; 0 AND coalesce(idx_scan, 0) = 0
+ORDER BY seq_tup_read DESC, relname;</code></pre>
+<pre><code class="language-text">+---------------+----------+--------------+-------------------+
+|    relname    | seq_scan | seq_tup_read | avg_rows_per_scan |
++---------------+----------+--------------+-------------------+
+| telemetry_hot |        2 |        40000 |             20000 |
+| orders        |        2 |          878 |               439 |
++---------------+----------+--------------+-------------------+</code></pre>
+<p>Теперь видны обе таблицы — и последняя колонка сразу расставляет приоритеты:
+средний проход в 20 000 строк против 439. Первая строка — работа для
+администратора, вторая — нормальная жизнь небольшой таблицы. Детектор не выносит
+приговор, он подаёт кандидатов на рассмотрение, а решение принимает человек,
+который знает, что это за таблицы.</p>
+<p>Обратный детектор — индексы, которые никто не читает. Индексы ниже новые, и их
+счётчики начинаются с нуля, поэтому снимок им не нужен:</p>
+<pre><code class="language-sql">CREATE INDEX telemetry_hot_reading_idx ON telemetry_hot (reading_id);
+CREATE INDEX telemetry_hot_recorded_idx ON telemetry_hot (recorded_at);</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS readings
+FROM telemetry_hot
+WHERE reading_id BETWEEN 15000 AND 15049;</code></pre>
+<pre><code class="language-text">+----------+
+| readings |
++----------+
+|       50 |
++----------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT indexrelname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid)) AS size
+FROM pg_stat_user_indexes
+WHERE relname = 'telemetry_hot'
+ORDER BY indexrelname;</code></pre>
+<pre><code class="language-text">+----------------------------+----------+--------+
+|        indexrelname        | idx_scan |  size  |
++----------------------------+----------+--------+
+| telemetry_hot_reading_idx  |        1 | 456 kB |
+| telemetry_hot_recorded_idx |        0 | 160 kB |
++----------------------------+----------+--------+</code></pre>
+<p>Тот же запрос, что раньше читал всю таблицу, теперь взял индекс —
+<code>idx_scan = 1</code>. А второй индекс не понадобился никому: <code>idx_scan = 0</code> при 160 кБ
+занятого места. Такой индекс не просто бесполезен — он замедляет каждую вставку
+и обновление, потому что его тоже надо поддерживать.</p>
+<p>С этим детектором есть важная оговорка: <strong>дайте статистике отлежаться</strong>. Индекс,
+ненужный за час наблюдения, может быть единственной опорой месячного отчёта.
+Прежде чем удалять, смотрят на счётчик за срок, заведомо больший периода самых
+редких задач.</p>
+<p>Сколько индекс уже пролежал без дела, видно и без двух снимков: <code>last_idx_scan</code>
+хранит момент, когда его читали последний раз. Момент у вас будет свой — время
+вашего запроса:</p>
+<pre><code class="language-sql">SELECT indexrelname, idx_scan, last_idx_scan,
+       last_idx_scan &lt; now() - interval '30 days' AS idle_30_days
+FROM pg_stat_user_indexes
+WHERE relname = 'telemetry_hot'
+ORDER BY indexrelname;</code></pre>
+<pre><code class="language-text">+----------------------------+----------+-------------------------------+--------------+
+|        indexrelname        | idx_scan |         last_idx_scan         | idle_30_days |
++----------------------------+----------+-------------------------------+--------------+
+| telemetry_hot_reading_idx  |        1 | 2026-10-14 20:23:29.521995+00 | f            |
+| telemetry_hot_recorded_idx |        0 |                               |              |
++----------------------------+----------+-------------------------------+--------------+</code></pre>
+<p>У рабочего индекса метка стоит, и условие «не читали тридцать дней» ложно. У
+индекса, который не читали ни разу, метки нет, и условие пусто: момента нет,
+сравнивать не с чем, и результат — <code>NULL</code>. Детектор с условием
+<code>last_idx_scan &lt; now() - interval '30 days'</code> потерял бы именно его — та же
+трёхзначная логика, что выше спрятала таблицу без индексов. Поэтому пустоту
+проверяют отдельно:
+<code>last_idx_scan IS NULL OR last_idx_scan &lt; now() - interval '30 days'</code>. И пустая
+метка значит «не читали с создания базы или сброса статистики», а не «не читали
+никогда»: метку, как и счётчик, обнуляет сброс, а после аварийной остановки или
+восстановления из копии её нет вовсе.</p>
+<p>Последний детектор — очередь на очистку. Порог автоочистки из узла <a class="xref" href="8.2-vacuum-bloat.html">8.2</a> считается
+по формуле, и его можно проверить запросом. Перед ним — очистка и анализ
+заказов: число живых строк <code>n_live_tup</code> — не результат подсчёта, а оценка, и
+обновляют её запись, <code>ANALYZE</code> и очистка, но не чтение. В базе, только что
+созданной из шаблона, она и вовсе ноль, пока таблицу не проанализировали:
+статистика шаблона новой базе не достаётся. После <code>VACUUM ANALYZE</code> у заказов
+будет 439 — у вас и у книги одинаково.</p>
+<pre><code class="language-sql">VACUUM ANALYZE orders;
+
+UPDATE telemetry_hot SET battery_pct = battery_pct - 1 WHERE reading_id &lt;= 5000;</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<p>Две детали формулы в <code>pg_stat_user_tables</code> не видны. Число строк автоочистка
+берёт не из <code>n_live_tup</code>, а из оценки <code>reltuples</code> в <code>pg_class</code>, а сам порог в
+PostgreSQL 18 не поднимается выше потолка <code>autovacuum_vacuum_max_threshold</code> из
+<a class="xref" href="8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a>. Поэтому детектор соединяет статистику с каталогом, а потолок берёт из
+настроек сервера:</p>
+<pre><code class="language-sql">SELECT s.relname, s.n_live_tup, s.n_dead_tup,
+       round(LEAST(50 + 0.2 * GREATEST(c.reltuples, 0),
+                   NULLIF(m.setting, '-1')::numeric)) AS av_threshold,
+       s.n_dead_tup &gt; LEAST(50 + 0.2 * GREATEST(c.reltuples, 0),
+                            NULLIF(m.setting, '-1')::numeric) AS vacuum_soon
+FROM pg_stat_user_tables AS s
+JOIN pg_class AS c ON c.oid = s.relid
+CROSS JOIN pg_settings AS m
+WHERE m.name = 'autovacuum_vacuum_max_threshold'
+  AND s.relname IN ('orders', 'telemetry_hot')
+ORDER BY s.relname;</code></pre>
+<pre><code class="language-text">+---------------+------------+------------+--------------+-------------+
+|    relname    | n_live_tup | n_dead_tup | av_threshold | vacuum_soon |
++---------------+------------+------------+--------------+-------------+
+| orders        |        439 |          0 |          138 | f           |
+| telemetry_hot |      20000 |       5000 |         4050 | t           |
++---------------+------------+------------+--------------+-------------+</code></pre>
+<p>Пять тысяч мёртвых строк при пороге 4050 — очистка нужна, и на живом сервере она
+пришла бы сама в течение минуты (здесь автоочистка выключена ради чистоты
+опыта). У заказов ноль мёртвых при пороге 138: спокойно.</p>
+<p>Потолок в сто миллионов здесь ничего не меняет: он вступает в силу у таблиц от
+полумиллиарда строк. Но без него детектор на таблице в миллиард строк назвал бы
+порогом двести миллионов мёртвых версий вместо ста.</p>
+<p><code>GREATEST</code> и <code>NULLIF</code> страхуют края формулы. У таблицы, которую ещё ни разу не
+очищали и не анализировали, <code>reltuples</code> равна <code>-1</code>, и автоочистка считает такую
+таблицу пустой; <code>GREATEST(c.reltuples, 0)</code> делает то же. Значение <code>-1</code> у потолка
+его выключает: <code>NULLIF</code> превращает его в NULL, а <code>LEAST</code> в PostgreSQL значения
+NULL пропускает, и остаётся обычная формула. Без этой замены <code>LEAST</code> вернул бы
+<code>-1</code>, и в очередь попала бы каждая таблица, даже без единой мёртвой строки.</p>
+<p>Остальные настройки детектор не читает. Порог 50 и доля 0,2 — умолчания из
+списка настроек в <a class="xref" href="8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a>; если их на сервере меняли, их берут из <code>pg_settings</code>
+так же, как потолок. Настройки отдельных таблиц детектор не учитывает: таблица
+со своей долей в <code>reloptions</code>, как архив в <a class="xref" href="8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a>, получит от него общий порог, а
+не свой.</p>
+<p>Колонка <code>vacuum_soon</code> — образец того, как метрика превращается в решение. Панель
+дежурного показывает не <code>n_dead_tup</code>, по которому надо считать в уме, а готовый
+ответ «да» или «нет».</p>
+<p>Детектор отвечает, нужна ли очистка, а сколько обслуживание таблицы уже стоило,
+отвечают соседние колонки. <code>vacuum_count</code> считает ручные команды <code>VACUUM</code>, кроме
+<code>VACUUM FULL</code> из <a class="xref" href="8.2-vacuum-bloat.html#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5</a>, а <code>analyze_count</code> — ручные <code>ANALYZE</code>, в том числе в
+составе <code>VACUUM ANALYZE</code>; проходы автоочистки идут в свои колонки —
+<code>autovacuum_count</code> и <code>autoanalyze_count</code>. Четыре колонки PostgreSQL 18 копят
+время тех же проходов в миллисекундах: <code>total_vacuum_time</code> и
+<code>total_analyze_time</code> — ручных команд, <code>total_autovacuum_time</code> и
+<code>total_autoanalyze_time</code> — автоочистки. Времена у вас будут свои: они зависят от
+машины.</p>
+<pre><code class="language-sql">SELECT relname, vacuum_count, total_vacuum_time,
+       analyze_count, total_analyze_time, n_dead_tup
+FROM pg_stat_user_tables
+WHERE relname IN ('orders', 'telemetry_hot')
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+---------------+--------------+-------------------+---------------+--------------------+------------+
+|    relname    | vacuum_count | total_vacuum_time | analyze_count | total_analyze_time | n_dead_tup |
++---------------+--------------+-------------------+---------------+--------------------+------------+
+| orders        |            1 |                 1 |             1 |                  1 |          0 |
+| telemetry_hot |            0 |                 0 |             1 |                  4 |       5000 |
++---------------+--------------+-------------------+---------------+--------------------+------------+</code></pre>
+<p>Заказы очищены и проанализированы по разу — это <code>VACUUM ANALYZE</code> перед
+детектором; журнал проанализирован после создания и не очищался ни разу, поэтому
+его время очистки — ровный ноль. Время, делённое на число проходов того же рода
+— <code>total_autovacuum_time</code> на <code>autovacuum_count</code>, <code>total_vacuum_time</code> на
+<code>vacuum_count</code>, — средняя цена прохода, а таблица с наибольшим
+<code>total_autovacuum_time</code> — та, на которую автоочистка с создания базы или сброса
+потратила больше всего времени. Буквально эти числа не читают по двум причинам.
+Время каждого прохода округляется вверх до целых миллисекунд: очистка маленькой
+таблицы, занявшая доли миллисекунды, стоит в колонке целую. И время это — по
+часам, вместе с паузами, которые автоочистка нарочно делает, чтобы не отнимать
+диск у рабочей нагрузки (ручная <code>VACUUM</code> по умолчанию пауз не делает): большое
+<code>total_autovacuum_time</code> значит долгую очистку, но не обязательно дорогую.</p>
+<p>Главное же — <strong>счётчик проходов не говорит, что очистка что-то убрала</strong>. Первая
+очистка из <a class="xref" href="8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a> не убрала ни одной из восьми тысяч мёртвых версий: горизонт
+держала брошенная транзакция. А в <code>vacuum_count</code> и в накопленное время она легла
+так же, как вторая, убравшая всё. Убрала ли очистка мёртвые строки, видно по ним
+самим после неё: <a class="xref" href="8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a> считала их <code>pgstattuple</code>, а <code>n_dead_tup</code> после такой
+очистки остаётся ненулевым.</p>
+<p><code>VACUUM FULL</code> обманывает с другой стороны: следа в этих колонках он не оставляет
+вовсе. После переписывания таблицы <code>vacuum_count</code> и <code>total_vacuum_time</code> те же,
+что до него, а <code>n_dead_tup</code> прежний, пока его не пересчитают обычная очистка или
+<code>ANALYZE</code>, — хотя мёртвые версии, которые никому уже не видны, в новый файл не
+попали. Таблица, которую перестроили по расписанию, выглядит здесь так, будто её
+не обслуживали вовсе; это показывает задача 6.</p>
+<h2 id="884-панель-одним-запросом">8.8.4 Панель одним запросом</h2>
+<p>Сведём требуемое тикетом на одну страницу. Пять показателей: доли фиксаций и
+попаданий — из узла <a class="xref" href="8.7-dba-monitoring.html">8.7</a>, временные файлы и взаимные блокировки — из разделов
+выше, а пятый, ожидания на блокировках, разобран сразу под результатом. Первые
+четыре — за интервал: от последнего снимка до сейчас. Так панель и работает на
+рабочем сервере, только снимки там раз в минуту делает система мониторинга.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+INSERT INTO stat_snapshots
+SELECT clock_timestamp(), xact_commit, xact_rollback, blks_hit, blks_read,
+       temp_files, temp_bytes, deadlocks
+FROM pg_stat_database
+WHERE datname = current_database();</code></pre>
+<p>Работа приложения за интервал — один запрос к каталогу:</p>
+<pre><code class="language-sql">SELECT count(*) AS modules_in_catalog FROM neuromodules;</code></pre>
+<pre><code class="language-text">+--------------------+
+| modules_in_catalog |
++--------------------+
+|                 24 |
++--------------------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT xacts, rollbacks,
+       round(100.0 * xacts / GREATEST(xacts + rollbacks, 1), 0) AS commit_pct,
+       hits, reads,
+       round(100.0 * hits / GREATEST(hits + reads, 1), 0)       AS cache_hit_pct,
+       deadlocks,
+       temp_files,
+       (SELECT count(*)
+        FROM pg_locks AS l
+        JOIN pg_stat_activity AS a ON a.pid = l.pid
+        WHERE NOT l.granted
+          AND a.datname = current_database())                  AS lock_waits
+FROM (SELECT d.xact_commit - s.xact_commit     AS xacts,
+             d.xact_rollback - s.xact_rollback AS rollbacks,
+             d.blks_hit - s.blks_hit           AS hits,
+             d.blks_read - s.blks_read         AS reads,
+             d.deadlocks - s.deadlocks         AS deadlocks,
+             d.temp_files - s.temp_files       AS temp_files
+      FROM pg_stat_database AS d
+      CROSS JOIN (SELECT * FROM stat_snapshots ORDER BY taken_at DESC LIMIT 1) AS s
+      WHERE d.datname = current_database()) AS w;</code></pre>
+<pre><code class="language-text">+-------+-----------+------------+------+-------+---------------+-----------+------------+------------+
+| xacts | rollbacks | commit_pct | hits | reads | cache_hit_pct | deadlocks | temp_files | lock_waits |
++-------+-----------+------------+------+-------+---------------+-----------+------------+------------+
+|     3 |         0 |        100 |   93 |     0 |           100 |         0 |          0 |          0 |
++-------+-----------+------------+------+-------+---------------+-----------+------------+------------+</code></pre>
+<p>Строка здорового интервала: всё фиксируется, всё из кэша, тупиков нет, на диск
+ничего не сыпалось, никто никого не ждёт. Фиксаций три, хотя приложение сделало
+один запрос: две другие — сам снимок и завершающая отправка, как разобрано в
+<a class="xref" href="8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a>. Число <code>hits</code> у вас будет своим: в него входят и чтения сервером
+собственного каталога. Описание таблицы сеанс читает оттуда при первом обращении
+и дальше держит у себя, пока его не сбросит чужое изменение — хотя бы <code>ANALYZE</code>
+автоочистки. Поэтому в только что открытом сеансе тот же интервал даёт сотни
+попаданий, а в разогретом — единицы. Разности считает подзапрос — один раз, — а
+доли и счёт ожиданий стоят над ним. Превратить разности в скорости — транзакции
+в секунду, временные файлы в час — задача 4. Транзакции в секунду и здесь —
+фиксации в секунду, как их определил узел <a class="xref" href="8.7-dba-monitoring.html">8.7</a>, раздел <a class="xref" href="8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>: откаты входят
+только в знаменатель <code>commit_pct</code>.</p>
+<p>Два приёма в запросе стоят внимания. <code>GREATEST(…, 1)</code> в знаменателе — защита от
+деления на ноль на пустом интервале: та самая ловушка, что разобрана в <a class="xref" href="8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>.
+Поэтому, как учит тот же раздел, каждая доля стоит справа от своих слагаемых: на
+пустом интервале <code>commit_pct</code> и <code>cache_hit_pct</code> покажут ноль, и только нули
+слева скажут, что считать было не из чего, — а не что всё откатилось и всё
+читалось с диска. А <code>lock_waits</code> считается <strong>не</strong> по счётчику, а по текущему
+состоянию — по <code>pg_locks</code> из раздела <a class="xref" href="8.6-deadlocks-connections.html#863-%D0%BA%D1%82%D0%BE-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5%D0%BC-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">8.6.3</a> узла <a class="xref" href="8.6-deadlocks-connections.html">8.6</a>. Имени базы в нём нет,
+поэтому свои строки отбираем соединением с <code>pg_stat_activity</code> по номеру
+процесса. Это единственная колонка панели, отвечающая на вопрос «сейчас», и она
+намеренно оставлена рядом с накопительными — очередь на блокировке нужно увидеть
+немедленно.</p>
+<p>Второй запрос панели — о том, что меняется медленно и потому прячется от
+разностей: возраст базы по номерам транзакций, её размер и реплики.</p>
+<pre><code class="language-sql">SELECT age(d.datfrozenxid) AS xid_age,
+       age(d.datfrozenxid) &gt; m.setting::bigint AS freeze_overdue,
+       pg_size_pretty(pg_database_size(d.datname)) AS db_size,
+       (SELECT count(*) FROM pg_stat_replication) AS replicas
+FROM pg_database AS d
+CROSS JOIN pg_settings AS m
+WHERE m.name = 'autovacuum_freeze_max_age'
+  AND d.datname = current_database();</code></pre>
+<pre><code class="language-text">+---------+----------------+---------+----------+
+| xid_age | freeze_overdue | db_size | replicas |
++---------+----------------+---------+----------+
+| 1962350 | f              | 15 MB   |        0 |
++---------+----------------+---------+----------+</code></pre>
+<p>Возраст и размер у вас будут свои: возраст считает транзакции всего сервера,
+размер зависит от того, что база пережила.</p>
+<p>Номер транзакции в PostgreSQL — 32-битный счётчик, и он ходит по кругу. Чтобы
+старые строки не стали однажды «строками из будущего», очистка их замораживает —
+отмечает видимыми всем навсегда; это заморозка из узла <a class="xref" href="8.2-vacuum-bloat.html">8.2</a>. <code>datfrozenxid</code> —
+номер, старше которого в базе незамороженного не осталось, а <code>age(datfrozenxid)</code>
+— сколько транзакций прошло с него. Когда возраст переходит
+<code>autovacuum_freeze_max_age</code> (по умолчанию двести миллионов), автоочистка
+приходит замораживать даже туда, где её выключили, и этот проход тяжёлый: он
+обходит все незамороженные страницы таблицы. Если и он не успевает, возраст
+ползёт к двум миллиардам, и у самой границы сервер перестаёт выдавать новые
+номера — база перестаёт принимать запись. Поэтому <code>freeze_overdue = t</code> —
+тревога, а не статистика: очистка не справляется, и её держит то же, что держит
+горизонт (узел <a class="xref" href="8.3-diagnostics.html">8.3</a>, раздел <a class="xref" href="8.3-diagnostics.html#835-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D1%80%D0%B6%D0%B8%D1%82-%D0%B3%D0%BE%D1%80%D0%B8%D0%B7%D0%BE%D0%BD%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8">8.3.5</a>): брошенная или подготовленная транзакция,
+реплика с обратной связью или слот с непустой отметкой, который больше никто
+не читает.</p>
+<p><code>db_size</code> — размер базы на диске; на панели смотрят не сам размер, а его прирост
+от утра к утру. <code>replicas</code> — сколько реплик сейчас получают журнал. У книжного
+сервера реплик нет, поэтому ноль. На сервере с репликами ноль здесь — тревога:
+реплика отвалилась, а рядом со счётом ставят наибольшее отставание реплики из
+раздела <a class="xref" href="8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a> — в байтах журнала и по <code>replay_lag</code>.</p>
+<p>Мгновенную картину дополняет запрос из арсенала узла <a class="xref" href="8.3-diagnostics.html">8.3</a>, приведённый к виду
+панели — без идентификаторов процессов, только счёт:</p>
+<pre><code class="language-sql">SELECT sum(CASE WHEN state = 'active'
+                 AND now() - query_start &gt; interval '1 minute'
+            THEN 1 ELSE 0 END) AS long_active,
+       sum(CASE WHEN state = 'idle in transaction'
+                 AND now() - xact_start &gt; interval '1 minute'
+            THEN 1 ELSE 0 END) AS long_idle_tx
+FROM pg_stat_activity
+WHERE backend_type = 'client backend'
+  AND datname = current_database();</code></pre>
+<pre><code class="language-text">+-------------+--------------+
+| long_active | long_idle_tx |
++-------------+--------------+
+|           0 |            0 |
++-------------+--------------+</code></pre>
+<p>Первое число — застрявшие запросы, второе — открытые и брошенные транзакции, те
+самые, что в узле <a class="xref" href="8.3-diagnostics.html">8.3</a> держали горизонт очистки. Оба должны быть нулями; любое
+другое значение — повод открыть диагностику. Если у вас <code>long_idle_tx</code> не ноль,
+а открыт графический клиент с выключенной автофиксацией, панель поймала его:
+такой клиент после первого же запроса стоит <code>idle in transaction</code>, пока вы не
+нажмёте фиксацию. Это не ошибка панели, а ровно тот случай, ради которого она
+смотрит на открытые транзакции.</p>
+<h2 id="885-разбор-ошибок">8.8.5 Разбор ошибок</h2>
+<p>Панель, собранная без осторожности, ломается именно тогда, когда всё хорошо:</p>
+<pre><code class="language-sql">SELECT d.xact_commit
+       / (SELECT count(*)
+          FROM pg_locks AS l
+          JOIN pg_stat_activity AS a ON a.pid = l.pid
+          WHERE NOT l.granted
+            AND a.datname = current_database()) AS xacts_per_lock_wait
+FROM pg_stat_database AS d
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">ERROR:  22012: division by zero</code></pre>
+<p>Тот же код <code>22012</code>, что в <a class="xref" href="8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>, но причина другая. Там знаменатель был пуст,
+потому что за интервал не было ни одного чтения; здесь ноль — нормальное
+состояние. Здоровый сервер даёт ноль ожиданий на блокировках, метрика
+«транзакций на одно ожидание» делит на этот ноль, и панель падает — на исправном
+сервере, ночью, без единой настоящей проблемы. У долей панели знаменатель пуст
+только на пустом интервале — случай <a class="xref" href="8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>, и от него их страхует
+<code>GREATEST(…, 1)</code>. У метрики «на одно ожидание» ноль в знаменателе — норма, и
+никакая подстановка её не спасёт: такую дробь на панель не ставят вовсе, а
+показывают рядом числитель и знаменатель. Правило одно: <strong>у метрики должно быть
+определено значение в идеальном случае</strong>, иначе мониторинг сам станет источником
+ложных тревог.</p>
+<h2 id="886-уборка">8.8.6 Уборка</h2>
+<p>Журнал <code>telemetry_flood</code> глава удалила сама ещё в <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>. Таблицы снимков
+<code>stat_snapshots</code> и <code>table_snapshots</code> задачам не нужны — у задач свои снимки, — и
+глава удаляет их здесь:</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS stat_snapshots;
+DROP TABLE IF EXISTS table_snapshots;</code></pre>
+<p>Таблица <code>telemetry_hot</code> с двумя индексами и пятью тысячами мёртвых строк
+остаётся в базе. На неё опираются вопросы раздела <a class="xref" href="#887-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.8.7</a> и задачи 2–5 — им
+нужны её индексы и мёртвые строки, — поэтому глава её не удаляет. Её вместе
+с таблицами задач убирает раздел «Уборка» в конце решений; если задачи вы
+не решаете, выполните его сразу после главы.</p>
+<p>Счётчики статистики узел не трогал: он читал разности снимков, и ни прошлая
+история базы, ни этот узел их не испортили.</p>
+<h2 id="887-проверьте-себя">8.8.7 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/8.8.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Порог автоочистки считается по формуле раздела <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> с потолком
+<code>autovacuum_vacuum_max_threshold</code>. Предскажите порог для каждой из трёх таблиц
+ниже: у какой из них сработает потолок и насколько он ниже того, что дала бы
+одна формула?</p>
+<pre><code class="language-sql">SELECT t.reltuples,
+       round(50 + 0.2 * t.reltuples) AS by_formula,
+       round(LEAST(50 + 0.2 * t.reltuples, NULLIF(m.setting, '-1')::numeric)) AS av_threshold
+FROM (VALUES (100000), (450000000), (600000000)) AS t(reltuples)
+CROSS JOIN pg_settings AS m
+WHERE m.name = 'autovacuum_vacuum_max_threshold'
+ORDER BY t.reltuples;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.8.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Чтобы панель не падала на здоровой ночи, дежурный поставил
+<code>GREATEST</code> с единицей в знаменатель метрики «фиксаций на одну взаимную
+блокировку». Что теперь покажет панель за ночь без блокировок и за ночь
+с одной? Почему такую дробь на панель не ставят?</p>
+<pre><code class="language-sql">SELECT xacts, deadlocks,
+       xacts / GREATEST(deadlocks, 1) AS xacts_per_deadlock
+FROM (VALUES (1200, 0), (1200, 1)) AS w(xacts, deadlocks)
+ORDER BY deadlocks;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.8.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Детектор раздела <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> показал у <code>telemetry_hot</code>
+<code>vacuum_soon = t</code>, а автоочистка к таблице так и не пришла. Какой параметр
+таблицы из узла <a class="xref" href="8.2-vacuum-bloat.html">8.2</a> это объясняет и почему детектор его не учёл?</p>
+<pre><code class="language-sql">SELECT relname, reloptions
+FROM pg_class
+WHERE relname IN ('orders', 'telemetry_hot')
+ORDER BY relname;</code></pre>
+<p><a href="../../solutions/8.8.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="888-задачи">8.8.8 Задачи</h2>
+<ol>
+<li>Соберите архив телеметрии на сто тысяч строк, найдите запрос к нему,
+оставляющий след в <code>temp_files</code>, и подберите <code>work_mem</code>, при котором след
+исчезает.</li>
+<li>На архиве из задачи 1 заведите индекс «под отчёт», которым никто не
+пользуется, и напишите детектор индексов, которые не использовались, но
+занимают больше мегабайта (у таблиц главы таких нет). Почему к его выводу
+нельзя относиться как к списку на удаление?</li>
+<li>Дополните панель из <a class="xref" href="#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a> ещё одним показателем — числом таблиц, которым
+нужна очистка по формуле из <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, — и покажите эти таблицы детектором того
+же раздела, взяв в него и архив из задачи 1. Контроль: 1 таблица в очереди.</li>
+<li>Сделайте снимок панели, дайте серверу поработать на архиве из задачи 1
+и превратите накопительные колонки в скорости по измеренному окну:
+транзакций в секунду, временных файлов в час.</li>
+<li>Ответьте техническому директору: соберите его «одну страницу» — какие числа,
+каким запросом и что означает выход каждого за границу. Ночную работу
+изобразите выгрузкой архива из задачи 1, с индексом из задачи 2.</li>
+<li>Заведите свою таблицу с выключенной автоочисткой (не <code>telemetry_hot</code>: на её
+мёртвые строки опираются задачи 3 и 5) и удалите из неё часть строк. Очистите
+её вручную трижды — один раз <code>VACUUM FULL</code> и дважды обычной <code>VACUUM</code> — и один
+раз проанализируйте. Посчитайте по <code>pg_stat_user_tables</code> среднюю цену ручного
+прохода очистки: сколько проходов в неё вошло? Что даст
+<code>total_autovacuum_time</code>, делённое на <code>vacuum_count</code>, и почему это не цена
+прохода автоочистки?</li>
+</ol>
+<h2 id="889-коротко">8.8.9 Коротко</h2>
+<ul>
+<li>Счётчик <code>temp_files</code> растёт по любому запросу, ушедшему на диск, и разность
+снимков ловит такую сортировку без чтения планов (раздел <a class="xref" href="#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>).</li>
+<li>Взаимная блокировка остаётся в счётчике <code>deadlocks</code>, даже когда жертва
+повторила транзакцию; ненулевой <code>checksum_failures</code> — тревога (раздел <a class="xref" href="#882-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BD%D1%8B%D0%B5-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B2-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B5">8.8.2</a>).</li>
+<li>Детектор «где не хватает индекса» сравнивает разности <code>seq_scan</code>
+и <code>idx_scan</code>; у таблицы без индексов пуста сама разность <code>idx_scan</code>, и пока
+её не приравняли к нулю через <code>coalesce</code>, таблица выпадает (раздел <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Индекс без обращений — кандидат, а не приговор: смотрят за долгий срок,
+а пустую метку <code>last_idx_scan</code> проверяют через <code>IS NULL</code> (раздел <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Порог очистки считают по <code>reltuples</code> из каталога с потолком
+<code>autovacuum_vacuum_max_threshold</code>, а счётчики проходов не говорят, убрала ли
+очистка мёртвые строки (раздел <a class="xref" href="#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>).</li>
+<li>Доли панели считают за интервал с <code>GREATEST</code> в знаменателе и печатают
+справа от слагаемых, ожидания — по текущему <code>pg_locks</code>, а
+<code>age(d.datfrozenxid)</code> сравнивают с <code>autovacuum_freeze_max_age</code> (раздел <a class="xref" href="#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>).</li>
+<li>Метрику, у которой ноль в знаменателе — норма, на панель не ставят:
+рядом печатают числитель и знаменатель (раздел <a class="xref" href="#885-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.8.5</a>).</li>
+</ul>
+<h2 id="веха-администратор-баз-данных">Веха: Администратор баз данных</h2>
+<p>Этим узлом заканчивается маршрут администратора баз данных (список узлов — в
+оглавлении, раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>»). Вы готовы к SQL-части этой работы:
+планы, очистка, диагностика, репликация и копии, память, блокировки, мониторинг.
+Что дал администратору каждый узел маршрута в этой части:</p>
+<table>
+<thead>
+<tr><th>Узел</th><th>Что даёт администратору</th></tr>
+</thead>
+<tbody>
+<tr><td>8.1</td><td>расхождение оценки и факта в плане, статистика</td></tr>
+<tr><td>8.2</td><td>очистка, HOT и <code>fillfactor</code>, статистика, карта видимости</td></tr>
+<tr><td>8.3</td><td>диагностика сессий и вмешательство</td></tr>
+<tr><td>8.4</td><td>резервные копии, реплики и их отставание, слоты, переключение</td></tr>
+<tr><td>8.5</td><td>рабочая память, кэш, планировщик, контрольные точки</td></tr>
+<tr><td>8.6</td><td>взаимные блокировки, очередь за <code>ALTER TABLE</code>, соединения</td></tr>
+<tr><td>8.7</td><td>накопительные счётчики: транзакции в секунду, откаты, кэш</td></tr>
+<tr><td>8.8</td><td>панель дежурного: временные файлы, блокировки, очередь очистки</td></tr>
+</tbody>
+</table>
+<p>Общий принцип роли: у каждой жалобы «медленно» или «не пускает» есть настройка,
+план или журнал, где причина видна числом. Администратор отличается от
+пользователя не правами, а привычкой доводить каждую жалобу до этого числа.
+Утренний обход этого узла — та же привычка, только заранее: он спрашивает «что
+изменится к следующей неделе», пока жалобы ещё нет.</p>
+<p>В книге для этой роли есть ещё узлы. В этой же части — восстановление на момент
+времени (см. узел <a class="xref" href="8.9-point-in-time.html">8.9</a>): архив журнала и возврат базы на минуту до ошибки, когда
+реплика её уже повторила, а выгрузка устарела. Узел <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> части «Инженерия данных»
+— загрузка данных потоком, узел <a class="xref" href="../6-data/6.7-etl.html">6.7</a> части «Инженерия данных» — конвейер от сырых
+журналов до витрин: с этими нагрузками сервер администратора и живёт. Узел <a class="xref" href="../9-sec/9.0-server-access.html">9.0</a>
+части «Безопасность» — вход на сервер: правила <code>pg_hba.conf</code>, пароли и TLS. Узел
+<a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность» — роли и права, узел <a class="xref" href="../9-sec/9.5-pgaudit.html">9.5</a> части «Безопасность» — журнал
+аудита на самом сервере: кто и как входит, что вправе делать и где от этого
+остаётся след. Предпосылки этих узлов сосчитаны в том же оглавлении.</p>
+<p>Вне книги роли нужны: операционная система и диски, инструменты резервного
+копирования и отказоустойчивости (pgBackRest или Patroni), система мониторинга
+(Prometheus).</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="8.7-dba-monitoring.html">← 8.7 Мониторинг сервера</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.8.html">Решения задач</a> <a class="next" href="8.9-point-in-time.html">8.9 Восстановление на момент времени →</a></nav>
+</body>
+</html>

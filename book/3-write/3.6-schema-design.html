@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.6 Проектирование схемы: сущности, связи, нормальные формы — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="3.5-views.html">← 3.5 Представления</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.6.html">Решения задач</a> <a class="next" href="../4-tx/4.1-transactions.html">4.1 Транзакции →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2120">Тикет MER-2120</a></li>
+<li><a href="#361-%D0%BE%D1%82-%D1%82%D1%80%D0%B5%D0%B1%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9-%D0%BA-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8F%D0%BC">3.6.1 От требований к сущностям</a></li>
+<li><a href="#362-%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8-%D0%B5%D1%91-%D0%B0%D0%BD%D0%BE%D0%BC%D0%B0%D0%BB%D0%B8%D0%B8">3.6.2 Одна большая таблица и её аномалии</a></li>
+<li><a href="#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3 Нормальные формы на этом примере</a></li>
+<li><a href="#364-%D1%81%D0%B2%D1%8F%D0%B7%D1%8C-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%B5-%D0%BA%D0%BE-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%BC">3.6.4 Связь «многие ко многим»</a></li>
+<li><a href="#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5 Ключ и тип</a></li>
+<li><a href="#366-%D1%81%D1%85%D0%B5%D0%BC%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D0%B0%D1%8F-%D0%BE%D0%B1%D1%8A%D1%8F%D1%81%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D0%B5%D0%B1%D1%8F-comment-on">3.6.6 Схема, которая объясняет себя: COMMENT ON</a></li>
+<li><a href="#367-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.6.7 Разбор ошибок</a></li>
+<li><a href="#368-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.6.8 Уборка</a></li>
+<li><a href="#369-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.6.9 Проверьте себя</a></li>
+<li><a href="#3610-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">3.6.10 Задачи</a></li>
+<li><a href="#3611-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">3.6.11 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5">Что дальше</a></li>
+</ol>
+</details>
+<main>
+<h1 id="36-проектирование-схемы-сущности-связи-нормальные-формы">3.6 Проектирование схемы: сущности, связи, нормальные формы</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 3 · Изменение данных и структура → <strong>3.6</strong><br>
+<strong>Требует:</strong> <a href="3.4-constraints.html">3.4</a><br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> сущности и связи по тексту требований · аномалии
+обновления, вставки и удаления · 1НФ · 2НФ · 3НФ · осознанная
+денормализация · таблица связи «многие ко многим» · составной
+<code>PRIMARY KEY</code> · выбор ключа и типа · <code>COMMENT ON TABLE</code> ·
+<code>COMMENT ON COLUMN</code> · <code>obj_description</code> · <code>col_description</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2120">Тикет MER-2120</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2120
+ОТ:         Руководитель продукта
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  повышенный
+
+Запускаем возвраты: клиент может вернуть модули из заказа — все
+сразу или по одному — и получить деньги назад.
+
+Пока склад ведёт возвраты в одной общей таблице: номер заказа,
+клиент и его город, модуль с названием, сколько штук вернули
+и почему. Таблица врёт. У одного клиента в разных строках разные
+города, у модуля в одной строке старое название, в другой новое.
+Отработанную строку удалили — и вместе с ней пропало всё, что
+таблица знала о клиенте. А новую причину возврата в неё некуда
+записать, пока по этой причине что-нибудь не вернут.
+
+Нужна схема, где каждый факт записан один раз, связи проверяет
+сервер, а что лежит в каждой таблице, можно прочитать в самой базе.</code></pre>
+<p>Узел <a class="xref" href="3.4-constraints.html">3.4</a> научил объявлять ключи, ссылки и проверки. Но ограничения охраняют
+ту схему, которая есть: если таблицы нарезаны неудачно, они так же надёжно
+охраняют неудачу. Этот узел — о том, как резать. Из текста требований
+получаются сущности и связи; по аномалиям видно, где таблица врёт; нормальные
+формы говорят, как её разложить. В конце модуль возвратов из тикета ляжет в
+три таблицы и получит описание, которое прочитает тот, кто придёт после вас.</p>
+<h2 id="361-от-требований-к-сущностям">3.6.1 От требований к сущностям</h2>
+<p>Проектирование начинается не с <code>CREATE TABLE</code>, а с текста требований.
+Выпишите из тикета существительные: клиент, заказ, модуль, возврат, причина,
+город, количество. Одни из них — <strong>сущности</strong>: у каждого экземпляра своя
+жизнь и свой номер, о нём хранят несколько фактов, и на него ссылаются.
+Другие — <strong>атрибуты</strong>, отдельные факты о сущности: город — факт о клиенте,
+количество — факт о возвращённой позиции. Простая проверка: если у слова есть
+свои свойства и на него будут ссылаться, это таблица; если оно только
+описывает что-то другое, это колонка. Граница подвижна: город клиента в
+«Меридиане» — просто колонка <code>clients.city</code>. Понадобятся городу свои
+свойства — часовой пояс, тариф доставки, — и он станет таблицей, на которую
+ссылаются, как ссылаются на хабы.</p>
+<p>Глаголы дают связи: клиент оформляет заказ, заказ состоит из позиций, клиент
+возвращает модули из заказа. Виды связей — один ко многим, один к одному,
+многие ко многим — вы видели на «Меридиане» в разделе <a class="xref" href="../1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>. Здесь их нужно
+получить из фразы, и для этого ей задают два вопроса — по одному с каждой
+стороны:</p>
+<table>
+<thead>
+<tr><th>фраза требования</th><th>сколько с одной стороны</th><th>сколько с другой</th><th>связь</th></tr>
+</thead>
+<tbody>
+<tr><td>клиент оформляет заказы</td><td>у клиента — много заказов</td><td>у заказа — один клиент</td><td>один ко многим</td></tr>
+<tr><td>возврат оформляют по заказу</td><td>у заказа — несколько возвратов</td><td>у возврата — один заказ</td><td>один ко многим</td></tr>
+<tr><td>в возврате несколько позиций заказа, позицию возвращают по частям</td><td>в возврате — много позиций</td><td>позиция — в нескольких возвратах</td><td>многие ко многим</td></tr>
+<tr><td>у возвращённой позиции есть причина из списка</td><td>у позиции возврата — одна причина</td><td>у причины — много позиций</td><td>один ко многим</td></tr>
+</tbody>
+</table>
+<p>У связи «один ко многим» ссылка стоит на стороне «многих»: номер клиента
+хранит заказ, а не наоборот. Связь «многие ко многим» одной ссылкой не
+записать — для неё нужна отдельная таблица, раздел <a class="xref" href="#364-%D1%81%D0%B2%D1%8F%D0%B7%D1%8C-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%B5-%D0%BA%D0%BE-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%BC">3.6.4</a>.</p>
+<p>Имена берите по соглашениям базы, в которую пишете. В «Меридиане» таблица
+называется существительным во множественном числе (<code>orders</code>), первичный ключ —
+<code>&lt;сущность&gt;_id</code> (<code>order_id</code>), момент события — <code>&lt;событие&gt;_at</code> (<code>placed_at</code>),
+таблица позиций — по тому, чьи это позиции (<code>order_items</code>). Новый модуль им
+следует: <code>returns</code>, <code>return_id</code>, <code>requested_at</code>, <code>return_items</code>. Исключение одно
+— справочник причин возврата: его ключ — сам короткий код причины,
+<code>reason_code</code>, и почему так можно, разобрано в разделе <a class="xref" href="#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>.</p>
+<h2 id="362-одна-большая-таблица-и-её-аномалии">3.6.2 Одна большая таблица и её аномалии</h2>
+<p>Таблицы склада у нас нет, но такую же «простыню» — одну широкую таблицу, где
+лежит всё сразу, — легко собрать из «Меридиана»: заказ, клиент с городом,
+модуль с названием, количество и цена — это четыре таблицы, соединённые
+по ключам (узел <a class="xref" href="../1-core/1.6-joins.html">1.6</a>). <code>CREATE TABLE … AS</code> из раздела <a class="xref" href="3.3-ddl.html#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a> кладёт результат
+в новую таблицу:</p>
+<pre><code class="language-sql">CREATE TABLE orders_flat AS
+SELECT o.order_id,
+       o.client_id,
+       c.city,
+       i.module_id,
+       m.title,
+       i.qty,
+       i.unit_price
+FROM orders AS o
+JOIN clients AS c ON c.client_id = o.client_id
+JOIN order_items AS i ON i.order_id = o.order_id
+JOIN neuromodules AS m ON m.module_id = i.module_id;</code></pre>
+<pre><code class="language-sql">SELECT count(*)                  AS lines,
+       count(DISTINCT order_id)  AS orders,
+       count(DISTINCT client_id) AS clients
+FROM orders_flat;</code></pre>
+<pre><code class="language-text">+-------+--------+---------+
+| lines | orders | clients |
++-------+--------+---------+
+|   755 |    439 |     141 |
++-------+--------+---------+</code></pre>
+<p>Строка простыни — одна позиция заказа. Город каждого из 141 клиента с
+заказами записан теперь столько раз, сколько у клиента позиций. У клиента 5
+— семнадцать:</p>
+<pre><code class="language-sql">SELECT client_id, city, count(*) AS lines
+FROM orders_flat
+WHERE client_id = 5
+GROUP BY client_id, city
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------+-------------+-------+
+| client_id |    city     | lines |
++-----------+-------------+-------+
+|         5 | Новосибирск |    17 |
++-----------+-------------+-------+</code></pre>
+<p><strong>Аномалия обновления.</strong> Клиент 5 переехал в Томск. Кладовщик исправил город
+в одной строке — у модуля 15 в заказе 378 — и на этом остановился:</p>
+<pre><code class="language-sql">UPDATE orders_flat SET city = 'Томск'
+WHERE order_id = 378 AND module_id = 15;</code></pre>
+<p>Тот же запрос:</p>
+<pre><code class="language-sql">SELECT client_id, city, count(*) AS lines
+FROM orders_flat
+WHERE client_id = 5
+GROUP BY client_id, city
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------+-------------+-------+
+| client_id |    city     | lines |
++-----------+-------------+-------+
+|         5 | Новосибирск |    16 |
+|         5 | Томск       |     1 |
++-----------+-------------+-------+</code></pre>
+<p>Таблица утверждает две вещи сразу, и ни один запрос не знает, какая из них
+правда. Найти такие противоречия можно — но только после того, как они
+случились:</p>
+<pre><code class="language-sql">SELECT client_id, count(DISTINCT city) AS cities
+FROM orders_flat
+GROUP BY client_id
+HAVING count(DISTINCT city) &gt; 1
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+--------+
+| client_id | cities |
++-----------+--------+
+|         5 |      2 |
++-----------+--------+</code></pre>
+<p><strong>Аномалия вставки.</strong> Строку простыни называет пара «заказ и модуль»:
+в одном заказе модуль встречается один раз. Объявим эту пару первичным
+ключом, как в разделе <a class="xref" href="3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>:</p>
+<pre><code class="language-sql">ALTER TABLE orders_flat ADD PRIMARY KEY (order_id, module_id);</code></pre>
+<p>Новый клиент из Екатеринбурга зарегистрировался, но ещё ничего не купил.
+Записать его город некуда:</p>
+<pre><code class="language-sql">INSERT INTO orders_flat (client_id, city) VALUES (301, 'Екатеринбург');</code></pre>
+<pre><code class="language-text">ERROR:  23502: null value in column "order_id" of relation "orders_flat" violates not-null constraint
+DETAIL:  Failing row contains (null, 301, Екатеринбург, null, null, null, null).</code></pre>
+<p>Колонки первичного ключа не бывают пустыми, а у клиента без заказа нет ни
+заказа, ни модуля. С новым модулем, которого ещё никто не купил, то же самое:
+его название не записать, пока его не закажут.</p>
+<p><strong>Аномалия удаления.</strong> У клиента 123 один заказ, и в нём одна позиция:</p>
+<pre><code class="language-sql">SELECT client_id, city, count(*) AS lines
+FROM orders_flat
+WHERE client_id = 123
+GROUP BY client_id, city;</code></pre>
+<pre><code class="language-text">+-----------+-------------+-------+
+| client_id |    city     | lines |
++-----------+-------------+-------+
+|       123 | Новосибирск |     1 |
++-----------+-------------+-------+</code></pre>
+<p>Заказ 130 вернули целиком, и склад удалил его строку как отработанную:</p>
+<pre><code class="language-sql">DELETE FROM orders_flat WHERE order_id = 130;</code></pre>
+<pre><code class="language-sql">SELECT client_id, city, count(*) AS lines
+FROM orders_flat
+WHERE client_id = 123
+GROUP BY client_id, city;</code></pre>
+<pre><code class="language-text">+-----------+------+-------+
+| client_id | city | lines |
++-----------+------+-------+
++-----------+------+-------+</code></pre>
+<p>Вместе с заказом из таблицы ушло всё, что она знала о клиенте 123, — и город
+тоже.</p>
+<p>У трёх аномалий одна причина: в строке простыни лежат факты о разных
+сущностях — о клиенте, о заказе, о модуле, о позиции. Факт о клиенте
+повторяется в каждой его позиции (обновление), не может появиться без позиции
+(вставка) и исчезает вместе с последней (удаление). Все три — ровно то, на что
+жалуется тикет.</p>
+<h2 id="363-нормальные-формы-на-этом-примере">3.6.3 Нормальные формы на этом примере</h2>
+<p>Нормальные формы — проверочные вопросы к таблице. Каждая следующая включает
+предыдущую, и для рабочей схемы обычно достаточно трёх.</p>
+<p><strong>Первая нормальная форма (1НФ): в каждой ячейке одно значение.</strong> Ни списков
+через запятую, ни групп колонок «модуль 1», «модуль 2». Простыня этому
+правилу следует. Нарушение выглядело бы так — склад пишет все модули заказа
+одной строкой. Агрегатная функция <code>string_agg</code> склеивает значения группы
+в такую строку через разделитель, а <code>ORDER BY</code> в её скобках задаёт порядок
+склейки:</p>
+<pre><code class="language-sql">SELECT order_id, string_agg(title, ', ' ORDER BY title) AS modules
+FROM orders_flat
+WHERE order_id IN (4, 250, 314)
+GROUP BY order_id
+ORDER BY order_id;</code></pre>
+<pre><code class="language-text">+----------+----------------------------------+
+| order_id |             modules              |
++----------+----------------------------------+
+|        4 | Синапс-4 Лайт, Тактус-1 Перчатка |
+|      250 | Синапс-4 Лайт, Ячейка-А12        |
+|      314 | Тактус-1 Перчатка, Ячейка-А12    |
++----------+----------------------------------+</code></pre>
+<p>Человек такую строку прочитает, запрос — нет. Чтобы узнать, кто покупал
+«Ячейку-А12», пришлось бы искать подстроку через <code>LIKE</code>, а посчитать
+проданные штуки нельзя вовсе: количество каждого модуля в строке потеряно.
+Как отчёт <code>string_agg</code> удобен; как способ хранения — нет.</p>
+<p><strong>Вторая нормальная форма (2НФ): каждый неключевой факт зависит от всего
+ключа.</strong> Ключ простыни — пара <code>(order_id, module_id)</code>. Количество и цена
+покупки зависят от пары: это факты позиции. Название модуля зависит только
+от <code>module_id</code> — от части ключа — и потому повторено в каждой позиции, где
+модуль куплен:</p>
+<pre><code class="language-sql">SELECT module_id, title, count(*) AS lines
+FROM orders_flat
+WHERE module_id IN (3, 19)
+GROUP BY module_id, title
+ORDER BY module_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+-------+
+| module_id |     title     | lines |
++-----------+---------------+-------+
+|         3 | Синапс-4 Лайт |    66 |
+|        19 | Ячейка-А12    |   149 |
++-----------+---------------+-------+</code></pre>
+<p>Переименовать «Ячейку-А12» — значит исправить 149 строк, и одна пропущенная
+даст тот самый модуль с двумя названиями из тикета. От части ключа зависят
+и клиент с городом: их определяет один <code>order_id</code>. Лечение — вынести факты,
+которые зависят от части ключа, в отдельную таблицу, где эта часть и есть
+ключ: название — к модулям, клиента — к заказам.</p>
+<p>Цена покупки <code>unit_price</code> похожа на такой же повтор цены каталога, но это
+другой факт: цена в день покупки, она остаётся прежней, когда каталог
+меняет цену. Прежде чем выносить колонку, спросите, от чего она зависит, —
+а не только повторяется ли она.</p>
+<p><strong>Третья нормальная форма (3НФ): неключевой факт зависит только от ключа.</strong>
+После второго шага у заказов остаются колонки <code>order_id</code>, <code>client_id</code>,
+<code>city</code>. Город зависит от клиента, а клиент — от заказа: к заказу город
+приходит транзитом, через другой неключевой факт. Это и есть аномалия
+клиента 5 — город повторён в каждом его заказе. Лечение то же: город уходит
+к клиентам.</p>
+<p>Разложенная до третьей формы простыня — это ровно четыре таблицы «Меридиана»:
+<code>clients</code> (клиент и город), <code>orders</code> (заказ и его клиент), <code>order_items</code>
+(позиция: заказ, модуль, количество, цена покупки) и <code>neuromodules</code> (модуль
+и название). Запрос, которым мы собрали простыню, — обратная операция:
+соединение по ключам возвращает её без потерь. Задача 2 проверяет это делом.</p>
+<p><strong>Осознанная денормализация.</strong> Нормальные формы — правило по умолчанию,
+а не запрет. «Меридиан» хранит, например, производное число — сумму заказа
+<code>orders.total_amount</code>, которую можно посчитать по его позициям:</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+WHERE o.order_id IN (58, 406)
+GROUP BY o.order_id, o.total_amount
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+--------------+-----------+
+| order_id | total_amount | items_sum |
++----------+--------------+-----------+
+|       58 |    388740.00 | 388740.00 |
+|      406 |     43850.00 |  43850.00 |
++----------+--------------+-----------+</code></pre>
+<p>Сумма хранится потому, что список заказов с суммами — самый частый запрос
+магазина, и складывать позиции при каждом показе списка незачем. Цена —
+два места для одного факта, и согласованность между ними схема уже не обещает.
+Её проверяют запросом, который ищет расхождения:</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount, sum(i.qty * i.unit_price) AS items_sum
+FROM orders AS o
+JOIN order_items AS i ON i.order_id = o.order_id
+GROUP BY o.order_id, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(i.qty * i.unit_price)
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+--------------+-----------+
+| order_id | total_amount | items_sum |
++----------+--------------+-----------+
++----------+--------------+-----------+</code></pre>
+<p>Расхождений нет. Держит согласованность тот, кто меняет позиции: приложение
+пересчитывает сумму в той же операции или сервер делает это сам триггером —
+он разобран в узле <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a> части «Разработка приложений». Готовую сводку держат
+и витриной (см. узел <a class="xref" href="3.5-views.html">3.5</a>). Обычная витрина хранит запрос, а не числа, и с
+таблицами не расходится; материализованная хранит снимок чисел — это та же
+денормализация, и её согласованность с таблицами держит явное обновление снимка.</p>
+<p>Денормализуйте, когда можете назвать три вещи: какой запрос это ускоряет,
+кто держит согласованность и каким запросом её проверить.</p>
+<h2 id="364-связь-многие-ко-многим">3.6.4 Связь «многие ко многим»</h2>
+<p>Вернёмся к тикету. Связь возврата с позициями заказа — многие ко многим
+(раздел <a class="xref" href="#361-%D0%BE%D1%82-%D1%82%D1%80%D0%B5%D0%B1%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9-%D0%BA-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8F%D0%BC">3.6.1</a>): в одном возврате несколько позиций, а одну позицию — две
+«Ячейки-А12» — клиент может вернуть в два приёма. Ссылкой такую связь
+не записать: колонка <code>order_item_id</code> в возврате вмещает одну позицию,
+колонка <code>return_id</code> в позиции заказа — один возврат. Нужна третья таблица,
+<strong>таблица связи</strong>: каждая её строка — пара «возврат и позиция». Так же
+устроены сами <code>order_items</code> между заказами и модулями (раздел <a class="xref" href="../1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>). У пары
+бывают свои факты: сколько штук вернули и почему. Они и живут в таблице
+связи.</p>
+<p>Сначала справочник причин — почему он таблица, а не перечисление, разобрано
+в разделе <a class="xref" href="#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>:</p>
+<pre><code class="language-sql">CREATE TABLE return_reasons (
+    reason_code text PRIMARY KEY,
+    title       text NOT NULL
+);</code></pre>
+<p>Сам возврат — по какому заказу и когда:</p>
+<pre><code class="language-sql">CREATE TABLE returns (
+    return_id    integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    order_id     integer NOT NULL REFERENCES orders (order_id),
+    requested_at timestamptz NOT NULL
+);</code></pre>
+<p>И таблица связи с составным первичным ключом:</p>
+<pre><code class="language-sql">CREATE TABLE return_items (
+    return_id     integer NOT NULL REFERENCES returns (return_id) ON DELETE CASCADE,
+    order_item_id integer NOT NULL REFERENCES order_items (order_item_id),
+    qty           integer NOT NULL,
+    reason_code   text    NOT NULL REFERENCES return_reasons (reason_code),
+    CONSTRAINT return_items_qty_positive_chk CHECK (qty &gt; 0),
+    PRIMARY KEY (return_id, order_item_id)
+);</code></pre>
+<p>Каждая таблица хранит факты одной сущности, а клиента и модуль возврата
+не хранит никто: они выводятся по ключам — клиент из заказа, модуль из
+позиции. Это третья нормальная форма в работе. Позиции возврата удаляются
+вместе с ним (<code>ON DELETE CASCADE</code>): без возврата они не имеют смысла.
+Позицию заказа и причину так не удалить — ключи без режима работают как
+<code>NO ACTION</code> (раздел <a class="xref" href="3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>).</p>
+<p>Модуль целиком — на рисунке 1: три новые таблицы со всеми колонками, а <code>orders</code>
+и <code>order_items</code> — только ключами. Обозначения те же, что на карте «Меридиана»
+(рисунок 2 в разделе <a class="xref" href="../1-core/1.0-data-model.html#105-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%BC%D0%B5%D1%80%D0%B8%D0%B4%D0%B8%D0%B0%D0%BD%D0%B0">1.0.5</a>), и линия так же подписана колонкой, по которой идёт
+ссылка: <code>returns</code> ссылается на <code>orders</code> по <code>order_id</code>, а <code>return_items</code> — на
+<code>returns</code>, <code>order_items</code> и <code>return_reasons</code>. Обе колонки составного первичного
+ключа <code>return_items</code> помечены и как ключ, и как ссылка.</p>
+<figure><a href="../img/schema-design-returns.svg"><img src="../img/schema-design-returns.svg" alt="ER-диаграмма модуля возвратов: return_reasons, returns и return_items со всеми колонками, orders и order_items только ключами; линии подписаны колонками ссылок"></a><figcaption>Рисунок 1. Модуль возвратов: три новые таблицы и их ссылки на заказы.</figcaption></figure>
+<p>Заказ 406 оформлен 9 августа и доставлен. Его позиции:</p>
+<pre><code class="language-sql">SELECT i.order_item_id, m.title, i.qty
+FROM order_items AS i
+JOIN neuromodules AS m ON m.module_id = i.module_id
+WHERE i.order_id = 406
+ORDER BY i.order_item_id;</code></pre>
+<pre><code class="language-text">+---------------+-------------------------+-----+
+| order_item_id |          title          | qty |
++---------------+-------------------------+-----+
+|           696 | Тактус-1 Перчатка       |   1 |
+|           697 | Крепление КР-5 Височное |   1 |
+|           698 | Ячейка-А12              |   2 |
++---------------+-------------------------+-----+</code></pre>
+<p>12 августа клиент возвращает крепление (позиция 697) и одну из двух ячеек
+(позиция 698), 20 августа — вторую ячейку. Сначала справочник причин, затем
+два возврата и их позиции:</p>
+<pre><code class="language-sql">INSERT INTO return_reasons (reason_code, title)
+VALUES ('defect',       'Брак или неисправность'),
+       ('not_fit',      'Не подошёл к импланту'),
+       ('changed_mind', 'Передумал');</code></pre>
+<pre><code class="language-sql">INSERT INTO returns (order_id, requested_at)
+VALUES (406, '2026-08-12 09:30:00+00'),
+       (406, '2026-08-20 14:05:00+00')
+RETURNING return_id, order_id, requested_at;</code></pre>
+<pre><code class="language-text">+-----------+----------+------------------------+
+| return_id | order_id |      requested_at      |
++-----------+----------+------------------------+
+|         1 |      406 | 2026-08-12 09:30:00+00 |
+|         2 |      406 | 2026-08-20 14:05:00+00 |
++-----------+----------+------------------------+</code></pre>
+<pre><code class="language-sql">INSERT INTO return_items (return_id, order_item_id, qty, reason_code)
+VALUES (1, 697, 1, 'not_fit'),
+       (1, 698, 1, 'defect'),
+       (2, 698, 1, 'defect');</code></pre>
+<p>Возврат читается соединением по ключам — тем же, каким разложенную простыню
+собирают обратно:</p>
+<pre><code class="language-sql">SELECT ri.return_id,
+       r.requested_at,
+       m.title,
+       ri.qty,
+       rr.title AS reason
+FROM return_items AS ri
+JOIN returns AS r ON r.return_id = ri.return_id
+JOIN order_items AS i ON i.order_item_id = ri.order_item_id
+JOIN neuromodules AS m ON m.module_id = i.module_id
+JOIN return_reasons AS rr ON rr.reason_code = ri.reason_code
+ORDER BY ri.return_id, m.title;</code></pre>
+<pre><code class="language-text">+-----------+------------------------+-------------------------+-----+------------------------+
+| return_id |      requested_at      |          title          | qty |         reason         |
++-----------+------------------------+-------------------------+-----+------------------------+
+|         1 | 2026-08-12 09:30:00+00 | Крепление КР-5 Височное |   1 | Не подошёл к импланту  |
+|         1 | 2026-08-12 09:30:00+00 | Ячейка-А12              |   1 | Брак или неисправность |
+|         2 | 2026-08-20 14:05:00+00 | Ячейка-А12              |   1 | Брак или неисправность |
++-----------+------------------------+-------------------------+-----+------------------------+</code></pre>
+<p>«Ячейка-А12» стоит в обоих возвратах — это и есть «многие ко многим»
+в данных.</p>
+<p>Двух правил схема не держит. Позиция возврата обязана быть из того же
+заказа, что и сам возврат, а вернуть больше купленного нельзя. Оба правила
+сравнивают строки разных таблиц, а <code>CHECK</code> видит одну строку (раздел <a class="xref" href="3.4-constraints.html#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a>).
+Такие правила проверяет приложение или триггер — узел <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a> части «Разработка
+приложений», — а увидеть нарушение можно запросом-сверкой:</p>
+<pre><code class="language-sql">SELECT i.order_item_id, m.title, i.qty AS bought, sum(ri.qty) AS returned
+FROM order_items AS i
+JOIN neuromodules AS m ON m.module_id = i.module_id
+JOIN return_items AS ri ON ri.order_item_id = i.order_item_id
+GROUP BY i.order_item_id, m.title, i.qty
+ORDER BY i.order_item_id;</code></pre>
+<pre><code class="language-text">+---------------+-------------------------+--------+----------+
+| order_item_id |          title          | bought | returned |
++---------------+-------------------------+--------+----------+
+|           697 | Крепление КР-5 Височное |      1 |        1 |
+|           698 | Ячейка-А12              |      2 |        2 |
++---------------+-------------------------+--------+----------+</code></pre>
+<p>Обе позиции вернули целиком. Если сверка однажды покажет <code>returned</code> больше
+<code>bought</code>, данные уже испорчены: схема такое пропустила.</p>
+<p>Правило «из того же заказа» проверяет вторая сверка: она ищет позиции
+возврата, у которых заказ позиции не совпадает с заказом самого возврата.</p>
+<pre><code class="language-sql">SELECT ri.return_id, i.order_item_id,
+       i.order_id AS item_order, r.order_id AS return_order
+FROM return_items AS ri
+JOIN returns AS r ON r.return_id = ri.return_id
+JOIN order_items AS i ON i.order_item_id = ri.order_item_id
+WHERE i.order_id &lt;&gt; r.order_id
+ORDER BY ri.return_id, i.order_item_id;</code></pre>
+<pre><code class="language-text">+-----------+---------------+------------+--------------+
+| return_id | order_item_id | item_order | return_order |
++-----------+---------------+------------+--------------+
++-----------+---------------+------------+--------------+</code></pre>
+<p>Пустой ответ — правило соблюдено. Его могла бы держать и сама схема: повторить
+<code>order_id</code> в <code>return_items</code> и сослаться на возврат и на позицию парами колонок
+— составными внешними ключами, для которых у <code>returns</code> и <code>order_items</code>
+понадобился бы <code>UNIQUE</code> на ту же пару (раздел <a class="xref" href="3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>). Но повторённый
+<code>order_id</code> — факт, который и так выводится по ключам, та самая избыточность,
+от которой уводят нормальные формы раздела <a class="xref" href="#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>; поэтому здесь — сверка.</p>
+<h2 id="365-ключ-и-тип">3.6.5 Ключ и тип</h2>
+<p>Синтаксис ключей и типов знаком по узлам <a class="xref" href="3.3-ddl.html">3.3</a> и <a class="xref" href="3.4-constraints.html">3.4</a>. Здесь — как выбирать.</p>
+<h3 id="ключ">Ключ</h3>
+<p>Хороший ключ уникален по смыслу, а не по случайности данных; не меняется
+никогда; короток, потому что копируется в каждую ссылающуюся таблицу;
+известен в момент вставки. Естественный ключ (раздел <a class="xref" href="3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>) годится, когда
+все четыре условия выполнены: код причины <code>defect</code> придуман нами, короток и
+не изменится, а подпись причины можно переписать, не трогая ключа. Почта
+клиента уникальна, но меняется — поэтому ключ клиента суррогатный,
+<code>client_id</code>, а почта защищена <code>UNIQUE</code>. У возврата естественного ключа нет
+вовсе: два возврата по одному заказу различает только номер, его и выдаёт
+<code>IDENTITY</code>.</p>
+<p>У таблицы связи ключ естественный и составной: пара ссылок
+<code>(return_id, order_item_id)</code> уникальна по смыслу — одна позиция один раз в
+одном возврате — и не меняется. Он же защищает от дубля, которого суррогатный
+номер не заметил бы (пример — в разделе <a class="xref" href="#367-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.6.7</a>). В <code>order_items</code> «Меридиан»
+поступил иначе: естественную пару <code>(order_id, module_id)</code> охраняет <code>UNIQUE</code>,
+а ключом служит короткий суррогатный <code>order_item_id</code> — по нему на позицию
+и ссылается <code>return_items</code>.</p>
+<h3 id="целые-и-деньги">Целые и деньги</h3>
+<p><code>integer</code> хранит числа до 2 147 483 647. Для номеров заказов этого хватит
+надолго, для счётчика растущего потока — нет:</p>
+<pre><code class="language-sql">SELECT 2147483647 + 1 AS next_number;</code></pre>
+<pre><code class="language-text">ERROR:  22003: integer out of range</code></pre>
+<p>Оба слагаемых — <code>integer</code>, и сумма обязана им остаться. Тип пошире —
+<code>bigint</code>:</p>
+<pre><code class="language-sql">SELECT 2147483647::bigint + 1 AS next_number;</code></pre>
+<pre><code class="language-text">+-------------+
+| next_number |
++-------------+
+|  2147483648 |
++-------------+</code></pre>
+<p>Поэтому у журналов «Меридиана», которые растут без конца, — <code>events</code>,
+<code>drone_telemetry</code>, <code>access_log</code> — номера <code>bigint</code>. Тип выбирают сразу: смена
+<code>integer</code> на <code>bigint</code> потом переписывает всю таблицу (раздел <a class="xref" href="3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>).</p>
+<p>Деньги — только <code>numeric</code>. Тип с плавающей точкой (<code>float8</code>, полное имя
+<code>double precision</code>) хранит двоичную дробь, и 0.1 в ней не представляется
+точно:</p>
+<pre><code class="language-sql">SELECT 0.1::float8 + 0.2::float8 AS float_sum,
+       0.1::numeric + 0.2::numeric AS numeric_sum,
+       0.1::float8 + 0.2::float8 = 0.3 AS float_equal,
+       0.1::numeric + 0.2::numeric = 0.3 AS numeric_equal;</code></pre>
+<pre><code class="language-text">+---------------------+-------------+-------------+---------------+
+|      float_sum      | numeric_sum | float_equal | numeric_equal |
++---------------------+-------------+-------------+---------------+
+| 0.30000000000000004 |         0.3 | f           | t             |
++---------------------+-------------+-------------+---------------+</code></pre>
+<p>Колонка <code>numeric(12,2)</code> — так в «Меридиане» записаны цены, суммы заказов
+и платежей — хранит две цифры после запятой. Лишние она не отвергает,
+а округляет:</p>
+<pre><code class="language-sql">SELECT 19.999::numeric(12,2) AS rounded;</code></pre>
+<pre><code class="language-text">+---------+
+| rounded |
++---------+
+|   20.00 |
++---------+</code></pre>
+<h3 id="строки">Строки</h3>
+<p>Маркетинг уверен, что промокод не бывает длиннее восьми знаков, и просит это
+закрепить. В заказах «Меридиана» встречаются коды <code>MERIDIAN10</code> и <code>NEURO25</code>.
+Ограничить длину можно двумя способами — сравним их на учебной таблице:</p>
+<pre><code class="language-sql">CREATE TABLE promo_demo (
+    code_v varchar(8),
+    code_t text CONSTRAINT promo_demo_code_t_len_chk CHECK (char_length(code_t) &lt;= 8)
+);</code></pre>
+<pre><code class="language-sql">INSERT INTO promo_demo (code_v) VALUES ('MERIDIAN10');</code></pre>
+<pre><code class="language-text">ERROR:  22001: value too long for type character varying(8)</code></pre>
+<pre><code class="language-sql">INSERT INTO promo_demo (code_t) VALUES ('MERIDIAN10');</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "promo_demo" violates check constraint "promo_demo_code_t_len_chk"
+DETAIL:  Failing row contains (null, MERIDIAN10).</code></pre>
+<p>Оба отказали, и маркетинг ошибся: настоящий код длиннее. Но разница есть.
+<code>CHECK</code> называет правило по имени, а поменять предел — значит пересоздать
+ограничение, не трогая колонку; у <code>varchar</code> предел меняют сменой типа
+колонки (раздел <a class="xref" href="3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>). Есть и ловушка: явное приведение к <code>varchar(n)</code>
+не отказывает, а молча обрезает:</p>
+<pre><code class="language-sql">SELECT 'MERIDIAN10'::varchar(8) AS code;</code></pre>
+<pre><code class="language-text">+----------+
+|   code   |
++----------+
+| MERIDIAN |
++----------+</code></pre>
+<p>Из настоящего кода получился другой, правдоподобный. Поэтому соглашение
+«Меридиана» — <code>text</code>, а длину, если она важна, ограничивает <code>CHECK</code>.</p>
+<h3 id="время">Время</h3>
+<p>Момент события — <code>timestamptz</code>, как <code>placed_at</code> у заказа и <code>requested_at</code> у
+возврата; календарная дата без времени — <code>date</code>, как <code>released_at</code> у модуля.
+Дату в <code>text</code> не кладут никогда: такую колонку сервер не сравнит как дату
+и не заметит в ней 30 февраля. Почему момент — <code>timestamptz</code>, а не
+<code>timestamp</code> без пояса, и почему пояса <code>timestamptz</code> вопреки имени не хранит,
+разбирает узел <a class="xref" href="../2-sql/2.4-dates.html">2.4</a> части «Сложные запросы».</p>
+<h3 id="список-значений-перечисление-справочник-или-check">Список значений: перечисление, справочник или CHECK</h3>
+<p>Значение из короткого списка можно закрепить тремя способами:
+перечислением (раздел <a class="xref" href="3.4-constraints.html#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>), справочником со ссылкой на него или <code>CHECK</code> со
+списком <code>IN</code> (раздел <a class="xref" href="3.4-constraints.html#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a>). Все три не пустят чужое слово; различаются они
+ценой перемен:</p>
+<table>
+<thead>
+<tr><th>что нужно</th><th>перечисление</th><th>справочник</th><th><code>CHECK … IN (…)</code></th></tr>
+</thead>
+<tbody>
+<tr><td>добавить значение</td><td><code>ALTER TYPE … ADD VALUE</code></td><td><code>INSERT</code> строки</td><td>пересоздать ограничение</td></tr>
+<tr><td>убрать значение</td><td>нельзя, отказ <code>0A000</code> (раздел <a class="xref" href="#367-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.6.7</a>)</td><td><code>DELETE</code>, пока нет ссылок (<code>23503</code>)</td><td>пересоздать ограничение</td></tr>
+<tr><td>хранить при значении подпись или признак</td><td>нельзя</td><td>колонками справочника</td><td>нельзя</td></tr>
+</tbody>
+</table>
+<p>Причины возврата — справочник. Список меняется вместе с практикой склада, у
+каждой причины есть подпись для клиента, а причину, которой больше не
+пользуются, нужно убрать, не сломав старые возвраты. Статус заказа
+<code>order_status</code> — перечисление: его значения — часть логики программ, и
+меняются они редко и вместе с кодом.</p>
+<h2 id="366-схема-которая-объясняет-себя-comment-on">3.6.6 Схема, которая объясняет себя: COMMENT ON</h2>
+<p>Имя колонки говорит немного. <code>return_items.qty</code> — сколько вернули или
+сколько купили? Можно ли там ноль? Ответ знает тот, кто создал таблицу, —
+и больше никто. <strong>Комментарий</strong> — описание, которое
+хранится в самой базе рядом с объектом. Его задаёт <code>COMMENT ON</code>:</p>
+<pre><code class="language-sql">COMMENT ON TABLE return_reasons IS 'Справочник причин возврата: код и подпись для клиента';
+COMMENT ON COLUMN return_reasons.title IS 'Подпись для клиента';
+COMMENT ON TABLE returns IS 'Возвраты: по какому заказу и когда клиент вернул модули';
+COMMENT ON TABLE return_items IS 'Позиции возврата: что вернули, сколько и почему';
+COMMENT ON COLUMN return_items.qty IS 'Сколько штук вернули; не больше купленного';</code></pre>
+<p>Новый <code>COMMENT ON</code> того же объекта заменяет прежний текст, <code>IS NULL</code>
+комментарий удаляет, а <code>DROP TABLE</code> уносит его вместе с таблицей.</p>
+<p>Прочитать описание таблицы можно функцией <code>obj_description</code>: она принимает
+внутренний номер объекта и имя каталога, где объект записан. Для таблиц это
+<code>pg_class</code> — каталог всех таблиц базы, а номер таблицы по имени даёт
+приведение <code>'returns'::regclass</code>, или, как ниже, колонка <code>oid</code> самого
+<code>pg_class</code>:</p>
+<pre><code class="language-sql">SELECT c.relname AS table_name,
+       obj_description(c.oid, 'pg_class') AS description
+FROM pg_class AS c
+WHERE c.relname IN ('return_reasons', 'returns', 'return_items')
+ORDER BY c.relname;</code></pre>
+<pre><code class="language-text">+----------------+--------------------------------------------------------+
+|   table_name   |                      description                       |
++----------------+--------------------------------------------------------+
+| return_items   | Позиции возврата: что вернули, сколько и почему        |
+| return_reasons | Справочник причин возврата: код и подпись для клиента  |
+| returns        | Возвраты: по какому заказу и когда клиент вернул модули |
++----------------+--------------------------------------------------------+</code></pre>
+<p>Описание колонки даёт <code>col_description</code> — по номеру таблицы и порядковому номеру
+колонки. Колонки таблицы перечислены в каталоге <code>pg_attribute</code>: там у каждой
+есть имя <code>attname</code> и номер <code>attnum</code>, служебные колонки имеют номера меньше нуля,
+а удалённая колонка не исчезает из списка и получает пометку <code>attisdropped</code>:</p>
+<pre><code class="language-sql">SELECT a.attname AS column_name,
+       col_description(a.attrelid, a.attnum) AS description
+FROM pg_attribute AS a
+WHERE a.attrelid = 'return_items'::regclass
+  AND a.attnum &gt; 0
+  AND NOT a.attisdropped
+ORDER BY a.attnum;</code></pre>
+<pre><code class="language-text">+---------------+--------------------------------------------+
+|  column_name  |                description                 |
++---------------+--------------------------------------------+
+| return_id     |                                            |
+| order_item_id |                                            |
+| qty           | Сколько штук вернули; не больше купленного |
+| reason_code   |                                            |
++---------------+--------------------------------------------+</code></pre>
+<p>В <code>psql</code> то же видно без запроса: <code>\dt+</code> показывает описания таблиц, а <code>\d+</code>
+— описания колонок в последней колонке <code>Description</code>:</p>
+<pre><code class="language-text">meridian=# \d+ return_reasons
+                                            Table "public.return_reasons"
++-------------+------+-----------+----------+---------+----------+-------------+--------------+---------------------+
+|   Column    | Type | Collation | Nullable | Default | Storage  | Compression | Stats target |     Description     |
++-------------+------+-----------+----------+---------+----------+-------------+--------------+---------------------+
+| reason_code | text |           | not null |         | extended |             |              |                     |
+| title       | text |           | not null |         | extended |             |              | Подпись для клиента |
++-------------+------+-----------+----------+---------+----------+-------------+--------------+---------------------+</code></pre>
+<p>Графические клиенты показывают комментарии в свойствах таблицы. У каждой
+из пятнадцати таблиц «Меридиана» описание есть:</p>
+<pre><code class="language-sql">SELECT obj_description('payments'::regclass, 'pg_class') AS payments;</code></pre>
+<pre><code class="language-text">+--------------------------------------------------------------------------------+
+|                                    payments                                    |
++--------------------------------------------------------------------------------+
+| Платежи по заказам: способ оплаты, статус, сумма, моменты создания и списания. |
++--------------------------------------------------------------------------------+</code></pre>
+<p>Все пятнадцать описаний собраны и в приложении
+<a href="../../%D0%91%D0%90%D0%97%D0%90-%D0%9C%D0%95%D0%A0%D0%98%D0%94%D0%98%D0%90%D0%9D.html">База «Меридиан»</a>. Хороший комментарий пишут для
+читателя: что лежит в таблице и чего не видно из имён — единицы измерения,
+что значит пустое значение, какое правило схема не проверяет. История
+разработки в него не идёт.</p>
+<h2 id="367-разбор-ошибок">3.6.7 Разбор ошибок</h2>
+<p><strong>Причина не из списка.</strong> Справочник работает как перечисление: чужое слово
+сервер не пустит.</p>
+<pre><code class="language-sql">INSERT INTO return_items (return_id, order_item_id, qty, reason_code)
+VALUES (2, 697, 1, 'broken');</code></pre>
+<pre><code class="language-text">ERROR:  23503: insert or update on table "return_items" violates foreign key constraint "return_items_reason_code_fkey"
+DETAIL:  Key (reason_code)=(broken) is not present in table "return_reasons".</code></pre>
+<p>Код <code>23503</code> и строка <code>DETAIL</code> называют значение, которого нет в справочнике.
+Новая причина появляется вставкой в <code>return_reasons</code>, а не правкой схемы.</p>
+<p><strong>Ноль штук.</strong></p>
+<pre><code class="language-sql">INSERT INTO return_items (return_id, order_item_id, qty, reason_code)
+VALUES (2, 696, 0, 'changed_mind');</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "return_items" violates check constraint "return_items_qty_positive_chk"
+DETAIL:  Failing row contains (2, 696, 0, changed_mind).</code></pre>
+<p>Имя ограничения в сообщении — та причина, по которой ему дают говорящее имя
+по соглашению <code>&lt;таблица&gt;_&lt;смысл&gt;_chk</code>.</p>
+<p><strong>Одна позиция дважды в одном возврате.</strong></p>
+<pre><code class="language-sql">INSERT INTO return_items (return_id, order_item_id, qty, reason_code)
+VALUES (1, 698, 1, 'defect');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "return_items_pkey"
+DETAIL:  Key (return_id, order_item_id)=(1, 698) already exists.</code></pre>
+<p>Это составной первичный ключ в работе. Будь у таблицы связи суррогатный
+номер без <code>UNIQUE</code> на пару, строка прошла бы, и ячейка оказалась бы
+возвращённой трижды при двух купленных. Хотите вернуть ещё штуку той же
+позиции в том же возврате — меняйте <code>qty</code> у существующей строки.</p>
+<p><strong>Удаление причины, на которую есть ссылки.</strong></p>
+<pre><code class="language-sql">DELETE FROM return_reasons WHERE reason_code = 'defect';</code></pre>
+<pre><code class="language-text">ERROR:  23503: update or delete on table "return_reasons" violates foreign key constraint "return_items_reason_code_fkey" on table "return_items"
+DETAIL:  Key (reason_code)=(defect) is still referenced from table "return_items".</code></pre>
+<p>Ключ объявлен без режима, то есть <code>NO ACTION</code>, и отказ приходит тем же кодом,
+что у вставки без родителя; отличает их строка <code>DETAIL</code> (раздел <a class="xref" href="3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>).
+Причину, которой больше не пользуются, можно не удалять, а пометить
+колонкой-признаком в справочнике — ещё одно его преимущество.</p>
+<p><strong>Убрать значение перечисления.</strong> Перечисление так не умеет вовсе:</p>
+<pre><code class="language-sql">ALTER TYPE order_status DROP VALUE 'returned';</code></pre>
+<pre><code class="language-text">ERROR:  0A000: dropping an enum value is not implemented
+LINE 1: ALTER TYPE order_status DROP VALUE 'returned';
+                                ^</code></pre>
+<p>Код <code>0A000</code>. Команда отвергнута при разборе, и тип <code>order_status</code> остался
+прежним. Чтобы убрать значение перечисления, создают новый тип и переводят
+на него все колонки, — поэтому список, который будет сокращаться, держат
+в справочнике.</p>
+<h2 id="368-уборка">3.6.8 Уборка</h2>
+<p>Простыня <code>orders_flat</code> и учебная таблица <code>promo_demo</code> больше не нужны:</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS orders_flat;
+DROP TABLE IF EXISTS promo_demo;</code></pre>
+<p>Модуль возвратов — <code>return_reasons</code>, <code>returns</code> и <code>return_items</code> — глава
+оставляет: на нём стоят вопросы раздела <a class="xref" href="#369-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.6.9</a> и задача 7. Его вместе со всем,
+что создают задачи, удаляет раздел «Уборка» в конце решений; если задачи вы
+не решаете, выполните его сразу после главы. <code>IF EXISTS</code> делает обе уборки
+безопасными при повторе.</p>
+<h2 id="369-проверьте-себя">3.6.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/3.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> В разделе <a class="xref" href="#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a> название модуля повторено в каждой позиции, где
+модуль куплен, и по второй нормальной форме уходит к модулям. Цена покупки
+<code>unit_price</code> тоже повторяется. Предскажите, одна ли цена у модулей 3 и 19 во
+всех их позициях, и выполните запрос. Нарушает ли <code>unit_price</code> вторую
+нормальную форму?</p>
+<pre><code class="language-sql">SELECT module_id, count(*) AS lines, count(DISTINCT unit_price) AS prices,
+       min(unit_price) AS min_price, max(unit_price) AS max_price
+FROM order_items
+WHERE module_id IN (3, 19)
+GROUP BY module_id
+ORDER BY module_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Отчёт по модулю возвратов: номер возврата, момент и число его
+позиций. Момент <code>requested_at</code> зависит только от номера возврата — это факт
+самого возврата, — но запрос ниже сервер отвергнет. Найдите ошибку: какое
+правило узла <a class="xref" href="3.4-constraints.html">3.4</a> здесь сработало и как исправить запрос, не добавляя колонок
+в <code>GROUP BY</code>?</p>
+<pre><code class="language-sql">SELECT ri.return_id, r.requested_at, count(*) AS lines
+FROM return_items AS ri
+JOIN returns AS r ON r.return_id = ri.return_id
+GROUP BY ri.return_id
+ORDER BY ri.return_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.6.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Пару «клиент и момент заказа» предлагают сделать естественным
+ключом заказов вместо <code>order_id</code>. Предскажите, найдёт ли запрос ниже повторы
+этой пары, и решите по условиям хорошего ключа из раздела <a class="xref" href="#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>, годится ли
+пара в ключ.</p>
+<pre><code class="language-sql">SELECT client_id, placed_at, count(*) AS orders
+FROM orders
+GROUP BY client_id, placed_at
+HAVING count(*) &gt; 1;</code></pre>
+<p><a href="../../solutions/3.6.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="3610-задачи">3.6.10 Задачи</h2>
+<ol>
+<li>Склад дронов ведёт свою таблицу: серийный номер дрона, модель, код хаба
+и город хаба. Соберите такую таблицу из <code>drones</code> и <code>hubs</code>, найдите,
+какой факт в ней повторяется и сколько раз, и назовите нормальную форму,
+которую она нарушает. Контроль: в сумме 16.</li>
+<li>Соберите заново простыню <code>orders_flat</code> запросом из раздела <a class="xref" href="#362-%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8-%D0%B5%D1%91-%D0%B0%D0%BD%D0%BE%D0%BC%D0%B0%D0%BB%D0%B8%D0%B8">3.6.2</a>
+и разложите её до третьей нормальной формы — на четыре таблицы со своими
+первичными ключами. Соберите простыню обратно соединением и покажите
+числом строк, что ничего не потерялось.</li>
+<li>Отдел качества заводит отзывы о модулях: оценка от 1 до 5, текст до
+2000 знаков, момент отзыва, «рекомендую» — да или нет. Подберите типы
+колонок и ограничения и покажите отказом сервера, что оценка 6 и текст
+в 2001 знак не пройдут (строку из 2001 знака даёт <code>repeat('а', 2001)</code>).</li>
+<li>Модуль отзывов целиком. Клиент оставляет отзыв о модуле, который купил;
+к отзыву прикладывают несколько фотографий; сотрудник «Меридиана»
+проверяет отзыв и выносит решение — опубликовать или отклонить —
+с комментарием. Спроектируйте таблицы, ключи и связи, внесите один отзыв
+с двумя фотографиями и решением и выведите его одним запросом: модуль,
+клиент, оценка, число фотографий, решение. Контроль: 1 строка.</li>
+<li>Не каждый дрон довезёт любой модуль: у части модулей особые требования
+к креплению груза. Заведите учёт совместимости модулей с моделями дронов
+(модели — <code>Стриж-4</code>, <code>Стриж-6</code>, <code>Беркут-2</code>; «Тактус-3 Хирург» крепится
+только к <code>Беркут-2</code>) и ответьте запросом, какие дроны «Меридиана» могут
+везти «Тактус-3 Хирург». Контроль: 4 строки.</li>
+<li>Опишите комментариями таблицы, которые вы создали в задаче 5, и их
+колонку модели, а затем прочитайте описания запросом.</li>
+<li>Бухгалтерия хочет видеть у каждого возврата сумму к выплате. Посчитайте
+её запросом по таблицам модуля возвратов из раздела <a class="xref" href="#364-%D1%81%D0%B2%D1%8F%D0%B7%D1%8C-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%B5-%D0%BA%D0%BE-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%BC">3.6.4</a> и решите,
+хранить ли её колонкой в <code>returns</code>. Что случится с хранимой суммой, если
+склад удалит из возврата ошибочную позицию?</li>
+</ol>
+<h2 id="3611-коротко">3.6.11 Коротко</h2>
+<ul>
+<li>Сущность — то, у чего свои факты и на что ссылаются, атрибут — факт о ней;
+связь «многие ко многим» одной ссылкой не записать (раздел <a class="xref" href="#361-%D0%BE%D1%82-%D1%82%D1%80%D0%B5%D0%B1%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9-%D0%BA-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8F%D0%BC">3.6.1</a>).</li>
+<li>Таблица с фактами разных сущностей врёт трижды: факт повторяется, не может
+появиться без чужого и пропадает вместе с ним (раздел <a class="xref" href="#362-%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8-%D0%B5%D1%91-%D0%B0%D0%BD%D0%BE%D0%BC%D0%B0%D0%BB%D0%B8%D0%B8">3.6.2</a>).</li>
+<li>Первая нормальная форма — одно значение в ячейке, вторая — неключевой факт
+зависит от всего ключа, третья — только от ключа, а не транзитом через
+другой неключевой факт (раздел <a class="xref" href="#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>).</li>
+<li>Денормализуют, когда могут назвать ускоренный запрос, того, кто держит
+согласованность, и запрос-сверку, который ищет расхождения (раздел <a class="xref" href="#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>).</li>
+<li>«Многие ко многим» записывают таблицей связи с составным <code>PRIMARY KEY</code>
+из двух ссылок, а факты пары — её колонки (раздел <a class="xref" href="#364-%D1%81%D0%B2%D1%8F%D0%B7%D1%8C-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%B5-%D0%BA%D0%BE-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%BC">3.6.4</a>).</li>
+<li>Ключ уникален по смыслу, не меняется, короток и известен при вставке;
+деньги хранят в <code>numeric</code>, растущие номера — в <code>bigint</code>, а список, который
+будет сокращаться, — в справочнике, а не в перечислении (раздел <a class="xref" href="#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>).</li>
+<li><code>COMMENT ON</code> хранит описание объекта в самой базе, а читают его
+<code>obj_description</code> и <code>col_description</code> (раздел <a class="xref" href="#366-%D1%81%D1%85%D0%B5%D0%BC%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D0%B0%D1%8F-%D0%BE%D0%B1%D1%8A%D1%8F%D1%81%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D0%B5%D0%B1%D1%8F-comment-on">3.6.6</a>).</li>
+</ul>
+<h2 id="что-дальше">Что дальше</h2>
+<p>Модуль возвратов готов, но два его правила — позиция из того же заказа
+и возврат не больше купленного — держит пока только сверка. Проверять их
+при каждой записи умеет триггер, узел <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a> части «Разработка приложений».
+Чтобы возврат и его позиции записывались как одно целое — все или ни
+одной, — нужен узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a> части «Транзакции и индексы»; там же, в узле <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a>, —
+индексы: какие сервер строит сам (для первичного ключа и <code>UNIQUE</code>), какого
+не строит (для внешнего ключа) и какие строят под запросы.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="3.5-views.html">← 3.5 Представления</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.6.html">Решения задач</a> <a class="next" href="../4-tx/4.1-transactions.html">4.1 Транзакции →</a></nav>
+</body>
+</html>

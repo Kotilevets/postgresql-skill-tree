@@ -1,0 +1,9 @@
+{
+  "title": "Доступ к серверу: pg_hba.conf и TLS",
+  "node": "server-access",
+  "containers": [
+    "mer-access"
+  ],
+  "up": "lab/access/up.sh",
+  "down": "lab/access/down.sh"
+}

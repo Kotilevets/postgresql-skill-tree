@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 3.1 «Изменение данных: INSERT, UPDATE, DELETE, RETURNING» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/3-write/3.1-dml.html">← Глава 3.1 Изменение данных</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-31-изменение-данных-insert-update-delete-returning">Решения к узлу 3.1 «Изменение данных: INSERT, UPDATE, DELETE, RETURNING»</h1>
+<p>Решайте на базе, которую уборка главы (раздел <a class="xref" href="../book/3-write/3.1-dml.html#319-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.1.9</a>) вернула из шаблона: в ней
+не только строки, но и счётчики идентификаторов те же, что в свежей базе.
+Поэтому номера, которые выдаст сервер, — 14 у новой категории, 25 и дальше у
+новых позиций — совпадут с напечатанными, если до них не было неудачных попыток.
+Задачи 2 и 7 кладут позиции в категорию из задачи 1, остальные берутся отдельно;
+раздел «Уборка» в конце так же вернёт базу из шаблона.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/3-write/3.1-dml.html#3110-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.1.10</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 3 строки; правая граница в ряд не попала, ряд кончается числом 9.</p>
+<pre><code class="language-sql">SELECT g.n FROM generate_series(1, 10, 4) AS g(n) ORDER BY g.n;</code></pre>
+<pre><code class="language-text">+---+
+| n |
++---+
+| 1 |
+| 5 |
+| 9 |
++---+</code></pre>
+<p>Ряд начинается с первого аргумента и прибавляет шаг, пока не перешагнёт второй:
+после девятки следующим было бы число уже за границей. Второй аргумент — предел,
+а не обещанное последнее число ряда. Он попадает в ряд, только если до него
+доходят шагом; в разделе <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a> ряд до девяти с шагом три тоже кончился раньше
+границы, на семи. Перечитать: раздел <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>UPDATE</code> изменит не пять позиций, а 12: <code>LIMIT</code> обрезал выдачу проверки,
+а у изменяющей команды его нет.</p>
+<pre><code class="language-sql">SELECT module_id, article, title, price
+FROM neuromodules
+WHERE price &lt; 50000
+ORDER BY price
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+-----------+---------+---------------------------+----------+
+| module_id | article |           title           |  price   |
++-----------+---------+---------------------------+----------+
+|        23 | NM-9001 | Крепление КР-2 Затылочное |  4700.00 |
+|        24 | NM-9002 | Крепление КР-5 Височное   |  6150.00 |
+|        19 | NM-7001 | Ячейка-А12                |  8900.00 |
+|        22 | NM-8001 | Преобразователь ПК-9      | 12300.00 |
+|        20 | NM-7002 | Ячейка-А24 Долгая         | 15400.00 |
++-----------+---------+---------------------------+----------+</code></pre>
+<p>Проверка показала только пять самых дешёвых позиций. Сколько строк на самом деле
+подходит под условие, говорит тот же <code>WHERE</code> без <code>LIMIT</code>:</p>
+<pre><code class="language-sql">SELECT count(*) AS rows_cnt
+FROM neuromodules
+WHERE price &lt; 50000;</code></pre>
+<pre><code class="language-text">+----------+
+| rows_cnt |
++----------+
+|       12 |
++----------+</code></pre>
+<p>Правило раздела <a class="xref" href="../book/3-write/3.1-dml.html#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a> требует проверять тем же условием, а <code>LIMIT</code> — не условие:
+он режет уже готовую выдачу. Сверять число строк проверки с ответом сервера на
+<code>UPDATE</code> можно, только если выдача проверки не обрезана; длинный список
+проверяют счётом, как здесь. Перечитать: раздел <a class="xref" href="../book/3-write/3.1-dml.html#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>rows_cnt</code> = 32, <code>drones</code> = 16.</p>
+<pre><code class="language-sql">SELECT count(*) AS rows_cnt, count(DISTINCT d.drone_id) AS drones
+FROM generate_series(1, 40) AS g(n)
+JOIN drones AS d ON d.drone_id = g.n % 20 + 1;</code></pre>
+<pre><code class="language-text">+----------+--------+
+| rows_cnt | drones |
++----------+--------+
+|       32 |     16 |
++----------+--------+</code></pre>
+<p>Формула раскладывает сорок номеров ряда по двадцати номерам дронов, по два на
+каждый, а дронов в базе меньше двадцати. Строки, которым достался номер
+несуществующего дрона, пары не находят, и обычный <code>JOIN</code> отбрасывает их молча —
+без ошибки и без предупреждения. Поэтому в разделе <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a> остаток брали от числа
+дронов: так каждая строка ряда находила свой дрон. Перечитать: узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел
+<a class="xref" href="../book/1-core/1.6-joins.html#163-%D1%87%D1%82%D0%BE-%D1%82%D0%B5%D1%80%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BF%D1%80%D0%B8-inner-join">1.6.3</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: у <code>neuro-stim</code> — 14: номер категории выдал сервер, а <code>RETURNING</code> вернул
+его той же командой, что вставила строку.</p>
+<p>Категория «Нейроинтерфейсы» имеет <code>category_id = 1</code> — это и есть родитель.
+Колонку <code>category_id</code> не указываем, её выдаёт сервер, а чтобы узнать выданный
+номер той же командой, добавляем <code>RETURNING</code>. Код категории придумываем
+по образцу соседних: <code>neuro-base</code>, <code>neuro-pro</code> — значит, <code>neuro-stim</code>.</p>
+<pre><code class="language-sql">INSERT INTO module_categories (parent_category_id, code, name)
+VALUES (1, 'neuro-stim', 'Нейростимуляторы')
+RETURNING category_id, code, name;</code></pre>
+<pre><code class="language-text">+-------------+------------+------------------+
+| category_id |    code    |       name       |
++-------------+------------+------------------+
+|          14 | neuro-stim | Нейростимуляторы |
++-------------+------------+------------------+</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: на базе без неудачных попыток номера идут подряд: у <code>NM-1501</code> — 25,
+у <code>NM-1503</code> — 27.</p>
+<p>Три набора значений через запятую — одна команда, одна вставка: если хотя бы
+одна строка нарушит правило, не вставится ни одна. Номер категории берём тот,
+что вернула задача 1 (подставьте свой). Обязательные колонки без значения
+по умолчанию — <code>category_id</code>, <code>article</code>, <code>title</code>, <code>generation</code>, <code>price</code>,
+<code>released_at</code>; <code>power_draw_wt</code> можно было бы опустить, но у нейростимуляторов
+энергопотребление известно. Артикулы выбраны из свободного диапазона: <code>NM-8001</code>
+в каталоге уже занят преобразователем.</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, power_draw_wt, stock_qty, is_certified, released_at)
+VALUES
+    (14, 'NM-1501', 'Импульс-1 Лайт',   1, 24900.00, 3.10, 40, true,  '2026-06-15'),
+    (14, 'NM-1502', 'Импульс-1 Про',    1, 47500.00, 4.80, 25, true,  '2026-07-01'),
+    (14, 'NM-1503', 'Импульс-2 Клиник', 2, 89000.00, 6.40,  8, false, '2026-08-18')
+RETURNING module_id, article, title, category_id;</code></pre>
+<pre><code class="language-text">+-----------+---------+------------------+-------------+
+| module_id | article |      title       | category_id |
++-----------+---------+------------------+-------------+
+|        25 | NM-1501 | Импульс-1 Лайт   |          14 |
+|        26 | NM-1502 | Импульс-1 Про    |          14 |
+|        27 | NM-1503 | Импульс-2 Клиник |          14 |
++-----------+---------+------------------+-------------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: 3 строки, но на зарядку отправить некого: дрон 6 на обслуживании, 13
+списан, 15 уже заряжается, и <code>UPDATE</code> с уточнённым условием меняет 0 строк.</p>
+<p>Правило раздела <a class="xref" href="../book/3-write/3.1-dml.html#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a>: сначала <code>SELECT</code> с тем же условием. Под «заряд ниже 20 %»
+попадают три дрона, и это тот случай, когда проверка спасает от глупости: один
+из них стоит на обслуживании, другой списан (заряд 0 — потому что они не
+летают), а третий уже заряжается. Отправить на зарядку списанный дрон — значит
+испортить данные, формально выполнив просьбу.</p>
+<pre><code class="language-sql">SELECT drone_id, serial_no, status, battery_pct
+FROM drones
+WHERE battery_pct &lt; 20
+ORDER BY drone_id;</code></pre>
+<pre><code class="language-text">+----------+-------------+----------------+-------------+
+| drone_id |  serial_no  |     status     | battery_pct |
++----------+-------------+----------------+-------------+
+|        6 | DR-MSK-0006 | maintenance    |           0 |
+|       13 | DR-EKB-0003 | decommissioned |           0 |
+|       15 | DR-NSK-0002 | charging       |          18 |
++----------+-------------+----------------+-------------+</code></pre>
+<p><code>UPDATE</code> с одним этим условием изменил бы все три строки. Но на вторую
+половину вопроса ответ — никого: менять статус нужно только у дронов, которые
+сейчас в работе, а таких под условием нет. Уточняем условие и выполняем
+<code>UPDATE</code> с <code>RETURNING</code>, чтобы увидеть не число, а сами строки.</p>
+<pre><code class="language-sql">UPDATE drones
+SET status = 'charging'
+WHERE battery_pct &lt; 20
+  AND status IN ('idle', 'in_flight')
+RETURNING drone_id, serial_no, status, battery_pct;</code></pre>
+<pre><code class="language-text">+----------+-----------+--------+-------------+
+| drone_id | serial_no | status | battery_pct |
++----------+-----------+--------+-------------+
++----------+-----------+--------+-------------+</code></pre>
+<p>Сервер сообщит <code>UPDATE 0</code>. Это не ошибка: в данный момент таких дронов нет,
+а запрос готов к тому дню, когда они появятся.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: кроме <code>NM-3003</code>, уценены ещё две позиции: у <code>NM-2004</code> — 266 400,00,
+у <code>NM-6003</code> — 129 330,00.</p>
+<p>Уценка на 10 % — умножение на 0.9; <code>round(..., 2)</code> удерживает два знака после
+запятой, как в разделе <a class="xref" href="../book/3-write/3.1-dml.html#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a>. Оба условия — про колонки самой таблицы:
+<code>NOT is_certified</code> для булевой колонки короче, чем <code>is_certified = false</code>.
+Под условие попадают три позиции, и <code>RETURNING</code> показывает их новые цены.</p>
+<pre><code class="language-sql">UPDATE neuromodules
+SET price = round(price * 0.9, 2)
+WHERE NOT is_certified
+  AND price &gt; 100000
+RETURNING module_id, article, title, price;</code></pre>
+<pre><code class="language-text">+-----------+---------+--------------------+-----------+
+| module_id | article |       title        |   price   |
++-----------+---------+--------------------+-----------+
+|         7 | NM-2004 | Кортекс-6 Аналитик | 266400.00 |
+|        10 | NM-3003 | Виталис-4 Реаби    | 109170.00 |
+|        18 | NM-6003 | Тактус-3 Хирург    | 129330.00 |
++-----------+---------+--------------------+-----------+</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: вместе с записью 14 удалена ещё одна: у записи 7 — «dispatcher_07»;
+обращение от 10 августа под условие не попало.</p>
+<p>«Старше 10 августа» — значит, произошло до начала этого дня; граница задаётся
+явной отметкой времени с часовым поясом, как в разделе <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>. Для <code>DELETE</code>
+правило «сначала <code>SELECT</code>» действует ещё жёстче, поэтому смотрим, что попадёт
+под нож.</p>
+<pre><code class="language-sql">SELECT log_id, actor, action, occurred_at
+FROM access_log
+WHERE NOT succeeded
+  AND occurred_at &lt; TIMESTAMPTZ '2026-08-10 00:00:00+03'
+ORDER BY occurred_at;</code></pre>
+<pre><code class="language-text">+--------+---------------+--------+------------------------+
+| log_id |     actor     | action |      occurred_at       |
++--------+---------------+--------+------------------------+
+|      7 | dispatcher_07 | GRANT  | 2026-08-04 03:31:00+00 |
+|     14 | engineer_09   | DELETE | 2026-08-07 10:02:00+00 |
++--------+---------------+--------+------------------------+</code></pre>
+<p>Две строки; неуспешное обращение от 10 августа под условие не попадает —
+оно не старше этой даты. Теперь <code>SELECT ...</code> меняется на <code>DELETE FROM ...</code>,
+условие остаётся нетронутым.</p>
+<pre><code class="language-sql">DELETE FROM access_log
+WHERE NOT succeeded
+  AND occurred_at &lt; TIMESTAMPTZ '2026-08-10 00:00:00+03'
+RETURNING log_id, actor, occurred_at;</code></pre>
+<pre><code class="language-text">+--------+---------------+------------------------+
+| log_id |     actor     |      occurred_at       |
++--------+---------------+------------------------+
+|      7 | dispatcher_07 | 2026-08-04 03:31:00+00 |
+|     14 | engineer_09   | 2026-08-07 10:02:00+00 |
++--------+---------------+------------------------+</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: код <code>23001</code>: модуль не удалить, пока на него ссылаются позиции заказов, —
+их внешний ключ на каталог объявлен с запретом такого удаления.</p>
+<p>Это зеркало последнего примера раздела <a class="xref" href="../book/3-write/3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>, только родитель здесь —
+нейромодуль, а дочерняя таблица — позиции заказов.</p>
+<pre><code class="language-sql">DELETE FROM neuromodules WHERE article = 'NM-1001';</code></pre>
+<pre><code class="language-text">ERROR:  23001: update or delete on table "neuromodules" violates RESTRICT setting of foreign key constraint "order_items_module_id_fkey" on table "order_items"
+DETAIL:  Key (module_id)=(1) is referenced from table "order_items".</code></pre>
+<p>Код <code>23001</code>, ограничение <code>order_items_module_id_fkey</code>, таблица <code>order_items</code>.
+Обратите внимание: в <code>DETAIL</code> назван не артикул, а <code>module_id = 1</code> — связь
+между таблицами идёт по идентификатору, артикул в ней не участвует. База не
+даёт удалить строку, потому что на неё ссылаются позиции заказов, а связь
+объявлена с запретом такого удаления (слово <code>RESTRICT</code> в тексте ошибки).
+Иначе в <code>order_items</code> остались бы «висящие» ссылки на товар, которого нет,
+и сумма любого старого заказа перестала бы сходиться. Как объявляется такая
+связь и какие ещё варианты поведения бывают — тема узла <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: сертифицированными вышли 40 заглушек, без сертификата — 80.</p>
+<p>Ста двадцати строк-заглушек в базе нет, и взять их неоткуда:
+<code>INSERT ... SELECT</code> переносит то, что уже лежит в таблицах, а переносить
+здесь нечего; руками сто двадцать наборов значений тоже никто не пишет.
+Значит, источник строк создаём на месте: <code>generate_series(1, 120)</code> даёт
+сто двадцать номеров — по строке на каждый, — и каждое поле позиции
+считается от этого номера арифметикой.</p>
+<p>Номер категории берём тот, что вернула задача 1 (подставьте свой).
+Артикул складывается из приставки и числа: <code>9500 + g.n</code> даёт 9501…9620,
+и весь этот диапазон в каталоге свободен. Отметка о сертификате —
+выражение <code>g.n % 3 = 0</code>: оно булево само по себе, и колонка принимает его
+как есть. Дата выпуска у всей партии общая, и это не украшение: по ней
+заглушки потом убираются одной командой
+<code>DELETE FROM neuromodules WHERE released_at = DATE '2026-09-01'</code> — так же,
+как тестовая нагрузка раздела <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a> убиралась по общей отметке времени.</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+SELECT 14,
+       'NM-' || (9500 + g.n),
+       'Импульс-стенд ' || g.n,
+       g.n % 5 + 1,
+       20000 + (g.n - 1) * 250,
+       (g.n * 13) % 40,
+       g.n % 3 = 0,
+       DATE '2026-09-01'
+FROM generate_series(1, 120) AS g(n);
+
+SELECT article, title, generation, price, stock_qty, is_certified
+FROM neuromodules
+WHERE released_at = DATE '2026-09-01'
+ORDER BY article
+LIMIT 4;</code></pre>
+<pre><code class="language-text">+---------+-----------------+------------+----------+-----------+--------------+
+| article |      title      | generation |  price   | stock_qty | is_certified |
++---------+-----------------+------------+----------+-----------+--------------+
+| NM-9501 | Импульс-стенд 1 |          2 | 20000.00 |        13 | f            |
+| NM-9502 | Импульс-стенд 2 |          3 | 20250.00 |        26 | f            |
+| NM-9503 | Импульс-стенд 3 |          4 | 20500.00 |        39 | t            |
+| NM-9504 | Импульс-стенд 4 |          5 | 20750.00 |        12 | f            |
++---------+-----------------+------------+----------+-----------+--------------+</code></pre>
+<p>Сервер сообщит <code>INSERT 0 120</code>. Первые четыре заглушки показывают, что
+команда была одна, а строки получились разные: артикул, название, цена
+и остаток у каждой свои — их развёл номер <code>n</code>.</p>
+<p>Теперь ответ на второй вопрос задачи — сколько заглушек вышло
+сертифицированными:</p>
+<pre><code class="language-sql">SELECT is_certified, count(*) AS positions,
+       min(price) AS min_price, max(price) AS max_price
+FROM neuromodules
+WHERE released_at = DATE '2026-09-01'
+GROUP BY is_certified
+ORDER BY is_certified;</code></pre>
+<pre><code class="language-text">+--------------+-----------+-----------+-----------+
+| is_certified | positions | min_price | max_price |
++--------------+-----------+-----------+-----------+
+| f            |        80 |  20000.00 |  49500.00 |
+| t            |        40 |  20500.00 |  49750.00 |
++--------------+-----------+-----------+-----------+</code></pre>
+<p>Сорок и восемьдесят: каждая третья из ста двадцати — это ровно сорок
+позиций, и сайту магазина есть что показать в обоих режимах. Цены разошлись
+от 20 000 до 49 750 ₽, то есть шаг в 250 ₽ отработал на всём диапазоне:
+первая заглушка стоит ровно двадцать тысяч, сто двадцатая — на 119 шагов
+дороже.</p>
+<p>Три места, где обычно ошибаются.</p>
+<p><strong>Границы диапазона.</strong> <code>generate_series(1, 120)</code> включает оба конца —
+это ровно сто двадцать строк. <code>generate_series(0, 120)</code> даст сто двадцать
+одну, и весь набор артикулов съедет на единицу: первой окажется <code>NM-9500</code>.</p>
+<p><strong>Псевдоним.</strong> Функция стоит в <code>FROM</code> как таблица, и колонку ей нужно
+назвать самому. Без <code>AS g(n)</code> колонка зовётся <code>generate_series</code>, и ссылаться
+на неё придётся этим именем — запрос станет заметно длиннее и темнее.</p>
+<p><strong><code>random()</code> вместо арифметики.</strong> Соблазн понятен: случайные цены и остатки
+выглядят «как настоящие». Но условие задачи — повторяемость, а без <code>setseed</code>
+завтрашний запуск на чистой базе даст другие сто двадцать строк, и сверить их
+будет не с чем. С <code>setseed</code> из раздела <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a> повторятся сами числа, но какой
+заглушке какое достанется, зависит от порядка, в котором сервер перебирает
+строки, а начальное значение действует только в своём сеансе. У арифметики
+от номера этих оговорок нет: <code>(g.n * 13) % 40</code> рассыпает остатки по сорока
+значениям и делает это одинаково при каждом запуске.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задачи изменили каталог и журнал доступа. Базу возвращают из шаблона теми же
+двумя командами, что в уборке главы (раздел <a class="xref" href="../book/3-write/3.1-dml.html#319-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.1.9</a>); <code>WITH (FORCE)</code> обрывает ваше
+окно <code>psql</code> — после команд подключитесь заново.</p>
+<pre><code class="language-bash">docker exec meridian-pg psql -U postgres -c "DROP DATABASE IF EXISTS meridian WITH (FORCE)"
+docker exec meridian-pg psql -U postgres -c "CREATE DATABASE meridian TEMPLATE meridian_tpl"</code></pre>
+<p>Без Docker — те же команды вашим <code>psql</code> из терминала, без <code>-d meridian</code>
+(предисловие, раздел «<a class="xref doc" href="../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C-%D0%B1%D0%B0%D0%B7%D1%83-%D0%BA-%D0%B8%D1%81%D1%85%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%83%D0%B7%D0%BB%D1%8B-31-32-71-81-85">Как вернуть базу к исходной</a>»).</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/3-write/3.1-dml.html">← Глава 3.1 Изменение данных</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

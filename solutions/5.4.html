@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 5.4 «Воронки, когорты, LTV и CAC» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/5-bi/5.4-funnels-cohorts.html">← Глава 5.4 Воронки, когорты, LTV и CAC</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-54-воронки-когорты-ltv-и-cac">Решения к узлу 5.4 «Воронки, когорты, LTV и CAC»</h1>
+<p>Глава 5.4 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#547-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">5.4.7</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 15 строк; у <code>cancelled</code> без города — 18.</p>
+<pre><code class="language-sql">SELECT h.city, o.status, count(*) AS заказов
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE o.status IN ('delivered', 'cancelled')
+GROUP BY CUBE (h.city, o.status)
+ORDER BY h.city NULLS LAST, o.status NULLS LAST;</code></pre>
+<pre><code class="language-text">+-----------------+-----------+---------+
+|      city       |  status   | заказов |
++-----------------+-----------+---------+
+| Екатеринбург    | delivered |      80 |
+| Екатеринбург    | cancelled |       4 |
+| Екатеринбург    |           |      84 |
+| Москва          | delivered |     131 |
+| Москва          | cancelled |       9 |
+| Москва          |           |     140 |
+| Новосибирск     | delivered |      72 |
+| Новосибирск     | cancelled |       3 |
+| Новосибирск     |           |      75 |
+| Санкт-Петербург | delivered |      77 |
+| Санкт-Петербург | cancelled |       2 |
+| Санкт-Петербург |           |      79 |
+|                 | delivered |     360 |
+|                 | cancelled |      18 |
+|                 |           |     378 |
++-----------------+-----------+---------+</code></pre>
+<p><code>CUBE</code> двух колонок — это четыре набора группировки: обе колонки, только
+город, только статус и пустой набор. Три из них свод раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#545-grouping-sets-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7%D0%BE%D0%B2-%D1%81%D1%80%D0%B0%D0%B7%D1%83">5.4.5</a> уже
+перечислял, новый — только статус: две строки с пустым городом, итоги
+по доставленным и по отменённым заказам всей сети. Пустота в колонке здесь
+снова значит «по всем значениям», и без надписей из <code>coalesce</code> строки итогов
+отличает только она. Перечитать: раздел <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#545-grouping-sets-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7%D0%BE%D0%B2-%D1%81%D1%80%D0%B0%D0%B7%D1%83">5.4.5</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: у «Оформление» — 442 и 211,5: оформлений насчитано больше, чем
+корзин, потому что запрос считает события, а не клиентов.</p>
+<pre><code class="language-sql">WITH stages AS (
+    SELECT 1 AS шаг, 'Регистрация' AS этап, count(*) AS клиентов
+    FROM events WHERE event_type = 'signup'
+    UNION ALL SELECT 2, 'Корзина',    count(*) FROM events WHERE event_type = 'add_to_cart'
+    UNION ALL SELECT 3, 'Оформление', count(*) FROM events WHERE event_type = 'checkout_start'
+)
+SELECT этап, клиентов,
+       round(100.0 * клиентов / lag(клиентов) OVER (ORDER BY шаг), 1) AS "шаг к шагу, %"
+FROM stages
+ORDER BY шаг;</code></pre>
+<pre><code class="language-text">+-------------+----------+---------------+
+|    этап     | клиентов | шаг к шагу, % |
++-------------+----------+---------------+
+| Регистрация |      291 |               |
+| Корзина     |      209 |          71.8 |
+| Оформление  |      442 |         211.5 |
++-------------+----------+---------------+</code></pre>
+<p>В <code>events</code> каждая строка — событие, и <code>count(*)</code> считает события: клиент,
+который начинал оформление трижды, попал в этап трижды. Число событий растёт
+вместе с повторами, поэтому этап оказался больше предыдущего, а «шаг к шагу»
+перевалил за сотню процентов — о потерях такая воронка не говорит ничего.
+Воронка отвечает на вопрос «сколько людей дошло», и считают в ней клиентов,
+<code>count(DISTINCT client_id)</code>:</p>
+<pre><code class="language-sql">WITH stages AS (
+    SELECT 1 AS шаг, 'Регистрация' AS этап, count(DISTINCT client_id) AS клиентов
+    FROM events WHERE event_type = 'signup'
+    UNION ALL SELECT 2, 'Корзина',    count(DISTINCT client_id) FROM events WHERE event_type = 'add_to_cart'
+    UNION ALL SELECT 3, 'Оформление', count(DISTINCT client_id) FROM events WHERE event_type = 'checkout_start'
+)
+SELECT этап, клиентов,
+       round(100.0 * клиентов / lag(клиентов) OVER (ORDER BY шаг), 1) AS "шаг к шагу, %"
+FROM stages
+ORDER BY шаг;</code></pre>
+<pre><code class="language-text">+-------------+----------+---------------+
+|    этап     | клиентов | шаг к шагу, % |
++-------------+----------+---------------+
+| Регистрация |      291 |               |
+| Корзина     |      194 |          66.7 |
+| Оформление  |      175 |          90.2 |
++-------------+----------+---------------+</code></pre>
+<p>Этапы снова убывают, а число клиентов на каждом — то же, что в воронке
+раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#542-%D0%B2%D0%BE%D1%80%D0%BE%D0%BD%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BD%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D0%B8">5.4.2</a>. Перечитать: раздел <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#542-%D0%B2%D0%BE%D1%80%D0%BE%D0%BD%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BD%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D0%B8">5.4.2</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>else0_avg</code> = 61 547,84 — меньше настоящего среднего чека;
+<code>filter_avg</code> = 75 054,17 и <code>case_avg</code> = 75 054,17 совпали.</p>
+<pre><code class="language-sql">SELECT round(avg(total_amount) FILTER (WHERE status = 'delivered'), 2) AS filter_avg,
+       round(avg(CASE WHEN status = 'delivered' THEN total_amount END), 2) AS case_avg,
+       round(avg(CASE WHEN status = 'delivered' THEN total_amount ELSE 0 END), 2) AS else0_avg
+FROM orders;</code></pre>
+<pre><code class="language-text">+------------+----------+-----------+
+| filter_avg | case_avg | else0_avg |
++------------+----------+-----------+
+|   75054.17 | 75054.17 |  61547.84 |
++------------+----------+-----------+</code></pre>
+<p>Без <code>ELSE</code> ветка даёт недоставленным заказам пустоту, а пустота в агрегатах
+не участвует (узел <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>): <code>avg</code> делит выручку доставленных на число
+доставленных заказов — ровно то, что считает <code>FILTER</code>. Ветка <code>ELSE 0</code> даёт
+каждому недоставленному заказу ноль, а ноль — обычное значение: сумма та же,
+а делитель вырос до числа всех заказов, и среднее упало. Это правило узла <a class="xref" href="../book/2-sql/2.2-case-coalesce.html">2.2</a>:
+ноль вместо пустоты годится для показа, а в расчёте занижает среднее.
+У <code>FILTER</code> условие стоит отдельно от аргумента, и подставлять в нём нечего.
+Перечитать: узел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html">2.2</a>, раздел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html#225-coalesce-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D0%BD%D0%B5%D0%BF%D1%83%D1%81%D1%82%D0%BE%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">2.2.5</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: сквозная конверсия почти та же, 46,7; сильнее всего отличается
+переход к оформлению — у «Оформление» — 17 и 81,0, а начав оформление,
+премиум-клиенты платят чаще: у «Покупка» — 14 и 82,4.</p>
+<p>Воронка из раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#542-%D0%B2%D0%BE%D1%80%D0%BE%D0%BD%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BD%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D0%B8">5.4.2</a> строится по журналу <code>events</code>, а уровень клиента лежит в
+<code>clients</code>. Проще всего один раз отфильтровать события премиум-клиентов в CTE и
+дальше повторить запрос из главы слово в слово — так видно, что сама конструкция
+воронки не изменилась, поменялся только источник. Считаем по-прежнему клиентов,
+а не события.</p>
+<pre><code class="language-sql">WITH premium_events AS (
+    SELECT e.event_type, e.client_id
+    FROM events AS e
+    JOIN clients AS c ON c.client_id = e.client_id
+    WHERE c.tier = 'premium'
+),
+stages AS (
+    SELECT 1 AS шаг, 'Регистрация' AS этап, count(DISTINCT client_id) AS клиентов
+    FROM premium_events WHERE event_type = 'signup'
+    UNION ALL SELECT 2, 'Каталог',         count(DISTINCT client_id) FROM premium_events WHERE event_type = 'catalog_view'
+    UNION ALL SELECT 3, 'Карточка модуля', count(DISTINCT client_id) FROM premium_events WHERE event_type = 'module_view'
+    UNION ALL SELECT 4, 'Корзина',         count(DISTINCT client_id) FROM premium_events WHERE event_type = 'add_to_cart'
+    UNION ALL SELECT 5, 'Оформление',      count(DISTINCT client_id) FROM premium_events WHERE event_type = 'checkout_start'
+    UNION ALL SELECT 6, 'Покупка',         count(DISTINCT client_id) FROM premium_events WHERE event_type = 'purchase'
+)
+SELECT этап, клиентов,
+       round(100.0 * клиентов / first_value(клиентов) OVER (ORDER BY шаг), 1) AS "от старта, %",
+       round(100.0 * клиентов / lag(клиентов) OVER (ORDER BY шаг), 1)         AS "шаг к шагу, %"
+FROM stages
+ORDER BY шаг;</code></pre>
+<pre><code class="language-text">+-----------------+----------+--------------+---------------+
+|      этап       | клиентов | от старта, % | шаг к шагу, % |
++-----------------+----------+--------------+---------------+
+| Регистрация     |       30 |        100.0 |               |
+| Каталог         |       27 |         90.0 |          90.0 |
+| Карточка модуля |       26 |         86.7 |          96.3 |
+| Корзина         |       21 |         70.0 |          80.8 |
+| Оформление      |       17 |         56.7 |          81.0 |
+| Покупка         |       14 |         46.7 |          82.4 |
++-----------------+----------+--------------+---------------+</code></pre>
+<p>Сквозная конверсия почти та же — 46,7 % против 45,4 % в общей воронке, — а по
+шагам различия есть, и в обе стороны. Сильнее всего отличается переход
+от корзины к оформлению: у премиум-клиентов он тяжелее, 81,0 % против 90,2 %.
+Зато, начав оформление, они платят чаще: 82,4 % против 75,4 %. Оговорка:
+премиум-клиентов в журнале 30, и разница в девять пунктов на шаге
+«Корзина → Оформление» — это два клиента из 21. На таких объёмах различие
+в несколько процентов ничего не доказывает.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: в корзине застряли 29 клиентов; ещё 10 оформляли заказ, ни разу
+не положив модуль в корзину, поэтому вычитание строк воронки занижает потери.</p>
+<p>«Дошёл до корзины, но не до оформления» — это разность двух множеств клиентов, а
+не разность двух чисел. Прямая запись — <code>EXCEPT</code> из узла <a class="xref" href="../book/2-sql/2.1-full-cross-union.html">2.1</a>: множество клиентов
+с <code>add_to_cart</code> минус множество с <code>checkout_start</code>.</p>
+<pre><code class="language-sql">SELECT count(*) AS "застряли в корзине"
+FROM (
+    SELECT DISTINCT client_id FROM events WHERE event_type = 'add_to_cart'
+    EXCEPT
+    SELECT DISTINCT client_id FROM events WHERE event_type = 'checkout_start'
+) AS stuck;</code></pre>
+<pre><code class="language-text">+--------------------+
+| застряли в корзине |
++--------------------+
+|                 29 |
++--------------------+</code></pre>
+<p>Арифметика по воронке даёт другое число: 194 − 175 = 19. Вычитание строк
+воронки верно только тогда, когда каждый, кто начинал оформление, хотя бы раз
+клал что-то в корзину, — важен состав событий, а не их порядок во времени. Это
+проверяет обратная разность:</p>
+<pre><code class="language-sql">SELECT count(*) AS "оформляли без корзины"
+FROM (
+    SELECT DISTINCT client_id FROM events WHERE event_type = 'checkout_start'
+    EXCEPT
+    SELECT DISTINCT client_id FROM events WHERE event_type = 'add_to_cart'
+) AS odd;</code></pre>
+<pre><code class="language-text">+-----------------------+
+| оформляли без корзины |
++-----------------------+
+|                    10 |
++-----------------------+</code></pre>
+<p>Десять клиентов начинали оформление, ни разу не положив модуль в корзину:
+кнопка «Купить сейчас» ведёт на оформление мимо корзины. Эти десять входят
+в 175 оформлявших, но не в 194 положивших в корзину, поэтому разность строк
+воронки занижает потери: застрявших 194 − (175 − 10) = 29 — ровно столько
+дала разность множеств. Потери между этапами считают множествами, а не
+вычитанием строк воронки.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: у <code>2026-03-01</code> — 38 и 83: мартовская когорта крупнее январской,
+а заказов на клиента у неё меньше; матрица заказов показывает, сколько раз
+клиенты возвращались, а не только вернулись ли они.</p>
+<p>Запрос из раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#543-%D0%BA%D0%BE%D0%B3%D0%BE%D1%80%D1%82%D0%BD%D1%8B%D0%B9-%D0%B0%D0%BD%D0%B0%D0%BB%D0%B8%D0%B7">5.4.3</a> меняется только в агрегатах: <code>count(DISTINCT client_id)</code>
+заменяется на <code>count(*)</code>, а обёртки <code>CASE</code> для месяцев, которые ещё не
+наступили, остаются. CTE <code>activity</code> уже содержит по строке на каждый
+неотменённый заказ с его возрастом в когорте, так что считать надо просто
+строки. Столбец «всего» добавлен для контроля; обёртки у него нет — это все
+заказы когорты к отчётной дате.</p>
+<pre><code class="language-sql">WITH first_order AS (
+    SELECT o.client_id, date_trunc('month', min(o.placed_at))::date AS когорта
+    FROM orders AS o
+    WHERE o.status &lt;&gt; 'cancelled'
+    GROUP BY o.client_id
+),
+activity AS (
+    SELECT f.когорта, o.client_id,
+           (EXTRACT(year  FROM age(date_trunc('month', o.placed_at), f.когорта)) * 12
+          + EXTRACT(month FROM age(date_trunc('month', o.placed_at), f.когорта)))::int AS месяц
+    FROM first_order AS f
+    JOIN orders AS o ON o.client_id = f.client_id AND o.status &lt;&gt; 'cancelled'
+)
+SELECT когорта,
+       count(*) FILTER (WHERE месяц = 0) AS "M0",
+       CASE WHEN когорта + INTERVAL '1 month' &lt;= DATE '2026-08-25'
+            THEN count(*) FILTER (WHERE месяц = 1) END AS "M1",
+       CASE WHEN когорта + INTERVAL '2 months' &lt;= DATE '2026-08-25'
+            THEN count(*) FILTER (WHERE месяц = 2) END AS "M2",
+       CASE WHEN когорта + INTERVAL '3 months' &lt;= DATE '2026-08-25'
+            THEN count(*) FILTER (WHERE месяц = 3) END AS "M3",
+       CASE WHEN когорта + INTERVAL '4 months' &lt;= DATE '2026-08-25'
+            THEN count(*) FILTER (WHERE месяц &gt;= 4) END AS "M4+",
+       count(*) AS "всего"
+FROM activity
+GROUP BY когорта
+ORDER BY когорта;</code></pre>
+<pre><code class="language-text">+------------+----+----+----+----+-----+-------+
+|  когорта   | M0 | M1 | M2 | M3 | M4+ | всего |
++------------+----+----+----+----+-----+-------+
+| 2026-01-01 | 31 | 20 | 17 | 11 |  48 |   127 |
+| 2026-02-01 | 23 | 14 | 13 | 14 |  32 |    96 |
+| 2026-03-01 | 38 | 15 |  9 |  7 |  14 |    83 |
+| 2026-04-01 | 16 | 10 |  8 |  8 |   5 |    47 |
+| 2026-05-01 | 11 |  5 |  4 |  3 |     |    23 |
+| 2026-06-01 | 11 |  5 |  5 |    |     |    21 |
+| 2026-07-01 | 12 |  5 |    |    |     |    17 |
+| 2026-08-01 |  7 |    |    |    |     |     7 |
++------------+----+----+----+----+-----+-------+</code></pre>
+<p>Матрица удержания отвечает на вопрос «сколько клиентов вернулось», матрица
+заказов — «сколько раз». Разница видна в январской когорте: в столбце M4+ 20
+клиентов, но 48 заказов — вернувшиеся покупали по нескольку раз. Матрица
+удержания это скрывает: клиент с одним заказом и клиент с пятью в ней весят
+одинаково. Ещё она позволяет сравнить когорты по интенсивности: 29 январских
+клиентов сделали 127 заказов, 35 мартовских — 83. Часть разницы — два месяца,
+которые январская когорта прожила дольше, но только часть: за одинаковые первые
+четыре месяца (M0–M3) январские клиенты сделали 79 заказов, мартовские — 69, то
+есть 2,7 заказа на клиента против 2,0. Столбец M4+ для такого сравнения
+не годится: у января в нём май–август, у марта — только июль и неполный август.
+Мартовская — та же промо-когорта из раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#543-%D0%BA%D0%BE%D0%B3%D0%BE%D1%80%D1%82%D0%BD%D1%8B%D0%B9-%D0%B0%D0%BD%D0%B0%D0%BB%D0%B8%D0%B7">5.4.3</a>: клиентов в ней больше,
+заказов на клиента меньше.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у <code>2026-03-01</code> — 104 705 и 0,8: март и за 90 дней не вернул по
+выручке вложенного; у <code>2026-02-01</code> — 142 118 и 1,2, февраль на равном сроке
+только третий, а январь почти сравнялся с апрелем.</p>
+<p>В CTE <code>newcomers</code> нужен не только месяц первого заказа, но и его точный момент —
+от него отсчитываются 90 дней. Дальше в соединении с <code>orders</code> добавляется
+условие <code>placed_at &lt; первый_заказ + INTERVAL '90 days'</code>; всё остальное — как в
+разделе <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#544-ltv-%D0%B8-cac">5.4.4</a>, и выручка та же: только доставленные заказы,
+<code>FILTER (WHERE o.status = 'delivered')</code>. Столбцы «затраты» и «оборот / CAC» и
+полный LTV опущены, чтобы таблица читалась.</p>
+<pre><code class="language-sql">WITH spend (месяц, затраты) AS (
+    VALUES (DATE '2026-01-01', 2900000.00), (DATE '2026-02-01', 2520000.00),
+           (DATE '2026-03-01', 4550000.00), (DATE '2026-04-01', 2240000.00)
+),
+newcomers AS (
+    SELECT o.client_id,
+           min(o.placed_at)                             AS первый_заказ,
+           date_trunc('month', min(o.placed_at))::date  AS месяц
+    FROM orders AS o
+    WHERE o.status &lt;&gt; 'cancelled'
+    GROUP BY o.client_id
+),
+revenue90 AS (
+    SELECT n.месяц,
+           count(DISTINCT n.client_id) AS новых,
+           sum(o.total_amount) FILTER (WHERE o.status = 'delivered') AS выручка
+    FROM newcomers AS n
+    JOIN orders AS o ON o.client_id = n.client_id
+                    AND o.status &lt;&gt; 'cancelled'
+                    AND o.placed_at &lt; n.первый_заказ + INTERVAL '90 days'
+    GROUP BY n.месяц
+)
+SELECT r.месяц, r.новых,
+       round(s.затраты / r.новых)      AS "CAC",
+       round(r.выручка / r.новых)      AS "LTV 90",
+       round(r.выручка / s.затраты, 1) AS "LTV 90 / CAC"
+FROM revenue90 AS r
+JOIN spend AS s ON s.месяц = r.месяц
+ORDER BY r.месяц;</code></pre>
+<pre><code class="language-text">+------------+-------+--------+--------+--------------+
+|   месяц    | новых |  CAC   | LTV 90 | LTV 90 / CAC |
++------------+-------+--------+--------+--------------+
+| 2026-01-01 |    29 | 100000 | 156080 |          1.6 |
+| 2026-02-01 |    21 | 120000 | 142118 |          1.2 |
+| 2026-03-01 |    35 | 130000 | 104705 |          0.8 |
+| 2026-04-01 |    16 | 140000 | 203249 |          1.5 |
++------------+-------+--------+--------+--------------+</code></pre>
+<p>Выводы изменились, и не в одном месте. В разделе <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#544-ltv-%D0%B8-cac">5.4.4</a> январская когорта к
+отчётной дате заметно опережала апрельскую — 2,8 против 1,5, — а на равном сроке
+почти с ней сравнялась: 1,6 против 1,5. Январская смотрелась лучше во многом
+потому, что прожила без малого восемь месяцев. Февральская на равном сроке —
+третья, 1,2: в её первые 90 дней попали крупные возвраты и оплаченные, но до сих
+пор не доставленные заказы. Доставят их — февраль подрастёт, возвраты не
+вернутся. Не изменился низ: март худший и за 90 дней не вернул по выручке даже
+вложенного — 0,8 рубля на рубль затрат, и это выручка, а не маржа (оговорка из
+раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#544-ltv-%D0%B8-cac">5.4.4</a>). Все эти выводы — по доставленным заказам к отчётной дате; по
+обороту порядок другой, как в разделе <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#544-ltv-%D0%B8-cac">5.4.4</a>. Окно в 90 дней выбрано не случайно:
+у апрельской когорты оно закрывается до 25 августа, поэтому все четыре строки
+сравнимы. Когорты с мая по август из расчёта выпали — для них нет строк в
+<code>spend</code>, да и 90 дней от первого заказа истекли не у всех: у последнего новичка
+мая — только 26 августа, на день позже отчётной даты.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: у «ВСЕ ГОРОДА» — 439 и 40 766 007,50; сравнение двух выдач через
+<code>EXCEPT ALL</code> в обе стороны даёт 0 лишних, выдачи равны.</p>
+<p><code>ROLLUP (h.city, c.tier)</code> по определению разворачивается в
+<code>GROUPING SETS ((h.city, c.tier), (h.city), ())</code>. Уровень клиента лежит в
+<code>clients</code>, так что к заказам присоединяются и хабы, и клиенты. Фильтра
+по статусу в задаче нет, и в сумму вошли заказы всех статусов, отменённые
+включительно, — поэтому колонка названа «сумма», а не «выручка» (раздел <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#545-grouping-sets-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7%D0%BE%D0%B2-%D1%81%D1%80%D0%B0%D0%B7%D1%83">5.4.5</a>).</p>
+<pre><code class="language-sql">SELECT coalesce(h.city, 'ВСЕ ГОРОДА')         AS город,
+       coalesce(c.tier::text, 'ВСЕ УРОВНИ')   AS уровень,
+       count(*)            AS заказов,
+       sum(o.total_amount) AS сумма
+FROM orders AS o
+JOIN hubs    AS h ON h.hub_id = o.hub_id
+JOIN clients AS c ON c.client_id = o.client_id
+GROUP BY ROLLUP (h.city, c.tier)
+ORDER BY h.city NULLS LAST, c.tier NULLS LAST;</code></pre>
+<pre><code class="language-text">+-----------------+------------+---------+-------------+
+|      город      |  уровень   | заказов |    сумма    |
++-----------------+------------+---------+-------------+
+| Екатеринбург    | basic      |      77 |  6360180.00 |
+| Екатеринбург    | plus       |      12 |  2457770.00 |
+| Екатеринбург    | premium    |       6 |   943570.00 |
+| Екатеринбург    | ВСЕ УРОВНИ |      95 |  9761520.00 |
+| Москва          | basic      |      85 |  6002502.50 |
+| Москва          | plus       |      55 |  3679660.00 |
+| Москва          | premium    |      20 |  2793200.00 |
+| Москва          | ВСЕ УРОВНИ |     160 | 12475362.50 |
+| Новосибирск     | basic      |      54 |  3805015.00 |
+| Новосибирск     | plus       |      22 |  1894870.00 |
+| Новосибирск     | premium    |      11 |  1381250.00 |
+| Новосибирск     | ВСЕ УРОВНИ |      87 |  7081135.00 |
+| Санкт-Петербург | basic      |      50 |  4106605.00 |
+| Санкт-Петербург | plus       |      30 |  5259215.00 |
+| Санкт-Петербург | premium    |      17 |  2082170.00 |
+| Санкт-Петербург | ВСЕ УРОВНИ |      97 | 11447990.00 |
+| ВСЕ ГОРОДА      | ВСЕ УРОВНИ |     439 | 40766007.50 |
++-----------------+------------+---------+-------------+</code></pre>
+<p>«Убедиться, что совпадает» — не значит сравнить две таблицы глазами. Обе выдачи
+кладутся в CTE и вычитаются друг из друга в обе стороны через <code>EXCEPT ALL</code>; если
+разностей нет и число строк одинаково, выдачи равны как мультимножества.</p>
+<pre><code class="language-sql">WITH by_rollup AS (
+    SELECT h.city, c.tier, count(*) AS заказов, sum(o.total_amount) AS сумма
+    FROM orders AS o
+    JOIN hubs    AS h ON h.hub_id = o.hub_id
+    JOIN clients AS c ON c.client_id = o.client_id
+    GROUP BY ROLLUP (h.city, c.tier)
+),
+by_sets AS (
+    SELECT h.city, c.tier, count(*) AS заказов, sum(o.total_amount) AS сумма
+    FROM orders AS o
+    JOIN hubs    AS h ON h.hub_id = o.hub_id
+    JOIN clients AS c ON c.client_id = o.client_id
+    GROUP BY GROUPING SETS ((h.city, c.tier), (h.city), ())
+)
+SELECT (SELECT count(*) FROM by_rollup) AS "строк в ROLLUP",
+       (SELECT count(*) FROM by_sets)   AS "строк в GROUPING SETS",
+       (SELECT count(*) FROM (SELECT * FROM by_rollup EXCEPT ALL SELECT * FROM by_sets) AS d) AS "лишних в ROLLUP",
+       (SELECT count(*) FROM (SELECT * FROM by_sets EXCEPT ALL SELECT * FROM by_rollup) AS d) AS "лишних в SETS";</code></pre>
+<pre><code class="language-text">+----------------+-----------------------+-----------------+---------------+
+| строк в ROLLUP | строк в GROUPING SETS | лишних в ROLLUP | лишних в SETS |
++----------------+-----------------------+-----------------+---------------+
+|             17 |                    17 |               0 |             0 |
++----------------+-----------------------+-----------------+---------------+</code></pre>
+<p>Строки итогов с <code>NULL</code> сравниваются здесь корректно: операции над множествами
+считают два <code>NULL</code> одинаковыми, в отличие от <code>=</code>.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: у «ВСЕ ГОРОДА» — 1 и 1: единица значит, что по колонке агрегировали
+по всем значениям и пустоту поставил сервер; 0 — город настоящий.</p>
+<p>В запрос из раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#545-grouping-sets-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7%D0%BE%D0%B2-%D1%81%D1%80%D0%B0%D0%B7%D1%83">5.4.5</a> добавлены <code>GROUPING(h.city)</code> и, для полноты,
+<code>GROUPING(o.status)</code>. Надписи из <code>COALESCE</code> оставлены, чтобы было видно, чему
+соответствует каждая единица.</p>
+<pre><code class="language-sql">SELECT coalesce(h.city, 'ВСЕ ГОРОДА')          AS город,
+       coalesce(o.status::text, 'ВСЕ СТАТУСЫ') AS статус,
+       GROUPING(h.city)    AS "g(city)",
+       GROUPING(o.status)  AS "g(status)",
+       count(*)            AS заказов,
+       sum(o.total_amount) AS сумма
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE o.status IN ('delivered', 'cancelled')
+GROUP BY GROUPING SETS ((h.city, o.status), (h.city), ())
+ORDER BY h.city NULLS LAST, o.status NULLS LAST;</code></pre>
+<pre><code class="language-text">+-----------------+-------------+---------+-----------+---------+-------------+
+|      город      |   статус    | g(city) | g(status) | заказов |    сумма    |
++-----------------+-------------+---------+-----------+---------+-------------+
+| Екатеринбург    | delivered   |       0 |         0 |      80 |  6911702.50 |
+| Екатеринбург    | cancelled   |       0 |         0 |       4 |   525100.00 |
+| Екатеринбург    | ВСЕ СТАТУСЫ |       0 |         1 |      84 |  7436802.50 |
+| Москва          | delivered   |       0 |         0 |     131 |  8516322.50 |
+| Москва          | cancelled   |       0 |         0 |       9 |   336430.00 |
+| Москва          | ВСЕ СТАТУСЫ |       0 |         1 |     140 |  8852752.50 |
+| Новосибирск     | delivered   |       0 |         0 |      72 |  4853445.00 |
+| Новосибирск     | cancelled   |       0 |         0 |       3 |   678150.00 |
+| Новосибирск     | ВСЕ СТАТУСЫ |       0 |         1 |      75 |  5531595.00 |
+| Санкт-Петербург | delivered   |       0 |         0 |      77 |  6738030.00 |
+| Санкт-Петербург | cancelled   |       0 |         0 |       2 |   257205.00 |
+| Санкт-Петербург | ВСЕ СТАТУСЫ |       0 |         1 |      79 |  6995235.00 |
+| ВСЕ ГОРОДА      | ВСЕ СТАТУСЫ |       1 |         1 |     378 | 28816385.00 |
++-----------------+-------------+---------+-----------+---------+-------------+</code></pre>
+<p><code>GROUPING(h.city)</code> равна нулю в двенадцати строках и единице в одной — итоговой.
+Ноль означает, что город в этой строке настоящий: строка получена набором
+группировки, куда <code>h.city</code> входит. Единица — что по городу агрегировали по всем
+значениям, набор группировки <code>()</code> колонку не содержит, и <code>NULL</code> в ней поставил
+сервер, а не данные. Вторая функция показывает то же для статуса: она равна
+единице в четырёх строках «ВСЕ СТАТУСЫ» и в итоговой. В нашем своде пустых
+значений в <code>city</code> и <code>status</code> нет — схема их не допускает, поэтому <code>COALESCE</code> не
+ошибается; но стоило бы взять колонку <code>promo_code</code>, где <code>NULL</code> — обычное
+значение, и надпись «ВСЕ» появилась бы и у заказов без промокода. <code>GROUPING</code> —
+единственный способ отличить эти случаи.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: у «Оформление» — 165, у «Покупка» — 122: строгая воронка теряет
+на двух последних этапах тех, кто оформлял мимо корзины; по времени порядок
+нарушен у двух клиентов, у «Регистрация → Каталог» — 1.</p>
+<p>Воронка из главы «нестрогая»: клиент попадает на этап «Покупка», даже если у
+него нет события «Корзина». Строгая воронка засчитывает этап только тем, у
+кого есть и все предыдущие. Удобно свернуть события каждого клиента в одно число
+— глубину: номер последнего этапа, до которого он дошёл без пропусков (<code>CASE</code> по
+порядку этапов с <code>count(*) FILTER</code>). Тогда на этап N попадают клиенты с
+глубиной не меньше N; список этапов задан через <code>VALUES</code>, как <code>spend</code> в
+разделе <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#544-ltv-%D0%B8-cac">5.4.4</a>.</p>
+<pre><code class="language-sql">WITH per_client AS (
+    SELECT client_id,
+           CASE WHEN count(*) FILTER (WHERE event_type = 'signup')         = 0 THEN 0
+                WHEN count(*) FILTER (WHERE event_type = 'catalog_view')   = 0 THEN 1
+                WHEN count(*) FILTER (WHERE event_type = 'module_view')    = 0 THEN 2
+                WHEN count(*) FILTER (WHERE event_type = 'add_to_cart')    = 0 THEN 3
+                WHEN count(*) FILTER (WHERE event_type = 'checkout_start') = 0 THEN 4
+                WHEN count(*) FILTER (WHERE event_type = 'purchase')       = 0 THEN 5
+                ELSE 6
+           END AS глубина
+    FROM events
+    WHERE client_id IS NOT NULL
+    GROUP BY client_id
+),
+stages (шаг, этап) AS (
+    VALUES (1, 'Регистрация'), (2, 'Каталог'), (3, 'Карточка модуля'),
+           (4, 'Корзина'), (5, 'Оформление'), (6, 'Покупка')
+),
+strict AS (
+    SELECT s.шаг, s.этап, count(p.client_id) AS клиентов
+    FROM stages AS s
+    LEFT JOIN per_client AS p ON p.глубина &gt;= s.шаг
+    GROUP BY s.шаг, s.этап
+)
+SELECT этап, клиентов,
+       round(100.0 * клиентов / first_value(клиентов) OVER (ORDER BY шаг), 1) AS "от старта, %",
+       round(100.0 * клиентов / lag(клиентов) OVER (ORDER BY шаг), 1)         AS "шаг к шагу, %"
+FROM strict
+ORDER BY шаг;</code></pre>
+<pre><code class="language-text">+-----------------+----------+--------------+---------------+
+|      этап       | клиентов | от старта, % | шаг к шагу, % |
++-----------------+----------+--------------+---------------+
+| Регистрация     |      291 |        100.0 |               |
+| Каталог         |      274 |         94.2 |          94.2 |
+| Карточка модуля |      247 |         84.9 |          90.1 |
+| Корзина         |      194 |         66.7 |          78.5 |
+| Оформление      |      165 |         56.7 |          85.1 |
+| Покупка         |      122 |         41.9 |          73.9 |
++-----------------+----------+--------------+---------------+</code></pre>
+<p>Строгая воронка разошлась с нестрогой на двух последних этапах: оформление — 165
+против 175, покупка — 122 против 132, оба раза на десять клиентов. Это те
+десять, что в задаче 2 оформляли заказ мимо корзины, через «Купить сейчас»:
+события корзины у них нет, их глубина — 3, и на этапы «Оформление» и «Покупка»
+строгая воронка их не пускает, хотя купили все десять. На этап N строгая воронка
+берёт клиентов с глубиной не меньше N — тех, у кого есть события всех этапов от
+первого до N-го; это всегда подмножество клиентов с событием самого этапа N,
+которых считает нестрогая воронка. На первых четырёх этапах числа совпали,
+значит, там подмножество совпало со всем множеством: у каждого, кто положил
+модуль в корзину, в журнале есть и регистрация, и каталог, и карточка.
+<code>LEFT JOIN</code> в CTE <code>strict</code> нужен на случай, когда до какого-то этапа не дошёл
+никто: с внутренним соединением такой этап выпал бы из таблицы, а не дал ноль.</p>
+<p>Вложены здесь составы событий, и только они. Ни <code>per_client</code>, ни <code>strict</code> не
+обращаются к <code>occurred_at</code>, поэтому о порядке событий во времени этот запрос не
+утверждает ничего. А строгая воронка в полном смысле требует и порядка: этап
+засчитывается, если его событие случилось после события предыдущего этапа. Это
+отдельная проверка — сравнить у каждого клиента первые моменты этапов на
+возрастание.</p>
+<pre><code class="language-sql">WITH firsts AS (
+    SELECT client_id,
+           min(occurred_at) FILTER (WHERE event_type = 'signup')         AS t1,
+           min(occurred_at) FILTER (WHERE event_type = 'catalog_view')   AS t2,
+           min(occurred_at) FILTER (WHERE event_type = 'module_view')    AS t3,
+           min(occurred_at) FILTER (WHERE event_type = 'add_to_cart')    AS t4,
+           min(occurred_at) FILTER (WHERE event_type = 'checkout_start') AS t5,
+           min(occurred_at) FILTER (WHERE event_type = 'purchase')       AS t6
+    FROM events
+    WHERE client_id IS NOT NULL
+    GROUP BY client_id
+),
+transitions AS (
+    SELECT 1 AS step, 'Регистрация → Каталог' AS переход,
+           count(*) FILTER (WHERE t2 &lt; t1) AS violations
+    FROM firsts
+    UNION ALL SELECT 2, 'Каталог → Карточка модуля', count(*) FILTER (WHERE t3 &lt; t2) FROM firsts
+    UNION ALL SELECT 3, 'Карточка модуля → Корзина', count(*) FILTER (WHERE t4 &lt; t3) FROM firsts
+    UNION ALL SELECT 4, 'Корзина → Оформление',      count(*) FILTER (WHERE t5 &lt; t4) FROM firsts
+    UNION ALL SELECT 5, 'Оформление → Покупка',      count(*) FILTER (WHERE t6 &lt; t5) FROM firsts
+)
+SELECT переход, violations AS "нарушений порядка"
+FROM transitions
+ORDER BY step;</code></pre>
+<pre><code class="language-text">+---------------------------+-------------------+
+|          переход          | нарушений порядка |
++---------------------------+-------------------+
+| Регистрация → Каталог     |                 1 |
+| Каталог → Карточка модуля |                 1 |
+| Карточка модуля → Корзина |                 0 |
+| Корзина → Оформление      |                 0 |
+| Оформление → Покупка      |                 0 |
++---------------------------+-------------------+</code></pre>
+<p>Два перехода из пяти нарушены, оба в верхней части воронки: у одного клиента
+первое обращение к каталогу записано раньше регистрации, у другого карточка
+модуля просмотрена раньше каталога. По составу событий эти двое проходят
+строгую воронку, по времени — нет, и здесь обычно ошибаются: запрос,
+проверяющий только наличие событий, выдают за строгую воронку. На наших данных
+подмена стоит двух клиентов. Нарушения у обоих в верхней части воронки, но
+последствия доходят до её низа: клиент, у которого каталог записан раньше
+регистрации, дошёл до покупки, а воронка с проверкой порядка не пустила бы его
+ни на один этап после регистрации. На настоящих данных подмена может стоить
+намного больше, и ошибка останется незаметной: обе воронки печатают
+правдоподобную таблицу.</p>
+<p>Строгие числа всегда не больше нестрогих. Нестрогая воронка считает всех,
+у кого есть событие этапа, каким бы путём они до него ни дошли: у нас это
+«Купить сейчас» мимо корзины, а на настоящих данных бывает и покупка по прямой
+ссылке из рассылки, мимо каталога и карточки. Такие клиенты раздувают нижние
+этапы, и конверсия «шаг к шагу» может даже превысить 100 %. Строгая воронка
+описывает один конкретный путь и потому точнее отвечает на вопрос «где мы
+теряем клиентов на этом пути», но она слепа к обходным путям — их видно как раз
+по разнице между двумя воронками: здесь это десять покупателей, прошедших мимо
+корзины.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: у «Екатеринбург» — 50,0 и «Корзина», у «Санкт-Петербург» — 40,7
+и «Покупка»: в трёх городах худший шаг тот же, что в общей воронке, а
+в Екатеринбурге это корзина.</p>
+<p>Воронка раздела <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#542-%D0%B2%D0%BE%D1%80%D0%BE%D0%BD%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BD%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D0%B8">5.4.2</a> повторяется для каждого города, поэтому этапы задаёт
+не <code>UNION ALL</code> из шести веток, а список <code>VALUES</code>, как <code>spend</code> в разделе <a class="xref" href="../book/5-bi/5.4-funnels-cohorts.html#544-ltv-%D0%B8-cac">5.4.4</a>;
+город берётся из <code>clients</code>. Все три окна режутся по городу: без <code>PARTITION BY</code>
+<code>lag</code> сравнил бы этап одного города с этапом другого. Сквозная конверсия —
+купившие, делённые на зарегистрировавшихся, то есть последнее значение секции
+на первое, а <code>last_value</code> видит последнюю строку секции только с рамкой до её
+конца (узел <a class="xref" href="../book/5-bi/5.3-frames.html">5.3</a>, раздел <a class="xref" href="../book/5-bi/5.3-frames.html#533-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-last_value">5.3.3</a>). Худший шаг оставляет <code>DISTINCT ON</code> (узел <a class="xref" href="../book/5-bi/5.2-ranks.html">5.2</a>):
+строки города упорядочены по конверсии «шаг к шагу», и первой идёт самая
+низкая.</p>
+<pre><code class="language-sql">WITH stages (шаг, тип, этап) AS (
+    VALUES (1, 'signup', 'Регистрация'), (2, 'catalog_view', 'Каталог'),
+           (3, 'module_view', 'Карточка модуля'), (4, 'add_to_cart', 'Корзина'),
+           (5, 'checkout_start', 'Оформление'), (6, 'purchase', 'Покупка')
+),
+by_city AS (
+    SELECT c.city AS город, s.шаг, s.этап, count(DISTINCT e.client_id) AS клиентов
+    FROM events AS e
+    JOIN clients AS c ON c.client_id = e.client_id
+    JOIN stages AS s ON s.тип = e.event_type::text
+    GROUP BY c.city, s.шаг, s.этап
+),
+conv AS (
+    SELECT город, шаг, этап,
+           first_value(клиентов) OVER (PARTITION BY город ORDER BY шаг) AS регистраций,
+           last_value(клиентов) OVER (PARTITION BY город ORDER BY шаг
+               ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS купили,
+           round(100.0 * клиентов / lag(клиентов) OVER (PARTITION BY город ORDER BY шаг), 1)
+               AS "шаг к шагу, %"
+    FROM by_city
+)
+SELECT DISTINCT ON (город)
+       город, регистраций, купили, round(100.0 * купили / регистраций, 1) AS "сквозная, %",
+       этап AS "худший шаг", "шаг к шагу, %"
+FROM conv
+WHERE шаг &gt; 1
+ORDER BY город, "шаг к шагу, %", шаг;</code></pre>
+<pre><code class="language-text">+-----------------+-------------+--------+-------------+------------+---------------+
+|      город      | регистраций | купили | сквозная, % | худший шаг | шаг к шагу, % |
++-----------------+-------------+--------+-------------+------------+---------------+
+| Екатеринбург    |          58 |     29 |        50.0 | Корзина    |          78.0 |
+| Москва          |         116 |     54 |        46.6 | Покупка    |          77.1 |
+| Новосибирск     |          58 |     25 |        43.1 | Покупка    |          75.8 |
+| Санкт-Петербург |          59 |     24 |        40.7 | Покупка    |          68.6 |
++-----------------+-------------+--------+-------------+------------+---------------+</code></pre>
+<p>В трёх городах из четырёх худший шаг тот же, что в общей воронке: реже всего
+платят начавшие оформление, а в Петербурге — только двое из трёх. Екатеринбург
+выбивается: корзина у него хуже покупки меньше чем на полпункта — на нескольких
+десятках клиентов это ничего не доказывает. Сквозные конверсии городов
+расходятся сильнее — на девять с лишним пунктов, — и одно сквозное число не
+говорит, на каком шаге город отстаёт: произведение конверсий «шаг к шагу»
+сокращается до купивших, делённых на зарегистрировавшихся, и шаги в нём не
+видны. Поэтому рядом со сквозной конверсией правлению показывают и худший шаг.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/5-bi/5.4-funnels-cohorts.html">← Глава 5.4 Воронки, когорты, LTV и CAC</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

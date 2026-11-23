@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 8.1 «Глубокий разбор плана: EXPLAIN ANALYZE» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.1-explain-analyze.html">← Глава 8.1 Глубокий разбор плана</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-10">Задача 10</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-11">Задача 11</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-12">Задача 12</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-81-глубокий-разбор-плана-explain-analyze">Решения к узлу 8.1 «Глубокий разбор плана: EXPLAIN ANALYZE»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе с уборкой <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#8111-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">8.1.11</a>.
+Это исходная база: секционированный журнал и копия событий из разделов <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#817-%D0%BE%D1%82%D1%81%D0%B5%D1%87%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9-%D0%BF%D1%80%D0%B8-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8">8.1.7</a> и
+<a class="xref" href="../book/8-admin/8.1-explain-analyze.html#818-%D1%83%D1%81%D1%82%D0%B0%D1%80%D0%B5%D0%B2%D1%88%D0%B0%D1%8F-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0">8.1.8</a> удалены, объект статистики из <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#819-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%B7%D0%B0%D0%BA%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-create-statistics">8.1.9</a> — тоже, а данных рабочих таблиц глава
+не меняла. Задачи опираются на таблицы шаблона (<code>clients</code>, <code>orders</code>, <code>drones</code>,
+<code>deliveries</code>, <code>events</code>, <code>drone_telemetry</code>) и на собственные копии под новыми
+именами и данных шаблона не меняют, поэтому планы у вас совпадут с напечатанными
+— кроме времён. Копии задачи заводят с выключенной автоочисткой,
+<code>WITH (autovacuum_enabled = off)</code>, как журнал и копию событий в главе: иначе
+фоновый процесс в своё время собрал бы по ним статистику или прошёл бы очисткой,
+и оценки и буферы в планах разошлись бы с напечатанными. Копии задач 5, 7 и 8,
+индекс задачи 10 и объекты статистики задач 9 и 12 удаляет раздел «Уборка» в
+конце: после него следующий узел начнётся с той же базы, с какой начинался этот.</p>
+<p>Времена в планах от запуска к запуску плавают, и на них здесь не ссылаются
+как на точные значения; числа строк, <code>loops</code> и <code>Rows Removed by Filter</code>
+воспроизводимы.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#8112-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.1.12</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: таблицу дронов план прочитает один раз — соединение копии с самой собой
+по первичному ключу сервер убрал. По <code>hub_id</code> соединение осталось бы, и чтений
+стало бы два.</p>
+<pre><code class="language-sql">EXPLAIN
+SELECT a.serial_no, b.status
+FROM drones AS a
+JOIN drones AS b ON b.drone_id = a.drone_id
+WHERE b.status = 'idle';</code></pre>
+<pre><code class="language-text">Seq Scan on drones b  (cost=0.00..1.20 rows=7 width=16)
+  Filter: (status = 'idle'::drone_status)</code></pre>
+<p>В плане один узел, <code>Seq Scan on drones b</code>, а условие на <code>b</code> стоит в его
+<code>Filter</code>. Первичный ключ гарантирует, что по <code>drone_id</code> с обеих сторон
+соединения одна и та же строка: серийный номер из <code>a</code> и статус из <code>b</code> берутся
+из неё же, и второе чтение не нужно. У хаба дронов несколько, поэтому
+по <code>hub_id</code> строка встречает и чужие строки, и соединение остаётся:</p>
+<pre><code class="language-sql">EXPLAIN
+SELECT a.serial_no, b.status
+FROM drones AS a
+JOIN drones AS b ON b.hub_id = a.hub_id
+WHERE b.status = 'idle';</code></pre>
+<pre><code class="language-text">Hash Join  (cost=1.29..2.73 rows=16 width=16)
+  Hash Cond: (a.hub_id = b.hub_id)
+  -&gt;  Seq Scan on drones a  (cost=0.00..1.16 rows=16 width=16)
+  -&gt;  Hash  (cost=1.20..1.20 rows=7 width=8)
+        -&gt;  Seq Scan on drones b  (cost=0.00..1.20 rows=7 width=8)
+              Filter: (status = 'idle'::drone_status)</code></pre>
+<p>Здесь два чтения дронов и <code>Hash Join</code> над ними. Сверяя план с запросом, каждое
+соединение в нём не ищут.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#815-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B8-%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%B0">8.1.5</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: отказ с кодом <code>42601</code>: параметры в скобках пишут сразу за <code>EXPLAIN</code>,
+а за <code>EXPLAIN ANALYZE</code> сервер ждёт сам запрос.</p>
+<pre><code class="language-sql">EXPLAIN ANALYZE (BUFFERS OFF) SELECT count(*) FROM hubs;</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error at or near "BUFFERS"
+LINE 1: EXPLAIN ANALYZE (BUFFERS OFF) SELECT count(*) FROM hubs;
+                         ^</code></pre>
+<p>Скобку после <code>EXPLAIN ANALYZE</code> сервер читает как начало запроса в скобках,
+а слово <code>BUFFERS</code> запросом не начинается — на нём разбор и остановился. Все
+параметры, и сам <code>ANALYZE</code> тоже, перечисляют в одних скобках:
+<code>EXPLAIN (ANALYZE, BUFFERS OFF)</code>, как в разборах раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>. Код тот же,
+что у опечатки <code>BUFFER</code> в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#8110-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.1.10</a>, а причина другая: там сервер дошёл
+до списка параметров и не узнал в нём слово, здесь до списка не дошёл.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#8110-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.1.10</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: подсчёт выполнится 9 раз, по разу на хаб, и прочитает дронов 144 раза —
+всех 16 на каждом проходе.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT h.code,
+       (SELECT count(*) FROM drones AS d WHERE d.hub_id = h.hub_id) AS drones_cnt
+FROM hubs AS h;</code></pre>
+<pre><code class="language-text">Seq Scan on hubs h  (cost=0.00..12.02 rows=9 width=18) (actual time=0.008..0.017 rows=9.00 loops=1)
+  SubPlan 1
+    -&gt;  Aggregate  (cost=1.20..1.21 rows=1 width=8) (actual time=0.001..0.001 rows=1.00 loops=9)
+          -&gt;  Seq Scan on drones d  (cost=0.00..1.20 rows=2 width=0) (actual time=0.001..0.001 rows=1.78 loops=9)
+                Filter: (hub_id = h.hub_id)
+                Rows Removed by Filter: 14
+Planning Time: 0.118 ms
+Execution Time: 0.028 ms</code></pre>
+<p>Подзапрос стал в плане узлом <code>SubPlan 1</code>, и у его <code>Aggregate</code> стоит <code>loops=9</code>:
+подсчёт выполнен по разу на каждую строку внешнего <code>Seq Scan on hubs h</code> — так
+коррелированный подзапрос из раздела <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html#234-%D0%BA%D0%BE%D1%80%D1%80%D0%B5%D0%BB%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B2-select">2.3.4</a> узла <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html">2.3</a> выглядит на деле. Числа
+под ним — средние за проход, как в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>: <code>rows=1.78</code> — дронов одного
+хаба в среднем, а <code>Rows Removed by Filter: 14</code> — округлённое среднее
+выброшенных. Итог проверяем запросом:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM hubs) AS passes,
+       (SELECT count(*) FROM drones) AS rows_per_pass,
+       (SELECT count(*) FROM hubs) * (SELECT count(*) FROM drones) AS rows_read;</code></pre>
+<pre><code class="language-text">+--------+---------------+-----------+
+| passes | rows_per_pass | rows_read |
++--------+---------------+-----------+
+|      9 |            16 |       144 |
++--------+---------------+-----------+</code></pre>
+<p>Каждый проход перебирает всех дронов: 1,78 найденных и 14,22 выброшенных
+в среднем дают 16, а 9 проходов — 144 прочитанные записи. По напечатанному
+<code>Rows Removed by Filter: 14</code> выброшенных насчитали бы 126 вместо 128: среднее
+округлено.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: наибольшее — у верхнего <code>Nested Loop</code>: оценка 900 при факте 323; ошибка
+поднялась снизу — <code>Limit</code> ждал 3 на проход, а получал 1,08, потому что среднее
+3,11 посчитано по клиентам с заказами.</p>
+<p>Без условия <code>WHERE c.tier = 'premium'</code> запрос раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a> идёт по всем
+клиентам, а не по 31 премиальному.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT c.display_name, x.order_id
+FROM clients AS c
+CROSS JOIN LATERAL (
+    SELECT o.order_id FROM orders AS o
+    WHERE o.client_id = c.client_id
+    ORDER BY o.placed_at DESC
+    LIMIT 3
+) AS x;</code></pre>
+<pre><code class="language-text">Nested Loop  (cost=9.26..2807.45 rows=900 width=30) (actual time=0.022..0.513 rows=323.00 loops=1)
+  -&gt;  Seq Scan on clients c  (cost=0.00..9.00 rows=300 width=30) (actual time=0.005..0.021 rows=300.00 loops=1)
+  -&gt;  Limit  (cost=9.26..9.27 rows=3 width=12) (actual time=0.001..0.001 rows=1.08 loops=300)
+        -&gt;  Sort  (cost=9.26..9.27 rows=3 width=12) (actual time=0.001..0.001 rows=1.08 loops=300)
+              Sort Key: o.placed_at DESC
+              Sort Method: quicksort  Memory: 25kB
+              -&gt;  Bitmap Heap Scan on orders o  (cost=4.17..9.24 rows=3 width=12) (actual time=0.001..0.001 rows=1.46 loops=300)
+                    Recheck Cond: (client_id = c.client_id)
+                    Heap Blocks: exact=277
+                    -&gt;  Bitmap Index Scan on orders_client_id_idx  (cost=0.00..4.17 rows=3 width=0) (actual time=0.000..0.000 rows=1.47 loops=300)
+                          Index Cond: (client_id = c.client_id)
+                          Index Searches: 300
+Planning Time: 0.078 ms
+Execution Time: 0.529 ms</code></pre>
+<p>Наибольшее расхождение — наверху: <code>Nested Loop</code> обещал 900 строк, а вернул
+323, почти втрое меньше. Ниже расхождений будто нет — <code>Seq Scan on clients</code>
+угадал 300 из 300, — но во вложенной части у <code>Limit</code> стоит <code>rows=3</code> против
+<code>rows=1.08</code>. Это то же самое расхождение, только в пересчёте на один проход:
+1,08 × 300 ≈ 323, а 3 × 300 = 900.</p>
+<p>Ошибка не родилась наверху, она туда поднялась. Верхний узел просто
+умножил оценку внутренней части на число строк внешней.</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM orders)                  AS orders_total,
+       (SELECT count(DISTINCT client_id) FROM orders) AS ordering_clients,
+       (SELECT count(*) FROM clients)                 AS clients_total,
+       round((SELECT count(*) FROM orders)::numeric
+             / (SELECT count(DISTINCT client_id) FROM orders), 2)
+           AS per_ordering;</code></pre>
+<pre><code class="language-text">+--------------+------------------+---------------+--------------+
+| orders_total | ordering_clients | clients_total | per_ordering |
++--------------+------------------+---------------+--------------+
+|          439 |              141 |           300 |         3.11 |
++--------------+------------------+---------------+--------------+</code></pre>
+<p>Откуда у планировщика взялась тройка, видно из этих чисел — только
+делить надо не на всех клиентов. Планировщик не знает, каким клиентом
+параметризован внутренний скан, и берёт из статистики <code>orders.client_id</code>
+среднее число строк на одно значение колонки: 439 заказов на
+141 различное значение, то есть 3,11. Целую оценку сервер получает
+округлением, и 3,11 обращается в <code>rows=3</code>; <code>LIMIT 3</code> её не урезает,
+и, помноженная на 300 проходов, она даёт 900.</p>
+<p>Различных значений 141, а не 300, потому что у 159 клиентов заказов
+нет вовсе. В среднее планировщика они не попали, а цикл всё равно идёт
+по всем 300 — отсюда факт <code>rows=1.46</code> у чтения заказов: все 439 заказов
+на 300 проходов. Выше, у <code>Limit</code>, ещё меньше, <code>rows=1.08</code>: у кого заказов
+больше трёх, лишние отрезаны, и наверх уходят 323 строки против обещанных 900.
+Это не эффект округления, а несовпадение модели статистики с данными:
+среднее посчитано по клиентам, у которых заказы есть, а умножено на всех.</p>
+<p>Что тройка не зависит от внешней части, видно в самой главе: в разделе
+<a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a> тот же запрос идёт по 31 премиальному клиенту, а внутреннее чтение
+заказов всё равно оценено в <code>rows=3</code>.</p>
+<p>Расхождение меньше чем втрое безобидно, и смотреть его стоит ради контраста
+с задачей 2 — там оно окажется в сто восемьдесят два раза.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: условие <code>metrics -&gt;&gt; 'gps_fix' = 'true'</code> оценено в 60 при факте 10911; 60
+— полпроцента от 12000 замеров, а у вхождения <code>@&gt;</code> оценка 10921, почти факт.</p>
+<p>Телеметрия дронов держит показания в документе <code>metrics</code>, и отбор по полю
+внутри документа — ровно такое условие, как в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#814-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-%D1%84%D0%B0%D0%BA%D1%82%D0%B0">8.1.4</a>.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT telemetry_id FROM drone_telemetry
+WHERE metrics -&gt;&gt; 'gps_fix' = 'true';</code></pre>
+<pre><code class="language-text">Seq Scan on drone_telemetry  (cost=0.00..480.00 rows=60 width=8) (actual time=0.016..1.472 rows=10911.00 loops=1)
+  Filter: ((metrics -&gt;&gt; 'gps_fix'::text) = 'true'::text)
+  Rows Removed by Filter: 1089
+Planning Time: 0.020 ms
+Execution Time: 1.683 ms</code></pre>
+<p>Сервер ожидал 60 строк, а условию подошли 10 911 из 12 000 прочитанных — ошибка
+в 182 раза против семидесяти пяти на событиях в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#814-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-%D1%84%D0%B0%D0%BA%D1%82%D0%B0">8.1.4</a>. Причина та же:
+<code>metrics -&gt;&gt; 'gps_fix'</code> — выражение, и своей статистики у него нет.</p>
+<pre><code class="language-sql">SELECT count(*) AS rows_total,
+       round(count(*) * 0.005) AS planner_default
+FROM drone_telemetry;</code></pre>
+<pre><code class="language-text">+------------+-----------------+
+| rows_total | planner_default |
++------------+-----------------+
+|      12000 |              60 |
++------------+-----------------+</code></pre>
+<p>Догадка подтверждается арифметикой: 12 000 × 0,005 = 60. Это то самое
+зашитое полпроцента. Число в плане взято не из данных, а из умолчания,
+и оно не изменится, сколько бы строк ни подходило под условие.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT telemetry_id FROM drone_telemetry
+WHERE metrics @&gt; '{"gps_fix": true}';</code></pre>
+<pre><code class="language-text">Seq Scan on drone_telemetry  (cost=0.00..450.00 rows=10921 width=8) (actual time=0.005..1.426 rows=10911.00 loops=1)
+  Filter: (metrics @&gt; '{"gps_fix": true}'::jsonb)
+  Rows Removed by Filter: 1089
+Planning Time: 0.053 ms
+Execution Time: 1.624 ms</code></pre>
+<p>И тут же — оговорка раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#814-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-%D1%84%D0%B0%D0%BA%D1%82%D0%B0">8.1.4</a> в действии. Проверка вхождения
+<code>metrics @&gt; '{"gps_fix": true}'</code> отбирает те же 10 911 строк, но оценка
+у неё <code>rows=10921</code>: у оператора содержания статистика есть, и промах
+составил десять строк вместо 10 851.</p>
+<p>Вывод для отчёта: дело не в JSONB и не в документах, а в том, спрашиваем
+мы колонку — пусть и через оператор содержания — или вычисленное значение.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: внутренний <code>Bitmap Heap Scan</code> выполнен 16 раз по 750 замеров — 12000, вся
+телеметрия; его суммарное время — время за проход, умноженное на число проходов.</p>
+<p>Годится приём <code>CROSS JOIN LATERAL</code> из раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>, но по дронам: три самых
+разряженных показания на каждый дрон.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT d.serial_no, x.telemetry_id, x.battery_pct
+FROM drones AS d
+CROSS JOIN LATERAL (
+    SELECT t.telemetry_id, t.battery_pct
+    FROM drone_telemetry AS t
+    WHERE t.drone_id = d.drone_id
+    ORDER BY t.battery_pct
+    LIMIT 3
+) AS x;</code></pre>
+<pre><code class="language-text">Nested Loop  (cost=333.17..5332.42 rows=48 width=22) (actual time=0.107..1.487 rows=48.00 loops=1)
+  -&gt;  Seq Scan on drones d  (cost=0.00..1.16 rows=16 width=16) (actual time=0.002..0.004 rows=16.00 loops=1)
+  -&gt;  Limit  (cost=333.17..333.17 rows=3 width=10) (actual time=0.092..0.092 rows=3.00 loops=16)
+        -&gt;  Sort  (cost=333.17..335.04 rows=750 width=10) (actual time=0.092..0.092 rows=3.00 loops=16)
+              Sort Key: t.battery_pct
+              Sort Method: top-N heapsort  Memory: 25kB
+              -&gt;  Bitmap Heap Scan on drone_telemetry t  (cost=14.10..323.47 rows=750 width=10) (actual time=0.011..0.058 rows=750.00 loops=16)
+                    Recheck Cond: (drone_id = d.drone_id)
+                    Heap Blocks: exact=856
+                    -&gt;  Bitmap Index Scan on drone_telemetry_drone_id_idx  (cost=0.00..13.91 rows=750 width=0) (actual time=0.008..0.008 rows=750.00 loops=16)
+                          Index Cond: (drone_id = d.drone_id)
+                          Index Searches: 16
+Planning Time: 0.059 ms
+Execution Time: 1.500 ms</code></pre>
+<p>Внутренняя часть выполнена шестнадцать раз, по разу на дрон: <code>loops=16</code>.
+<code>rows</code> и <code>actual time</code> в ней — средние за проход, и читать их надо
+с умножением.</p>
+<p>Внутренний <code>Bitmap Heap Scan</code> показывает <code>actual time=0.011..0.058</code>
+и <code>rows=750.00</code>. Суммарное время этого узла — 0,058 × 16, то есть около
+0,9 мс, а не 0,058 мс; строк он прочитал 750 × 16 = 12 000.</p>
+<pre><code class="language-sql">SELECT count(*) AS readings_total,
+       pg_relation_size('drone_telemetry') / 8192 AS pages
+FROM drone_telemetry;</code></pre>
+<pre><code class="language-text">+----------------+-------+
+| readings_total | pages |
++----------------+-------+
+|          12000 |   300 |
++----------------+-------+</code></pre>
+<p>Двенадцать тысяч — это вся телеметрия: внутренний узел за шестнадцать
+проходов прочитал таблицу целиком. Среднее за проход этого не показывает,
+и в этом весь смысл умножения.</p>
+<p>Усредняется, однако, не всё. <code>Index Searches: 16</code> — по одному поиску на проход —
+и <code>Heap Blocks: exact=856</code> накапливаются, а не делятся: во всей
+<code>drone_telemetry</code> 300 страниц, а 856 — сумма по шестнадцати проходам,
+и страница с замерами нескольких дронов посчитана в ней столько раз, сколько
+проходов её читало. Правило раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a> про средние за проход относится
+к <code>rows</code>, <code>actual time</code> и <code>Rows Removed by Filter</code>; счётчики страниц, поисков
+и буферов — накопительные, и делить их на <code>loops</code> нельзя. Прочитав
+<code>Heap Blocks: exact=856</code> как среднее, получишь 856 страниц на один дрон —
+почти втрое больше, чем во всей таблице.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: план тот же — 79198 пар и 80802 отброшенных, а <code>Execution Time</code> с
+<code>TIMING OFF</code> заметно меньше (у нас — вдвое с лишним): время уходило на сами
+замеры.</p>
+<p>Тяжёлым запрос делает соединение телеметрии с самой собой без условия связи.
+Берём последние сутки — 400 замеров 18 августа: 400 × 400 = 160 000 пар, и
+каждую надо проверить.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS pairs
+FROM drone_telemetry AS a CROSS JOIN drone_telemetry AS b
+WHERE a.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND b.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND a.battery_pct &lt; b.battery_pct;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=3024.33..3024.34 rows=1 width=8) (actual time=11.906..11.907 rows=1.00 loops=1)
+  -&gt;  Nested Loop  (cost=22.55..2900.17 rows=49665 width=0) (actual time=0.075..10.027 rows=79198.00 loops=1)
+        Join Filter: (a.battery_pct &lt; b.battery_pct)
+        Rows Removed by Join Filter: 80802
+        -&gt;  Bitmap Heap Scan on drone_telemetry a  (cost=11.28..332.13 rows=386 width=2) (actual time=0.015..0.040 rows=400.00 loops=1)
+              Recheck Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+              Heap Blocks: exact=10
+              -&gt;  Bitmap Index Scan on drone_telemetry_recorded_at_idx  (cost=0.00..11.18 rows=386 width=0) (actual time=0.011..0.011 rows=400.00 loops=1)
+                    Index Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+                    Index Searches: 1
+        -&gt;  Materialize  (cost=11.28..334.06 rows=386 width=2) (actual time=0.000..0.009 rows=400.00 loops=400)
+              Storage: Memory  Maximum Storage: 29kB
+              -&gt;  Bitmap Heap Scan on drone_telemetry b  (cost=11.28..332.13 rows=386 width=2) (actual time=0.022..0.045 rows=400.00 loops=1)
+                    Recheck Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+                    Heap Blocks: exact=10
+                    -&gt;  Bitmap Index Scan on drone_telemetry_recorded_at_idx  (cost=0.00..11.18 rows=386 width=0) (actual time=0.016..0.016 rows=400.00 loops=1)
+                          Index Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+                          Index Searches: 1
+Planning Time: 0.050 ms
+Execution Time: 11.925 ms</code></pre>
+<p>Почти двенадцать миллисекунд на 160 000 проверок. Числа строк
+здесь надёжнее времени: <code>Nested Loop</code> вернул 79 198 пар, ещё 80 802
+отброшены <code>Join Filter</code> — вместе ровно 160 000.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, TIMING OFF, BUFFERS OFF)
+SELECT count(*) AS pairs
+FROM drone_telemetry AS a CROSS JOIN drone_telemetry AS b
+WHERE a.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND b.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND a.battery_pct &lt; b.battery_pct;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=3024.33..3024.34 rows=1 width=8) (actual rows=1.00 loops=1)
+  -&gt;  Nested Loop  (cost=22.55..2900.17 rows=49665 width=0) (actual rows=79198.00 loops=1)
+        Join Filter: (a.battery_pct &lt; b.battery_pct)
+        Rows Removed by Join Filter: 80802
+        -&gt;  Bitmap Heap Scan on drone_telemetry a  (cost=11.28..332.13 rows=386 width=2) (actual rows=400.00 loops=1)
+              Recheck Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+              Heap Blocks: exact=10
+              -&gt;  Bitmap Index Scan on drone_telemetry_recorded_at_idx  (cost=0.00..11.18 rows=386 width=0) (actual rows=400.00 loops=1)
+                    Index Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+                    Index Searches: 1
+        -&gt;  Materialize  (cost=11.28..334.06 rows=386 width=2) (actual rows=400.00 loops=400)
+              Storage: Memory  Maximum Storage: 29kB
+              -&gt;  Bitmap Heap Scan on drone_telemetry b  (cost=11.28..332.13 rows=386 width=2) (actual rows=400.00 loops=1)
+                    Recheck Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+                    Heap Blocks: exact=10
+                    -&gt;  Bitmap Index Scan on drone_telemetry_recorded_at_idx  (cost=0.00..11.18 rows=386 width=0) (actual rows=400.00 loops=1)
+                          Index Cond: (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone)
+                          Index Searches: 1
+Planning Time: 0.064 ms
+Execution Time: 5.011 ms</code></pre>
+<p>Тот же план, те же 79 198 строк — и <code>Execution Time</code> вдвое с лишним меньше: в
+нашем запуске 5,01 мс против 11,93. Разница и есть цена замеров: сервер берёт
+время дважды на каждую строку каждого узла, и на 160 000 проверок это около семи
+миллисекунд, порядка сорока наносекунд на строку.</p>
+<p>Отсюда правило: когда в плане важны строки и <code>loops</code>, а не миллисекунды,
+<code>TIMING OFF</code> даёт и более быстрый, и более точный ответ — на короткой работе
+накладные расходы замеров сравнимы с самой работой. Абсолютные времена от
+запуска к запуску плавают, а отношение зависит от цены чтения часов на машине
+(её меряет программа pg_test_timing): у вас оно будет своим, но в ту же сторону.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: с литералами в плане одна секция, <code>orders_by_quarter_q2</code>, и 59 заказов
+мая; с подзапросом — все четыре, из них <code>orders_by_quarter_q1</code> и
+<code>orders_by_quarter_q2</code> — <code>(never executed)</code>: граница подзапроса известна лишь
+при выполнении.</p>
+<p>Глава резала телеметрию по трёхчасовым отрезкам — здесь тот же приём
+по кварталам 2026 года.</p>
+<pre><code class="language-sql">CREATE TABLE orders_by_quarter (
+    order_id      integer,
+    client_id     integer,
+    hub_id        integer,
+    status        order_status,
+    total_amount  numeric(12,2),
+    placed_at     timestamptz
+) PARTITION BY RANGE (placed_at);
+
+CREATE TABLE orders_by_quarter_q1 PARTITION OF orders_by_quarter
+    FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-04-01 00:00:00+00')
+    WITH (autovacuum_enabled = off);
+
+CREATE TABLE orders_by_quarter_q2 PARTITION OF orders_by_quarter
+    FOR VALUES FROM ('2026-04-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')
+    WITH (autovacuum_enabled = off);
+
+CREATE TABLE orders_by_quarter_q3 PARTITION OF orders_by_quarter
+    FOR VALUES FROM ('2026-07-01 00:00:00+00') TO ('2026-10-01 00:00:00+00')
+    WITH (autovacuum_enabled = off);
+
+CREATE TABLE orders_by_quarter_q4 PARTITION OF orders_by_quarter
+    FOR VALUES FROM ('2026-10-01 00:00:00+00') TO ('2027-01-01 00:00:00+00')
+    WITH (autovacuum_enabled = off);
+
+INSERT INTO orders_by_quarter
+SELECT order_id, client_id, hub_id, status, total_amount, placed_at
+FROM orders;</code></pre>
+<p>Секции заполнены, но статистики у них нет: <code>ANALYZE</code> по ним никто
+не запускал, а автоочистку, которая собрала бы её сама, мы у секций
+выключили. Это будет видно в самом плане: оценки по всем четырём секциям
+окажутся одинаковыми.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS orders_total FROM orders_by_quarter;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=124.00..124.01 rows=1 width=8) (actual time=0.052..0.053 rows=1.00 loops=1)
+  -&gt;  Append  (cost=0.00..112.00 rows=4800 width=0) (actual time=0.005..0.041 rows=439.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q1 orders_by_quarter_1  (cost=0.00..22.00 rows=1200 width=0) (actual time=0.005..0.010 rows=151.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q2 orders_by_quarter_2  (cost=0.00..22.00 rows=1200 width=0) (actual time=0.003..0.008 rows=174.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q3 orders_by_quarter_3  (cost=0.00..22.00 rows=1200 width=0) (actual time=0.003..0.006 rows=114.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q4 orders_by_quarter_4  (cost=0.00..22.00 rows=1200 width=0) (actual time=0.002..0.002 rows=0.00 loops=1)
+Planning Time: 0.109 ms
+Execution Time: 0.064 ms</code></pre>
+<p>Читаются все четыре секции: <code>Append</code> собирает 151 + 174 + 114 + 0 = 439
+заказов. Оценка у каждой одна и та же, <code>rows=1200</code>, в сумме 4800 —
+статистики нет, сервер подставил умолчание. Факт при этом напечатан
+точный, по каждой секции отдельно.</p>
+<p>Первый способ — границы месяца литералами: заказы за май.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS may_orders FROM orders_by_quarter
+WHERE placed_at &gt;= TIMESTAMPTZ '2026-05-01 00:00:00+00'
+  AND placed_at &lt;  TIMESTAMPTZ '2026-06-01 00:00:00+00';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=28.02..28.03 rows=1 width=8) (actual time=0.013..0.014 rows=1.00 loops=1)
+  -&gt;  Seq Scan on orders_by_quarter_q2 orders_by_quarter  (cost=0.00..28.00 rows=6 width=0) (actual time=0.005..0.011 rows=59.00 loops=1)
+        Filter: ((placed_at &gt;= '2026-05-01 00:00:00+00'::timestamp with time zone) AND (placed_at &lt; '2026-06-01 00:00:00+00'::timestamp with time zone))
+        Rows Removed by Filter: 115
+Planning Time: 0.060 ms
+Execution Time: 0.020 ms</code></pre>
+<p>В первом случае в плане <strong>одна</strong> секция. Нет ни <code>Append</code>, ни трёх
+остальных секций — сервер отсёк их на планировании, до запуска,
+и в план они не попали вовсе. Осталось <code>Seq Scan on orders_by_quarter_q2</code>:
+59 строк из 174, ещё 115 отброшены фильтром уже внутри квартала. Это
+то же отсечение при планировании, что в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>, только под
+<code>ANALYZE</code> рядом с оценкой напечатан и факт.</p>
+<p>Второй способ — граница, которую вычисляет подзапрос: тридцать дней
+до самого позднего заказа.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS last_month FROM orders_by_quarter
+WHERE placed_at &gt;= (SELECT max(placed_at) FROM orders) - INTERVAL '30 days';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=124.36..124.37 rows=1 width=8) (actual time=0.041..0.041 rows=1.00 loops=1)
+  InitPlan 2
+    -&gt;  Result  (cost=0.35..0.36 rows=1 width=8) (actual time=0.020..0.020 rows=1.00 loops=1)
+          InitPlan 1
+            -&gt;  Limit  (cost=0.27..0.35 rows=1 width=8) (actual time=0.019..0.019 rows=1.00 loops=1)
+                  -&gt;  Index Only Scan Backward using orders_placed_at_idx on orders  (cost=0.27..35.61 rows=439 width=8) (actual time=0.019..0.019 rows=1.00 loops=1)
+                        Heap Fetches: 2
+                        Index Searches: 1
+  -&gt;  Append  (cost=0.00..120.00 rows=1600 width=0) (actual time=0.027..0.038 rows=61.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q1 orders_by_quarter_1  (cost=0.00..28.00 rows=400 width=0) (never executed)
+              Filter: (placed_at &gt;= ((InitPlan 2).col1 - '30 days'::interval))
+        -&gt;  Seq Scan on orders_by_quarter_q2 orders_by_quarter_2  (cost=0.00..28.00 rows=400 width=0) (never executed)
+              Filter: (placed_at &gt;= ((InitPlan 2).col1 - '30 days'::interval))
+        -&gt;  Seq Scan on orders_by_quarter_q3 orders_by_quarter_3  (cost=0.00..28.00 rows=400 width=0) (actual time=0.004..0.013 rows=61.00 loops=1)
+              Filter: (placed_at &gt;= ((InitPlan 2).col1 - '30 days'::interval))
+              Rows Removed by Filter: 53
+        -&gt;  Seq Scan on orders_by_quarter_q4 orders_by_quarter_4  (cost=0.00..28.00 rows=400 width=0) (actual time=0.001..0.001 rows=0.00 loops=1)
+              Filter: (placed_at &gt;= ((InitPlan 2).col1 - '30 days'::interval))
+Planning Time: 0.067 ms
+Execution Time: 0.056 ms</code></pre>
+<p>Во втором случае в плане все <strong>четыре</strong> секции, каждая со своим
+фильтром: граница «самая поздняя дата заказа минус тридцать дней»
+при построении плана неизвестна, и сравнивать с границами секций было
+не с чем. <code>InitPlan 2</code> — это и есть вычисление границы: один раз,
+перед чтением секций. Отсечение произошло уже при выполнении: первый
+и второй кварталы целиком ниже границы 21 июля и помечены
+<code>(never executed)</code> — таких секций <strong>две</strong>.</p>
+<p>Четвёртый квартал при этом выполнен, хотя не дал ни строки, и это
+не противоречие: его диапазон лежит выше границы, значит подходящие
+строки там быть могли — просто заказов за октябрь–декабрь в базе нет.
+Отсекается только то, что заведомо не подходит.</p>
+<p>Разница между случаями в одном — известна ли граница до запуска.
+Литерал сервер сравнивает с границами секций, ещё строя план, и лишние
+секции в план не попадают. Результат подзапроса появляется, только
+когда план уже выполняется: секции остаются в плане, а ненужные
+отсекаются на ходу, как в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#817-%D0%BE%D1%82%D1%81%D0%B5%D1%87%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9-%D0%BF%D1%80%D0%B8-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8">8.1.7</a>.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: <code>Append</code> остановился на первой секции, <code>orders_by_quarter_q1</code>, набрав 5
+заказов, а три остальные — <code>(never executed)</code>: их не отсекли, а не стали читать.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT order_id FROM orders_by_quarter LIMIT 5;</code></pre>
+<pre><code class="language-text">Limit  (cost=0.00..0.12 rows=5 width=4) (actual time=0.003..0.003 rows=5.00 loops=1)
+  -&gt;  Append  (cost=0.00..112.00 rows=4800 width=4) (actual time=0.002..0.002 rows=5.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q1 orders_by_quarter_1  (cost=0.00..22.00 rows=1200 width=4) (actual time=0.002..0.002 rows=5.00 loops=1)
+        -&gt;  Seq Scan on orders_by_quarter_q2 orders_by_quarter_2  (cost=0.00..22.00 rows=1200 width=4) (never executed)
+        -&gt;  Seq Scan on orders_by_quarter_q3 orders_by_quarter_3  (cost=0.00..22.00 rows=1200 width=4) (never executed)
+        -&gt;  Seq Scan on orders_by_quarter_q4 orders_by_quarter_4  (cost=0.00..22.00 rows=1200 width=4) (never executed)
+Planning Time: 0.020 ms
+Execution Time: 0.008 ms</code></pre>
+<p><code>Append</code> читает секции по очереди и останавливается, как только набрал
+пять строк: первый квартал их дал, до остальных дело не дошло. Три
+<code>(never executed)</code> здесь — не отсечение, а недочитанный план. Отсечение
+исключает секцию, потому что строк под условие в ней быть не может:
+по границе, известной до запуска или вычисленной при выполнении, как
+в задаче 5. Здесь условия нет вовсе, и ни одну из трёх секций сервер
+исключить не мог — их просто не понадобилось читать.</p>
+<p>Сама пометка говорит только, что узел не запускали, а почему — видно
+по соседним строкам плана: здесь над секциями стоит <code>Limit</code>, который
+набрал свои пять строк, а в задаче 5 у каждой секции — фильтр с границей
+из <code>InitPlan 2</code>.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: внутри транзакции <code>Update</code> изменил 360 доставок, а после <code>ROLLBACK</code> их
+пробег снова 5897,00 км, и расхождений с рабочей таблицей — 0.</p>
+<p>В узле <a class="xref" href="../book/4-tx/4.3-indexes-explain.html">4.3</a>, раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>, тот же приём показан на удалении. Здесь, у
+изменения, то, что откат вернул всё на место, проверяют по самим значениям.
+Копия доставок заводится заново, чтобы не трогать рабочую таблицу.</p>
+<pre><code class="language-sql">CREATE TABLE deliveries_trial WITH (autovacuum_enabled = off) AS
+SELECT delivery_id, order_id, status, distance_km FROM deliveries;</code></pre>
+<pre><code class="language-sql">SELECT sum(distance_km) AS km_before
+FROM deliveries_trial
+WHERE status = 'handed_over';</code></pre>
+<pre><code class="language-text">+-----------+
+| km_before |
++-----------+
+|   5897.00 |
++-----------+</code></pre>
+<p>360 доставок <code>handed_over</code> вместе прошли 5897 км. Разбор удваивает
+их пробег:</p>
+<pre><code class="language-sql">BEGIN;
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+UPDATE deliveries_trial SET distance_km = distance_km * 2
+WHERE status = 'handed_over';
+
+ROLLBACK;</code></pre>
+<pre><code class="language-text">Update on deliveries_trial  (cost=0.00..28.91 rows=0 width=0) (actual time=0.306..0.306 rows=0.00 loops=1)
+  -&gt;  Seq Scan on deliveries_trial  (cost=0.00..28.91 rows=8 width=20) (actual time=0.004..0.053 rows=360.00 loops=1)
+        Filter: (status = 'handed_over'::delivery_status)
+        Rows Removed by Filter: 41
+Planning Time: 0.018 ms
+Execution Time: 0.320 ms</code></pre>
+<p>Читать этот план надо снизу. <code>Seq Scan</code> нашёл 360 строк со статусом
+<code>handed_over</code> и отбросил 41. <code>Update</code> печатает <code>rows=0.00</code> не потому,
+что ничего не изменил, а потому, что без <code>RETURNING</code> команда не возвращает
+строк. 360 строк изменены по-настоящему — внутри транзакции, которую
+тут же откатывает <code>ROLLBACK</code>.</p>
+<pre><code class="language-sql">SELECT sum(distance_km) AS km_after
+FROM deliveries_trial
+WHERE status = 'handed_over';</code></pre>
+<pre><code class="language-text">+----------+
+| km_after |
++----------+
+|  5897.00 |
++----------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows_changed
+FROM deliveries_trial AS t
+JOIN deliveries AS d USING (delivery_id)
+WHERE t.distance_km &lt;&gt; d.distance_km;</code></pre>
+<pre><code class="language-text">+--------------+
+| rows_changed |
++--------------+
+|            0 |
++--------------+</code></pre>
+<p>Два запроса отвечают на два разных вопроса. Первый — «сошлась ли сумма»:
+снова 5897,00, а не вдвое больше. Второй — «каждая ли строка прежняя»: копия
+сверена с <code>deliveries</code> построчно, и расхождений нет. Одной суммы было бы мало:
+она совпала бы и тогда, когда одна строка выросла ровно на столько, на сколько
+уменьшилась другая.</p>
+<p>Правило узла <a class="xref" href="../book/4-tx/4.3-indexes-explain.html">4.3</a>, раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>, работает буквально: обёртка
+<code>BEGIN … ROLLBACK</code> превращает опасную команду в безопасный разбор.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: ненулевой <code>read</code> — в первом разборе: копию в 4032 страницы только что
+записали через кольцо, и первые её страницы из буфера уже ушли; второй запуск
+находит в буфере все — только <code>hit</code>.</p>
+<p>Ненулевой <code>read</code> означает, что страницы не нашлось в общем буфере
+и её пришлось взять у операционной системы. На маленькой таблице
+такого не добиться: она оседает в буфере с первого же чтения. Поэтому
+задача и просит таблицу заметно больше — соединение телеметрии с самой
+собой даёт её сразу. Последние сутки — это 400 замеров 18 августа:
+400 × 400 дают 160 000 строк. Параллельные процессы выключены, чтобы счётчики
+буферов не разъехались по рабочим процессам.</p>
+<pre><code class="language-sql">SET max_parallel_workers_per_gather = 0;
+
+CREATE TABLE telemetry_bulk WITH (autovacuum_enabled = off) AS
+SELECT a.telemetry_id, a.drone_id, a.recorded_at,
+       a.battery_pct, a.altitude_m, a.metrics
+FROM drone_telemetry AS a CROSS JOIN drone_telemetry AS b
+WHERE a.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND b.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';</code></pre>
+<pre><code class="language-sql">SELECT pg_size_pretty(pg_relation_size('telemetry_bulk')) AS table_size,
+       pg_relation_size('telemetry_bulk') / 8192 AS pages;</code></pre>
+<pre><code class="language-text">+------------+-------+
+| table_size | pages |
++------------+-------+
+| 32 MB      |  4032 |
++------------+-------+</code></pre>
+<p>Четыре тысячи страниц — те самые 32 МБ из результата. Общий буфер этого
+сервера 128 МБ, то есть 16 384 страницы: таблица помещается в него
+целиком, и всё же читать её придётся с диска.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE)
+SELECT count(*) AS rows_total FROM telemetry_bulk;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=8316.00..8316.01 rows=1 width=8) (actual time=15.643..15.644 rows=1.00 loops=1)
+  Buffers: shared hit=2048 read=1984 dirtied=1984
+  -&gt;  Seq Scan on telemetry_bulk  (cost=0.00..7459.20 rows=342720 width=0) (actual time=0.101..10.977 rows=160000.00 loops=1)
+        Buffers: shared hit=2048 read=1984 dirtied=1984
+Planning:
+  Buffers: shared hit=14
+Planning Time: 0.048 ms
+Execution Time: 15.657 ms</code></pre>
+<p>Так и вышло: 2048 страниц нашлись в буфере, 1984 пришлось прочитать.</p>
+<p>Забегая вперёд, за пределы узла: разделение не случайное, но объяснять
+его задача не требует. Массовая запись — <code>CREATE TABLE AS</code> — идёт
+не через весь буфер, а через кольцо в 16 МБ, то есть ровно
+в 2048 страниц: иначе одна большая вставка вытеснила бы всё, что
+накопили другие сеансы. В кольце остались последние 2048 страниц
+таблицы, первые 1984 из буфера уже ушли — их и пришлось читать заново.</p>
+<p><code>dirtied=1984</code> — здесь это те же страницы. Прочитанная страница сама по себе
+грязной не становится; грязной её делает проставление битов-подсказок о том, что
+вставившая транзакция зафиксирована. Страницы, оставшиеся в кольце, были
+грязными и до чтения, поэтому в <code>dirtied</code> они не попали. Это число, в отличие от
+<code>hit</code> и <code>read</code>, у вас может оказаться больше: если контрольная точка (сервер
+время от времени записывает изменённые в памяти страницы в файлы таблиц;
+подробнее — узел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a>, раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>) успела сбросить страницы кольца на диск
+раньше, чем их прочитали, они снова чистые, и подсказки делают грязными и их.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE)
+SELECT count(*) AS rows_total FROM telemetry_bulk;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=8316.00..8316.01 rows=1 width=8) (actual time=11.496..11.497 rows=1.00 loops=1)
+  Buffers: shared hit=4032
+  -&gt;  Seq Scan on telemetry_bulk  (cost=0.00..7459.20 rows=342720 width=0) (actual time=0.005..6.974 rows=160000.00 loops=1)
+        Buffers: shared hit=4032
+Planning Time: 0.067 ms
+Execution Time: 11.514 ms</code></pre>
+<p>Второй запуск отвечает на вторую половину вопроса: <code>hit=4032</code>,
+<code>read</code> нет вовсе, <code>dirtied</code> тоже. Страницы, прочитанные в первый раз,
+остались в общем буфере, а биты-подсказки уже проставлены,
+и дописывать нечего. Пропал и блок <code>Planning:</code>: сведения о новой таблице,
+нужные планировщику, сеанс прочитал из каталога в первый раз и запомнил —
+так же, как в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#811-%D0%B1%D1%83%D1%84%D0%B5%D1%80%D1%8B-%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%87%D1%82%D0%BE-%D0%B5%D1%89%D1%91-%D0%BF%D0%B5%D1%87%D0%B0%D1%82%D0%B0%D0%B5%D1%82-analyze">8.1.1</a>.</p>
+<p>Тут нужна оговорка, без которой правило «второй запуск — только <code>hit</code>»
+неверно. Последовательное чтение большой таблицы сервер тоже ведёт
+через кольцо — но только если таблица больше четверти общего буфера,
+то есть больше 4096 страниц. В нашей копии 4032: она не дотянула
+до порога 64 страницы, и чтение прошло через буфер целиком. Будь
+копия чуть больше, второй запуск показал бы <code>read</code> снова.</p>
+<pre><code class="language-sql">RESET max_parallel_workers_per_gather;</code></pre>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: не отличает: без статистики каждое устройство оценено в 11, весь отчёт —
+в 33 при факте 2216; со статистикой оценки — 826, 701 и 689, ровно факт.</p>
+<p>Три условия в одном запросе — три чтения <code>events</code> под одним <code>Append</code>, и у
+каждого своя оценка рядом с фактом. Объект статистики из раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#819-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%B7%D0%B0%D0%BA%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-create-statistics">8.1.9</a> убран
+уборкой главы, и о выражении <code>payload -&gt;&gt; 'device'</code> сервер снова знает не
+больше, чем в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#814-%D0%BE%D1%86%D0%B5%D0%BD%D0%BA%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-%D1%84%D0%B0%D0%BA%D1%82%D0%B0">8.1.4</a>.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT event_id FROM events WHERE payload -&gt;&gt; 'device' = 'neurolink'
+UNION ALL
+SELECT event_id FROM events WHERE payload -&gt;&gt; 'device' = 'terminal'
+UNION ALL
+SELECT event_id FROM events WHERE payload -&gt;&gt; 'device' = 'mobile';</code></pre>
+<pre><code class="language-text">Append  (cost=0.00..219.89 rows=33 width=8) (actual time=0.008..0.762 rows=2216.00 loops=1)
+  -&gt;  Seq Scan on events  (cost=0.00..73.24 rows=11 width=8) (actual time=0.008..0.244 rows=826.00 loops=1)
+        Filter: ((payload -&gt;&gt; 'device'::text) = 'neurolink'::text)
+        Rows Removed by Filter: 1390
+  -&gt;  Seq Scan on events events_1  (cost=0.00..73.24 rows=11 width=8) (actual time=0.014..0.203 rows=701.00 loops=1)
+        Filter: ((payload -&gt;&gt; 'device'::text) = 'terminal'::text)
+        Rows Removed by Filter: 1515
+  -&gt;  Seq Scan on events events_2  (cost=0.00..73.24 rows=11 width=8) (actual time=0.034..0.237 rows=689.00 loops=1)
+        Filter: ((payload -&gt;&gt; 'device'::text) = 'mobile'::text)
+        Rows Removed by Filter: 1527</code></pre>
+<p>У всех трёх чтений одна оценка, <code>rows=11</code>, а на деле 826, 701 и 689. Зашитые
+полпроцента от 2216 событий от значения не зависят: самое частое устройство и
+самое редкое для планировщика одинаковы, и весь отчёт он ждёт как 33 строки.</p>
+<p>Статистику заказываем на одно выражение, собираем её и разбираем тот же запрос:</p>
+<pre><code class="language-sql">CREATE STATISTICS events_device_stx
+    ON (payload -&gt;&gt; 'device')
+    FROM events;
+
+ANALYZE events;
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT event_id FROM events WHERE payload -&gt;&gt; 'device' = 'neurolink'
+UNION ALL
+SELECT event_id FROM events WHERE payload -&gt;&gt; 'device' = 'terminal'
+UNION ALL
+SELECT event_id FROM events WHERE payload -&gt;&gt; 'device' = 'mobile';</code></pre>
+<pre><code class="language-text">Append  (cost=0.00..230.80 rows=2216 width=8) (actual time=0.007..0.704 rows=2216.00 loops=1)
+  -&gt;  Seq Scan on events  (cost=0.00..73.24 rows=826 width=8) (actual time=0.007..0.230 rows=826.00 loops=1)
+        Filter: ((payload -&gt;&gt; 'device'::text) = 'neurolink'::text)
+        Rows Removed by Filter: 1390
+  -&gt;  Seq Scan on events events_1  (cost=0.00..73.24 rows=701 width=8) (actual time=0.012..0.198 rows=701.00 loops=1)
+        Filter: ((payload -&gt;&gt; 'device'::text) = 'terminal'::text)
+        Rows Removed by Filter: 1515
+  -&gt;  Seq Scan on events events_2  (cost=0.00..73.24 rows=689 width=8) (actual time=0.012..0.199 rows=689.00 loops=1)
+        Filter: ((payload -&gt;&gt; 'device'::text) = 'mobile'::text)
+        Rows Removed by Filter: 1527</code></pre>
+<p>Теперь у каждого чтения своя оценка, и каждая равна факту: сбор прочитал все
+2216 событий и записал долю каждого значения — их три, и все попали в список
+частых. <code>Append</code> ждёт 2216 строк вместо 33, а в запросе не изменилось ни знака.
+Объект статистики убирает раздел «Уборка» ниже.</p>
+<h2 id="задача-10">Задача 10</h2>
+<p>Ответ: спусков в индекс 17 по всему парку и 1 для одного дрона; ответ с
+документом весит втрое с лишним больше, чем с одним полем <code>gps_fix</code>.</p>
+<p>Индекс строится так же, как в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#813-index-searches-%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BF%D1%83%D1%81%D0%BA%D0%B0%D0%BB%D1%81%D1%8F-%D0%B2-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">8.1.3</a>, но сразу не удаляется: он нужен
+всем четырём запросам задачи, и убирает его «Уборка» в конце.</p>
+<pre><code class="language-sql">CREATE INDEX drone_telemetry_drone_alt_idx
+    ON drone_telemetry (drone_id, altitude_m);
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS high_readings
+FROM drone_telemetry
+WHERE altitude_m &gt; 119;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=114.64..114.65 rows=1 width=8) (actual time=0.460..0.460 rows=1.00 loops=1)
+  -&gt;  Index Only Scan using drone_telemetry_drone_alt_idx on drone_telemetry  (cost=0.29..107.88 rows=2704 width=0) (actual time=0.030..0.390 rows=2742.00 loops=1)
+        Index Cond: (altitude_m &gt; '119'::numeric)
+        Heap Fetches: 0
+        Index Searches: 17
+Planning Time: 0.131 ms
+Execution Time: 0.472 ms</code></pre>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS high_readings
+FROM drone_telemetry
+WHERE drone_id = 7 AND altitude_m &gt; 119;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=8.09..8.10 rows=1 width=8) (actual time=0.025..0.025 rows=1.00 loops=1)
+  -&gt;  Index Only Scan using drone_telemetry_drone_alt_idx on drone_telemetry  (cost=0.29..7.66 rows=169 width=0) (actual time=0.010..0.019 rows=174.00 loops=1)
+        Index Cond: ((drone_id = 7) AND (altitude_m &gt; '119'::numeric))
+        Heap Fetches: 0
+        Index Searches: 1
+Planning Time: 0.042 ms
+Execution Time: 0.032 ms</code></pre>
+<p>По всему парку — семнадцать спусков на шестнадцать дронов: skip scan прошёл
+индекс прыжками, по спуску на каждое значение <code>drone_id</code>, как в разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#813-index-searches-%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BF%D1%83%D1%81%D0%BA%D0%B0%D0%BB%D1%81%D1%8F-%D0%B2-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">8.1.3</a>,
+и ещё одним в самом начале. Какой дрон в индексе первый, сервер заранее
+не знает: первый спуск приводит его к началу индекса, к самым низким замерам
+первого дрона, а его замеры выше 119 метров лежат на другой странице, и к ним
+нужен новый спуск. В разделе <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#813-index-searches-%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BF%D1%83%D1%81%D0%BA%D0%B0%D0%BB%D1%81%D1%8F-%D0%B2-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">8.1.3</a> лишнего спуска не было: там подходящие
+замеры с зарядом ниже пяти стоят в самом начале участка каждого дрона.
+У одного дрона спуск один: в <code>Index Cond</code> теперь стоят обе колонки, сервер
+сразу опустился к началу участка седьмого дрона и дочитал его подряд. Это тот
+запрос, под который такой индекс и строят, — равенство по первой колонке,
+диапазон по второй. Стоимость говорит то же: <code>114.64</code> против <code>8.09</code>.</p>
+<p>Теперь сам отчёт: он отдаёт замеры вместе с документом <code>metrics</code>.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, SERIALIZE, BUFFERS OFF)
+SELECT telemetry_id, drone_id, altitude_m, metrics
+FROM drone_telemetry
+WHERE altitude_m &gt; 119;</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on drone_telemetry  (cost=81.52..415.32 rows=2704 width=160) (actual time=0.190..0.519 rows=2742.00 loops=1)
+  Recheck Cond: (altitude_m &gt; '119'::numeric)
+  Heap Blocks: exact=300
+  -&gt;  Bitmap Index Scan on drone_telemetry_drone_alt_idx  (cost=0.00..80.84 rows=2704 width=0) (actual time=0.167..0.168 rows=2742.00 loops=1)
+        Index Cond: (altitude_m &gt; '119'::numeric)
+        Index Searches: 17
+Planning Time: 0.029 ms
+Serialization: time=1.436 ms  output=317kB  format=text
+Execution Time: 2.052 ms</code></pre>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, SERIALIZE, BUFFERS OFF)
+SELECT telemetry_id, drone_id, altitude_m, metrics -&gt;&gt; 'gps_fix' AS gps_fix
+FROM drone_telemetry
+WHERE altitude_m &gt; 119;</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on drone_telemetry  (cost=81.52..422.08 rows=2704 width=49) (actual time=0.182..0.670 rows=2742.00 loops=1)
+  Recheck Cond: (altitude_m &gt; '119'::numeric)
+  Heap Blocks: exact=300
+  -&gt;  Bitmap Index Scan on drone_telemetry_drone_alt_idx  (cost=0.00..80.84 rows=2704 width=0) (actual time=0.161..0.161 rows=2742.00 loops=1)
+        Index Cond: (altitude_m &gt; '119'::numeric)
+        Index Searches: 17
+Planning Time: 0.035 ms
+Serialization: time=0.264 ms  output=91kB  format=text
+Execution Time: 1.031 ms</code></pre>
+<p>Оба запроса отобрали одни и те же 2742 замера одним путём: <code>Bitmap Index Scan</code>
+по новому индексу — снова семнадцать спусков — и <code>Bitmap Heap Scan</code> по всем 300
+страницам таблицы. Разница только в итоговой строке: <code>output=317kB</code> против
+<code>output=91kB</code>. Замена документа одним полем — тем единственным, которое отчёт и
+показывает, — срезала почти три четверти ответа. Превращение в текст подешевело
+в несколько раз (времена у вас будут другими), а по сети поедет втрое с лишним
+меньше — эту часть, напомним, <code>SERIALIZE</code> уже не измеряет.</p>
+<h2 id="задача-11">Задача 11</h2>
+<p>Ответ: кэш — <code>Memoize</code> по <code>o.client_id</code>: подсчёт под ним выполнен 141 раз на 439
+заказов, по разу на клиента, а 298 повторных обращений кэш обслужил сам —
+столько подсчётов сбережено.</p>
+<p>Запрос устроен так же, как отчёт по просмотрам модулей из раздела <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#812-loops-%D1%83%D0%B7%D0%B5%D0%BB-%D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE-%D1%80%D0%B0%D0%B7">8.1.2</a>, только
+внешняя часть — сами заказы.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT o.order_id, x.client_orders
+FROM orders AS o
+CROSS JOIN LATERAL (
+    SELECT count(*) AS client_orders FROM orders AS p
+    WHERE p.client_id = o.client_id
+) AS x;</code></pre>
+<pre><code class="language-text">Nested Loop  (cost=9.25..1331.51 rows=439 width=12) (actual time=0.015..0.362 rows=439.00 loops=1)
+  -&gt;  Seq Scan on orders o  (cost=0.00..9.39 rows=439 width=8) (actual time=0.004..0.019 rows=439.00 loops=1)
+  -&gt;  Memoize  (cost=9.25..9.26 rows=1 width=8) (actual time=0.001..0.001 rows=1.00 loops=439)
+        Cache Key: o.client_id
+        Cache Mode: binary
+        Hits: 298  Misses: 141  Evictions: 0  Overflows: 0  Memory Usage: 15kB
+        -&gt;  Aggregate  (cost=9.24..9.25 rows=1 width=8) (actual time=0.002..0.002 rows=1.00 loops=141)
+              -&gt;  Bitmap Heap Scan on orders p  (cost=4.17..9.24 rows=3 width=0) (actual time=0.001..0.001 rows=3.11 loops=141)
+                    Recheck Cond: (client_id = o.client_id)
+                    Heap Blocks: exact=277
+                    -&gt;  Bitmap Index Scan on orders_client_id_idx  (cost=0.00..4.17 rows=3 width=0) (actual time=0.000..0.000 rows=3.13 loops=141)
+                          Index Cond: (client_id = o.client_id)
+                          Index Searches: 141
+Planning Time: 0.062 ms
+Execution Time: 0.381 ms</code></pre>
+<p>Кэш на месте: <code>Memoize</code> с ключом <code>o.client_id</code> выполнился 439 раз, по разу
+на заказ, а подсчёт под ним — 141 раз: <code>Misses: 141</code> и <code>loops=141</code>
+у <code>Aggregate</code>. Откуда 141, проверяем отдельным запросом.</p>
+<pre><code class="language-sql">SELECT count(*) AS orders_total,
+       count(DISTINCT client_id) AS ordering_clients,
+       count(*) - count(DISTINCT client_id) AS repeat_orders
+FROM orders;</code></pre>
+<pre><code class="language-text">+--------------+------------------+---------------+
+| orders_total | ordering_clients | repeat_orders |
++--------------+------------------+---------------+
+|          439 |              141 |           298 |
++--------------+------------------+---------------+</code></pre>
+<p>439 заказов сделал 141 клиент — ровно столько и промахов.
+Вытеснений не было (<code>Evictions: 0</code>), поэтому промах случался только при
+первой встрече с клиентом, и число промахов совпало с числом разных
+клиентов. Остальные обращения, <code>Hits: 298</code>, — повторные заказы тех же
+клиентов, <code>repeat_orders</code>, и их кэш обслужил сам: без него подсчёт выполнился
+бы 439 раз, с ним — 141, и 298 подсчётов сбережены.</p>
+<p>Правило средних под кэшем проверяется тем же умножением: <code>rows=3.11</code> у чтения
+заказов за 141 проход — это 439 строк (3,11 × 141 ≈ 439), то есть каждый заказ
+найден ровно один раз, в проходе своего клиента. Без кэша каждый заказ находился
+бы столько раз, сколько заказов у его клиента.</p>
+<h2 id="задача-12">Задача 12</h2>
+<p>Ответ: объект <code>CREATE STATISTICS</code> на одном выражении собрал вид <code>{e}</code> — 2
+различных значения, и оценка стала ровно фактом вместо умолчания.</p>
+<p>Выражению нужна своя статистика: объект на одном выражении сервер принимает
+(раздел <a class="xref" href="../book/8-admin/8.1-explain-analyze.html#8110-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.1.10</a>), а собирает его тот же <code>ANALYZE</code>. Таблица <code>drone_telemetry</code> —
+12 000 строк, сбор читает её целиком, и обычная статистика её колонок выходит
+той же, что была.</p>
+<pre><code class="language-sql">CREATE STATISTICS drone_telemetry_gps_fix_stx
+    ON (metrics -&gt;&gt; 'gps_fix')
+    FROM drone_telemetry;
+
+ANALYZE drone_telemetry;</code></pre>
+<p>Что сервер собрал по выражению:</p>
+<pre><code class="language-sql">SELECT statistics_name, kinds
+FROM pg_stats_ext
+WHERE tablename = 'drone_telemetry';</code></pre>
+<pre><code class="language-text">+-----------------------------+-------+
+|       statistics_name       | kinds |
++-----------------------------+-------+
+| drone_telemetry_gps_fix_stx | {e}   |
++-----------------------------+-------+</code></pre>
+<pre><code class="language-sql">SELECT n_distinct, most_common_vals, most_common_freqs
+FROM pg_stats_ext_exprs
+WHERE statistics_name = 'drone_telemetry_gps_fix_stx';</code></pre>
+<pre><code class="language-text">+------------+------------------+-------------------+
+| n_distinct | most_common_vals | most_common_freqs |
++------------+------------------+-------------------+
+|          2 | {true,false}     | {0.90925,0.09075} |
++------------+------------------+-------------------+</code></pre>
+<p>У объекта на одном выражении вид один, <code>e</code> — статистика самого выражения,
+как у колонки. Значений два, и доля <code>true</code> записана точно: 0.90925 от
+12 000 строк — это 10 911. Тот же запрос:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT telemetry_id FROM drone_telemetry
+WHERE metrics -&gt;&gt; 'gps_fix' = 'true';</code></pre>
+<pre><code class="language-text">Seq Scan on drone_telemetry  (cost=0.00..480.00 rows=10911 width=8) (actual time=0.006..1.553 rows=10911.00 loops=1)
+  Filter: ((metrics -&gt;&gt; 'gps_fix'::text) = 'true'::text)
+  Rows Removed by Filter: 1089
+Planning Time: 0.062 ms
+Execution Time: 1.785 ms</code></pre>
+<p>Оценка <code>rows=10911</code> — ровно факт, вместо шестидесяти из умолчания. Запрос
+не изменился ни в одном знаке: изменилось то, что сервер знает о данных.
+Объект статистики убирает раздел «Уборка» ниже.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задачи 5, 7 и 8 завели свои копии: секционированную <code>orders_by_quarter</code> с
+четырьмя кварталами, <code>deliveries_trial</code> и <code>telemetry_bulk</code> на 32 МБ, задача 10
+построила индекс <code>drone_telemetry_drone_alt_idx</code>, а задачи 9 и 12 — объекты
+статистики на <code>events</code> и <code>drone_telemetry</code>. Удаляем всё это. Кварталы уходят
+вместе с родительской таблицей, как секции журнала в уборке главы. Оговорка
+<code>IF EXISTS</code> превращает отсутствие таблицы, индекса или объекта из ошибки в
+уведомление, поэтому блок безопасен и при повторе, и для того, кто решил одну
+задачу или ни одной.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS orders_by_quarter;
+DROP TABLE IF EXISTS deliveries_trial;
+DROP TABLE IF EXISTS telemetry_bulk;
+DROP INDEX IF EXISTS drone_telemetry_drone_alt_idx;
+DROP STATISTICS IF EXISTS events_device_stx;
+DROP STATISTICS IF EXISTS drone_telemetry_gps_fix_stx;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.1-explain-analyze.html">← Глава 8.1 Глубокий разбор плана</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

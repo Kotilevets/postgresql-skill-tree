@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 6.4 «Поиск по тексту: регулярные выражения и полнотекстовый поиск» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/6-data/6.4-text-search.html">← Глава 6.4 Поиск по тексту</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-64-поиск-по-тексту-регулярные-выражения-и-полнотекстовый-поиск">Решения к узлу 6.4 «Поиск по тексту: регулярные выражения и полнотекстовый поиск»</h1>
+<p>Глава 6.4 возвращает базу такой, какой нашла: учебную копию каталога
+из раздела <a class="xref" href="../book/6-data/6.4-text-search.html#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> удаляет её уборка. Задачи 1–5 идут по исходным таблицам
+«Меридиана», задача 6 заводит свою копию, и её удаляет раздел «Уборка»
+в конце файла.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/6-data/6.4-text-search.html#646-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.4.6</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>no_anchors</code> = 24, <code>anchored</code> = 0.</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules WHERE article ~ '-[0-9]{3}')     AS no_anchors,
+       (SELECT count(*) FROM neuromodules WHERE article ~ '^NM-[0-9]{3}$') AS anchored;</code></pre>
+<pre><code class="language-text">+------------+----------+
+| no_anchors | anchored |
++------------+----------+
+|         24 |        0 |
++------------+----------+</code></pre>
+<p>Без <code>^</code> и <code>$</code> шаблон ищет свой кусок в любом месте строки: в <code>NM-2001</code>
+нашлись дефис и три цифры за ним, <code>-200</code>, а четвёртая цифра шаблону
+не мешает. Со знаками начала и конца шаблон описывает строку целиком — две
+буквы <code>NM</code>, дефис и ровно три цифры, — а цифр в артикуле четыре, поэтому
+не подходит ни один. Шаблон формы пишут с <code>^</code> и <code>$</code>: без них форму проходят
+и строки, в которых нужный кусок лишь встречается. Перечитать: раздел <a class="xref" href="../book/6-data/6.4-text-search.html#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: 0 строк, а с русской конфигурацией в обеих функциях — 2 строки.</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ plainto_tsquery('english', 'крепления')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+-------+
+| article | title |
++---------+-------+
++---------+-------+</code></pre>
+<p>Конфигурация решает, к какой основе сводится слово, и решает это на каждой
+стороне <code>@@</code> отдельно. Вектор названия хранит русскую основу <code>'креплен'</code>,
+а английская конфигурация оставила слово запроса целым. Основы разные,
+и сервер без единой жалобы отвечает «таких нет». Обе стороны видно, если их
+напечатать:</p>
+<pre><code class="language-sql">SELECT to_tsvector('russian', 'Крепление КР-5 Височное') AS v_title,
+       plainto_tsquery('english', 'крепления')          AS q_english;</code></pre>
+<pre><code class="language-text">+--------------------------------------+-------------+
+|               v_title                |  q_english  |
++--------------------------------------+-------------+
+| '-5':3 'височн':4 'кр':2 'креплен':1 | 'крепления' |
++--------------------------------------+-------------+</code></pre>
+<p>С русской конфигурацией в обеих функциях крепления находятся:</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ plainto_tsquery('russian', 'крепления')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+
+| article |           title           |
++---------+---------------------------+
+| NM-9001 | Крепление КР-2 Затылочное |
+| NM-9002 | Крепление КР-5 Височное   |
++---------+---------------------------+</code></pre>
+<p>Конфигурацию пишут одну и ту же в обеих функциях, а надёжнее — в одном месте:
+хранимый вектор раздела <a class="xref" href="../book/6-data/6.4-text-search.html#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> собран с ней раз и навсегда, и в запросе
+по колонке её не потерять. Перечитать: раздел <a class="xref" href="../book/6-data/6.4-text-search.html#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>modules</code> = 24, <code>five</code> = 3, <code>not_five</code> = 18 — колонки не складываются.</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules) AS modules,
+       (SELECT count(*) FROM neuromodules
+        WHERE (regexp_match(title, '-([0-9]+)'))[1] = '5') AS five,
+       (SELECT count(*) FROM neuromodules
+        WHERE (regexp_match(title, '-([0-9]+)'))[1] &lt;&gt; '5') AS not_five;</code></pre>
+<pre><code class="language-text">+---------+------+----------+
+| modules | five | not_five |
++---------+------+----------+
+|      24 |    3 |       18 |
++---------+------+----------+</code></pre>
+<p>У трёх ячеек после дефиса в названии стоит буква, а не цифра, — <code>Ячейка-А12</code>,
+— и <code>regexp_match</code> вернул для них пустое значение, а с ним пуст и элемент
+массива. Сравнение пустого значения не даёт истины ни с <code>= '5'</code>,
+ни с <code>&lt;&gt; '5'</code>: его итог — тоже пустота, и <code>WHERE</code> отбрасывает такую строку
+в обоих счётах. Это правило узла <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>: условие с пустым значением
+не выполняется, как его ни переверни. Строки, не прошедшие шаблон, считают
+отдельно, условием <code>IS NULL</code> на результат разбора, — иначе они тихо выпадают
+из любого деления. Перечитать: узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>, раздел <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: у клиента 1 — «a.smirnova» и «meridian.example»; ожидаемую форму имеют
+все 300 адресов, иную — 0.</p>
+<p>Разбор — <code>regexp_match</code> с двумя группами: всё до <code>@</code> и всё после. Класс
+<code>[^@]+</code> («один и более символов, кроме <code>@</code>») надёжнее, чем <code>.+</code>: он не даст
+второму <code>@</code> попасть в имя. Результат — массив, к группам обращаются
+по номеру с единицы, как в разделе <a class="xref" href="../book/6-data/6.4-text-search.html#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a>.</p>
+<pre><code class="language-sql">SELECT client_id,
+       email,
+       (regexp_match(email, '^([^@]+)@([^@]+)$'))[1] AS local_part,
+       (regexp_match(email, '^([^@]+)@([^@]+)$'))[2] AS domain
+FROM clients
+ORDER BY client_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+-----------+-----------------------------+------------+------------------+
+| client_id |            email            | local_part |      domain      |
++-----------+-----------------------------+------------+------------------+
+|         1 | a.smirnova@meridian.example | a.smirnova | meridian.example |
+|         2 | b.orlov@meridian.example    | b.orlov    | meridian.example |
+|         3 | v.ilina@meridian.example    | v.ilina    | meridian.example |
+|         4 | g.markov@meridian.example   | g.markov   | meridian.example |
+|         5 | d.kuzmina@meridian.example  | d.kuzmina  | meridian.example |
++-----------+-----------------------------+------------+------------------+</code></pre>
+<p>Проверка формы — уже не разбор, а условие <code>~</code> со строгим шаблоном: строчные
+буквы, цифры и точки в имени, домен с точкой. Считаем, сколько адресов
+прошли, и сколько не прошли; второе число — то, ради чего проверка
+и делается.</p>
+<pre><code class="language-sql">SELECT count(*) AS total,
+       sum(CASE WHEN email ~ '^[a-z0-9._-]+@[a-z0-9-]+\.[a-z]+$' THEN 1 ELSE 0 END) AS matched,
+       count(*) - sum(CASE WHEN email ~ '^[a-z0-9._-]+@[a-z0-9-]+\.[a-z]+$' THEN 1 ELSE 0 END) AS not_matched
+FROM clients;</code></pre>
+<pre><code class="language-text">+-------+---------+-------------+
+| total | matched | not_matched |
++-------+---------+-------------+
+|   300 |     300 |           0 |
++-------+---------+-------------+</code></pre>
+<p>Все 300 адресов одной формы; домен у всех один — <code>meridian.example</code>.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: полнотекстовый поиск находит «Базовые импланты», «Профессиональные
+импланты» и «Медицинские импланты», <code>ILIKE</code> — ни одной: запрос и названия
+сводятся к одной основе <code>'имплант'</code>.</p>
+<p>Полнотекстовый поиск находит три категории, <code>ILIKE</code> — ни одной:</p>
+<pre><code class="language-sql">SELECT category_id, name,
+       name ILIKE '%имплантов%' AS like_hit,
+       to_tsvector('russian', name) @@ plainto_tsquery('russian', 'имплантов') AS fts_hit
+FROM module_categories
+ORDER BY category_id;</code></pre>
+<pre><code class="language-text">+-------------+---------------------------+----------+---------+
+| category_id |           name            | like_hit | fts_hit |
++-------------+---------------------------+----------+---------+
+|           1 | Нейроинтерфейсы           | f        | f       |
+|           2 | Базовые импланты          | f        | t       |
+|           3 | Профессиональные импланты | f        | t       |
+|           4 | Медицинские импланты      | f        | t       |
+|           5 | Сенсорика                 | f        | f       |
+|           6 | Зрение                    | f        | f       |
+|           7 | Слух                      | f        | f       |
+|           8 | Тактильные модули         | f        | f       |
+|           9 | Энергетика                | f        | f       |
+|          10 | Аккумуляторы              | f        | f       |
+|          11 | Преобразователи           | f        | f       |
+|          12 | Аксессуары                | f        | f       |
+|          13 | Крепления                 | f        | f       |
++-------------+---------------------------+----------+---------+</code></pre>
+<p>Списки разошлись, потому что <code>ILIKE</code> ищет подстроку <code>имплантов</code> буква
+в букву, а в названиях стоит форма «импланты». Полнотекстовый поиск сводит
+и название, и запрос к основе, и основы совпадают — это видно, если показать
+обе стороны сравнения:</p>
+<pre><code class="language-sql">SELECT to_tsvector('russian', 'Базовые импланты') AS v_name,
+       plainto_tsquery('russian', 'имплантов')    AS q;</code></pre>
+<pre><code class="language-text">+-----------------------+-----------+
+|        v_name         |     q     |
++-----------------------+-----------+
+| 'базов':1 'имплант':2 | 'имплант' |
++-----------------------+-----------+</code></pre>
+<p>Оператор <code>@@</code> сравнивает <code>'имплант'</code> с <code>'имплант'</code> — и это совпадение.
+<code>ILIKE</code> пригоден для кодов и артикулов, где форма слова не меняется;
+для слов естественного языка нужен <code>to_tsvector</code>.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: у «крепления» — 2, у «ячейки» — 3, у «аккумуляторы» — 0; на «ячейки» —
+<code>NM-7001</code> и <code>NM-7002</code>; искать надо и по категории.</p>
+<p>Сначала — сколько находят оба способа по каждому из четырёх запросов. Список
+запросов удобно записать прямо в запросе — <code>VALUES</code> в <code>FROM</code>, как в узле <a class="xref" href="../book/2-sql/2.1-full-cross-union.html">2.1</a>,
+а счёт поставить подзапросами в списке выборки (узел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html">2.3</a>): для каждой строки
+списка они выполняются заново и видят её <code>q.query</code>. Строки набирали
+покупатели, поэтому запрос из них строит <code>websearch_to_tsquery</code>.</p>
+<pre><code class="language-sql">SELECT q.query,
+       (SELECT count(*) FROM neuromodules AS m
+        WHERE m.title ILIKE '%' || q.query || '%') AS like_hits,
+       (SELECT count(*) FROM neuromodules AS m
+        WHERE to_tsvector('russian', m.title)
+              @@ websearch_to_tsquery('russian', q.query)) AS fts_hits
+FROM (VALUES ('крепления'), ('ячейки'), ('перчатки'), ('аккумуляторы')) AS q(query)
+ORDER BY q.query;</code></pre>
+<pre><code class="language-text">+--------------+-----------+----------+
+|    query     | like_hits | fts_hits |
++--------------+-----------+----------+
+| аккумуляторы |         0 |        0 |
+| крепления    |         0 |        2 |
+| перчатки     |         0 |        1 |
+| ячейки       |         0 |        3 |
++--------------+-----------+----------+</code></pre>
+<p><code>ILIKE</code> не нашёл ничего ни по одному запросу — формулировка задачи это только
+утверждала, теперь оно проверено. Поиск по словам находит три запроса из
+четырёх: «крепления», «ячейки» и «перчатки» свелись к тем же основам, что
+и в названиях.</p>
+<p>Сам запрос страницы — один <code>SELECT</code> по каталогу: условие <code>@@</code> отбирает
+найденное, <code>ts_rank</code> из раздела <a class="xref" href="../book/6-data/6.4-text-search.html#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> считает вес, <code>ORDER BY</code> с артикулом
+вторым ключом задаёт порядок, <code>LIMIT 2</code> оставляет два модуля. На запросе
+«ячейки»:</p>
+<pre><code class="language-sql">SELECT article, title,
+       ts_rank(to_tsvector('russian', title),
+               websearch_to_tsquery('russian', 'ячейки')) AS relevance
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ websearch_to_tsquery('russian', 'ячейки')
+ORDER BY relevance DESC, article
+LIMIT 2;</code></pre>
+<pre><code class="language-text">+---------+-------------------+------------+
+| article |       title       | relevance  |
++---------+-------------------+------------+
+| NM-7001 | Ячейка-А12        | 0.06079271 |
+| NM-7002 | Ячейка-А24 Долгая | 0.06079271 |
++---------+-------------------+------------+</code></pre>
+<p>Найдены три ячейки, на странице две. Вес у всех трёх одинаков: в запросе одно
+слово, и в каждом найденном названии оно встречается один раз. Какие две
+попадут на страницу, решил второй ключ, артикул: без него сервер вправе отдать
+любые две ячейки из трёх. <code>LIMIT 2</code> — потолок, а не обещание: на «перчатки»
+страница покажет один модуль, перчатка в каталоге одна.</p>
+<p>Первая строка счёта — то, ради чего его стоило строить. Модуля со словом
+«аккумулятор» в названии нет: аккумуляторы в каталоге называются «Ячейка»,
+а «Аккумуляторы» — имя их категории. Покупатель ищет по категории, а поиск
+смотрит только в название. Отделу каталога ответы говорят две вещи: поиск
+по словам находит то, что <code>ILIKE</code> терял, а искать надо по названию вместе
+с категорией. Это одна правка вектора — к названию через пробел приклеивается
+имя категории из соединения:</p>
+<pre><code class="language-sql">SELECT m.article, m.title, c.name AS category,
+       ts_rank(to_tsvector('russian', m.title || ' ' || c.name),
+               websearch_to_tsquery('russian', 'аккумуляторы')) AS relevance
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id
+WHERE to_tsvector('russian', m.title || ' ' || c.name)
+      @@ websearch_to_tsquery('russian', 'аккумуляторы')
+ORDER BY relevance DESC, m.article
+LIMIT 2;</code></pre>
+<pre><code class="language-text">+---------+-------------------+--------------+------------+
+| article |       title       |   category   | relevance  |
++---------+-------------------+--------------+------------+
+| NM-7001 | Ячейка-А12        | Аккумуляторы | 0.06079271 |
+| NM-7002 | Ячейка-А24 Долгая | Аккумуляторы | 0.06079271 |
++---------+-------------------+--------------+------------+</code></pre>
+<p>Теперь «аккумуляторы» находят ячейки через категорию. Где ошибаются:
+проверяют поиск только на запросах, которые заведомо найдутся, — пустой ответ
+на «аккумуляторы» в таком отчёте не появился бы вовсе, а он и есть сигнал.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у семейства 8 — 1, у семейства 2 — 4; шаблон прошли все артикулы:
+счёт по форме равен общему.</p>
+<p>Шаблон тот же, что в разделе <a class="xref" href="../book/6-data/6.4-text-search.html#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a>: две латинские буквы, дефис, цифра
+семейства и три цифры номера, каждая часть в своей группе. Разбор удобно
+сделать один раз в CTE (узел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html">2.3</a>), а группировать уже по готовым элементам
+массива: <code>parts[2]</code> — семейство, <code>parts[3]</code> — номер. Номер здесь — текст
+из трёх цифр, и <code>min</code> и <code>max</code> сравнивают его по алфавиту; при равной длине
+и ведущих нулях это то же, что сравнение чисел.</p>
+<pre><code class="language-sql">WITH parsed AS (
+    SELECT article,
+           regexp_match(article, '^([A-Z]{2})-([0-9])([0-9]{3})$') AS parts
+    FROM neuromodules
+)
+SELECT parts[2] AS family, count(*) AS modules,
+       min(parts[3]) AS first_no, max(parts[3]) AS last_no
+FROM parsed
+GROUP BY parts[2]
+ORDER BY family;</code></pre>
+<pre><code class="language-text">+--------+---------+----------+---------+
+| family | modules | first_no | last_no |
++--------+---------+----------+---------+
+| 1      |       3 | 001      | 003     |
+| 2      |       4 | 001      | 004     |
+| 3      |       3 | 001      | 003     |
+| 4      |       3 | 001      | 003     |
+| 5      |       2 | 001      | 002     |
+| 6      |       3 | 001      | 003     |
+| 7      |       3 | 001      | 003     |
+| 8      |       1 | 001      | 001     |
+| 9      |       2 | 001      | 002     |
++--------+---------+----------+---------+</code></pre>
+<p>Девять семейств, от одного модуля (семейство 8) до четырёх (семейство 2),
+и в каждом номера идут подряд с <code>001</code>. Артикул, не прошедший шаблон, получил
+бы <code>NULL</code> вместо массива и лёг бы в отдельную группу с пустым семейством.
+Такой строки в сводке нет, но полноту проверяют не взглядом, а счётом:</p>
+<pre><code class="language-sql">SELECT count(*) AS total,
+       count(regexp_match(article, '^([A-Z]{2})-([0-9])([0-9]{3})$')) AS matched
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">+-------+---------+
+| total | matched |
++-------+---------+
+|    24 |      24 |
++-------+---------+</code></pre>
+<p><code>count</code> по выражению считает только непустые значения, а <code>regexp_match</code> пуст
+ровно у артикулов другой формы. 24 из 24 — сводка полная.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: у «"контур полный"» — <code>'контур' &lt;-&gt; 'полн'</code> и 0, у «перчатка or
+хирург» — <code>'перчатк' | 'хирург'</code> и 2, у «синапс -лайт» — <code>'синапс' &amp; !'лайт'</code>
+и 2; <code>plainto_tsquery</code> теряет минус и находит <code>NM-1003</code>.</p>
+<p>Три строки удобно разобрать одним запросом, как счёт в задаче 3: список
+<code>VALUES</code> в <code>FROM</code>, разобранный запрос — колонкой, число найденного —
+подзапросом.</p>
+<pre><code class="language-sql">SELECT q.s AS query_text,
+       websearch_to_tsquery('russian', q.s) AS parsed,
+       (SELECT count(*) FROM neuromodules AS m
+        WHERE to_tsvector('russian', m.title)
+              @@ websearch_to_tsquery('russian', q.s)) AS found
+FROM (VALUES ('синапс -лайт'), ('"контур полный"'), ('перчатка or хирург')) AS q(s)
+ORDER BY q.s;</code></pre>
+<pre><code class="language-text">+--------------------+----------------------+-------+
+|     query_text     |        parsed        | found |
++--------------------+----------------------+-------+
+| "контур полный"    | 'контур' &lt;-&gt; 'полн'  |     0 |
+| перчатка or хирург | 'перчатк' | 'хирург' |     2 |
+| синапс -лайт       | 'синапс' &amp; !'лайт'   |     2 |
++--------------------+----------------------+-------+</code></pre>
+<p><code>"контур полный"</code> — фраза: <code>&lt;-&gt;</code> требует, чтобы слова стояли подряд и в этом
+порядке, а в названии «Тактус-2 Полный контур» они стоят наоборот. Кавычки —
+обещание порядка, а не просто «оба слова сразу», поэтому ноль. <code>перчатка or хирург</code> — «или»: перчатка и хирург, два модуля. <code>синапс -лайт</code> — минус прочитан
+как «не»: синапсы, кроме «Лайта», их два.</p>
+<p>Первая строка — та, на которой ломается <code>plainto_tsquery</code>:</p>
+<pre><code class="language-sql">SELECT plainto_tsquery('russian', 'синапс -лайт')      AS plain,
+       websearch_to_tsquery('russian', 'синапс -лайт') AS web;</code></pre>
+<pre><code class="language-text">+-------------------+--------------------+
+|       plain       |        web         |
++-------------------+--------------------+
+| 'синапс' &amp; 'лайт' | 'синапс' &amp; !'лайт' |
++-------------------+--------------------+</code></pre>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ plainto_tsquery('russian', 'синапс -лайт')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------+
+| article |     title     |
++---------+---------------+
+| NM-1003 | Синапс-4 Лайт |
++---------+---------------+</code></pre>
+<p><code>plainto_tsquery</code> выбросила минус вместе с прочими знаками, и «синапс, но
+не лайт» превратился в «синапс и лайт»: найден ровно тот модуль, который
+покупатель просил убрать. Поэтому строку из формы отдают
+<code>websearch_to_tsquery</code> (раздел <a class="xref" href="../book/6-data/6.4-text-search.html#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>).</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: <code>Bitmap Index Scan</code> по <code>catalog_search_vec_idx</code>; выше <code>NM-9002</code> — совпал
+и артикул; по <code>9002</code> найдено 0: номер стоит в векторе с минусом.</p>
+<p>Копию из раздела <a class="xref" href="../book/6-data/6.4-text-search.html#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> уборка главы удалила, да и артикула в ней не было,
+поэтому заведём свою — тем же запросом, с колонкой <code>article</code>. Вектор
+собирается из двух частей оператором <code>||</code>: слова названия по русской
+конфигурации с меткой <code>A</code> и артикул с меткой <code>B</code>. Артикул — не слово русского
+языка, сводить его к основе незачем, поэтому для него конфигурация <code>simple</code>:
+она только приводит буквы к строчным. Статистику соберём один раз, когда
+колонка и индекс уже готовы, — тогда она сразу знает и о векторе.</p>
+<pre><code class="language-sql">CREATE TABLE catalog_search WITH (autovacuum_enabled = off) AS
+SELECT g * 100 + m.module_id AS item_id, m.article, m.title
+FROM neuromodules AS m
+CROSS JOIN generate_series(1, 1000) AS g;
+
+ALTER TABLE catalog_search
+    ADD COLUMN search_vec tsvector
+    GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'A')
+                         || setweight(to_tsvector('simple', article), 'B')) STORED;
+
+CREATE INDEX catalog_search_vec_idx ON catalog_search USING gin (search_vec);
+
+ANALYZE catalog_search;
+
+SELECT item_id, article, search_vec
+FROM catalog_search
+WHERE item_id IN (123, 124)
+ORDER BY item_id;</code></pre>
+<pre><code class="language-text">+---------+---------+---------------------------------------------------------------+
+| item_id | article |                          search_vec                           |
++---------+---------+---------------------------------------------------------------+
+|     123 | NM-9001 | '-2':3A '-9001':6B 'nm':5B 'затылочн':4A 'кр':2A 'креплен':1A |
+|     124 | NM-9002 | '-5':3A '-9002':6B 'nm':5B 'височн':4A 'кр':2A 'креплен':1A   |
++---------+---------+---------------------------------------------------------------+</code></pre>
+<p>Слова артикула стоят на позициях 5 и 6: <code>||</code> ставит второй вектор после
+четырёх слов названия. Метки у двух частей разные — <code>A</code> у названия, <code>B</code>
+у артикула.</p>
+<p>Поиск по артикулу:</p>
+<pre><code class="language-sql">EXPLAIN SELECT item_id, article, title
+FROM catalog_search
+WHERE search_vec @@ websearch_to_tsquery('russian', 'NM-9002');</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on catalog_search  (cost=26.70..554.12 rows=1000 width=42)
+  Recheck Cond: (search_vec @@ '''nm'' &lt;-&gt; ''-9002'''::tsquery)
+  -&gt;  Bitmap Index Scan on catalog_search_vec_idx  (cost=0.00..26.45 rows=1000 width=0)
+        Index Cond: (search_vec @@ '''nm'' &lt;-&gt; ''-9002'''::tsquery)</code></pre>
+<p>Строка покупателя стала фразой <code>'nm' &lt;-&gt; '-9002'</code>: два слова подряд, ровно
+как в векторе на позициях 5 и 6, — и индекс её находит. Оценка в 1000 строк
+точна: статистику собирали, когда вектор уже был.</p>
+<p>Теперь строка, которая задевает обе части вектора. Чтобы не листать тысячи
+копий, сгруппируем найденное по модулю:</p>
+<pre><code class="language-sql">SELECT article, title,
+       ts_rank(search_vec, websearch_to_tsquery('russian', 'крепление or NM-9002')) AS relevance,
+       count(*) AS copies
+FROM catalog_search
+WHERE search_vec @@ websearch_to_tsquery('russian', 'крепление or NM-9002')
+GROUP BY article, title, relevance
+ORDER BY relevance DESC, article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+------------+--------+
+| article |           title           | relevance  | copies |
++---------+---------------------------+------------+--------+
+| NM-9002 | Крепление КР-5 Височное   | 0.36475626 |   1000 |
+| NM-9001 | Крепление КР-2 Затылочное |  0.2836993 |   1000 |
++---------+---------------------------+------------+--------+</code></pre>
+<p>Оба крепления нашлись по слову названия, а у <code>NM-9002</code> совпал ещё и артикул,
+поэтому он выше. Сколько совпадение в артикуле добавляет к рангу, решает его
+метка: с <code>B</code> оно весит меньше, чем весило бы с <code>A</code>. Группировка по <code>relevance</code>
+законна: у всех копий одного модуля вектор одинаковый, и ранг тоже.</p>
+<p>Строка из одного номера:</p>
+<pre><code class="language-sql">SELECT websearch_to_tsquery('russian', '9002') AS q,
+       count(*) AS found
+FROM catalog_search
+WHERE search_vec @@ websearch_to_tsquery('russian', '9002');</code></pre>
+<pre><code class="language-text">+--------+-------+
+|   q    | found |
++--------+-------+
+| '9002' |     0 |
++--------+-------+</code></pre>
+<p>Ничего. Ответ виден в самом векторе: там не <code>9002</code>, а <code>'-9002'</code>. Разбирая
+артикул, сервер прочитал дефис перед цифрами как знак числа, и номер попал
+в вектор вместе с минусом. Запрос <code>'9002'</code> с ним не совпадает. Сравним два
+разбора одного артикула:</p>
+<pre><code class="language-sql">SELECT to_tsvector('simple', 'NM-9002')                    AS whole,
+       to_tsvector('simple', replace('NM-9002', '-', ' ')) AS spaced;</code></pre>
+<pre><code class="language-text">+------------------+-----------------+
+|      whole       |     spaced      |
++------------------+-----------------+
+| '-9002':2 'nm':1 | '9002':2 'nm':1 |
++------------------+-----------------+</code></pre>
+<p>С пробелом вместо дефиса номер становится обычным словом. Если покупателям
+нужен поиск по номеру без семейства, в вектор добавляют третью часть —
+артикул, разобранный через <code>replace</code>, — а прежнюю оставляют: строку
+<code>NM-9002</code> из формы сервер по-прежнему разберёт во фразу с <code>'-9002'</code>. Где
+здесь ошибаются: проверяют поиск по артикулу только целыми артикулами и не
+смотрят, во что разбор превратил код, — а смотреть надо на вектор.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задача 6 оставила свою копию каталога; уборка удаляет её вместе с индексом.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS catalog_search;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/6-data/6.4-text-search.html">← Глава 6.4 Поиск по тексту</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 2.1 «FULL и CROSS JOIN, UNION» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/2-sql/2.1-full-cross-union.html">← Глава 2.1 FULL и CROSS JOIN, UNION</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-21-full-и-cross-join-union">Решения к узлу 2.1 «FULL и CROSS JOIN, UNION»</h1>
+<p>Глава 2.1 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#218-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">2.1.8</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>строк</code> = 16 — по строке на дрона; это то же внутреннее соединение.</p>
+<pre><code class="language-sql">SELECT count(*) AS "строк"
+FROM hubs AS h
+CROSS JOIN drones AS d
+WHERE d.hub_id = h.hub_id;</code></pre>
+<pre><code class="language-text">+-------+
+| строк |
++-------+
+|    16 |
++-------+</code></pre>
+<p><code>CROSS JOIN</code> строит все сочетания хабов и дронов, а <code>WHERE</code> оставляет из них
+только пары, где дрон приписан к хабу. Каждый дрон приписан ровно к одному
+хабу, поэтому пар столько же, сколько дронов. Это запись через запятую
+из раздела <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#214-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B7%D0%B0%D0%BF%D1%8F%D1%82%D1%83%D1%8E-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%B8%D0%B5">2.1.4</a>, только со словом <code>CROSS JOIN</code>: условие связи в <code>WHERE</code>
+делает из декартова произведения внутреннее соединение, и <code>JOIN … ON</code> с тем
+же условием даст то же число. Без <code>WHERE</code> осталось бы произведение целиком:</p>
+<pre><code class="language-sql">SELECT count(*) AS "строк"
+FROM hubs AS h
+CROSS JOIN drones AS d;</code></pre>
+<pre><code class="language-text">+-------+
+| строк |
++-------+
+|   144 |
++-------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#214-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B7%D0%B0%D0%BF%D1%8F%D1%82%D1%83%D1%8E-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%B8%D0%B5">2.1.4</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: сервер ответит кодом <code>42703</code>: колонки <code>town</code> у результата <code>UNION</code> нет.</p>
+<pre><code class="language-sql">SELECT city FROM hubs
+UNION
+SELECT city AS town FROM clients
+ORDER BY town;</code></pre>
+<pre><code class="language-text">ERROR:  42703: column "town" does not exist
+LINE 4: ORDER BY town;
+                 ^
+DETAIL:  There is a column named "town" in table "*SELECT* 2", but it cannot be referenced from this part of the query.</code></pre>
+<p>Колонки результата операции над множествами получают имена из первого
+запроса (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#217-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.1.7</a>), а <code>ORDER BY</code> в конце сортирует весь результат, а не
+второй запрос. У результата одна колонка — <code>city</code>; псевдоним <code>town</code> остался
+внутри второго запроса, о чём и говорит строка <code>DETAIL</code>. Сортируют по имени
+из первого запроса:</p>
+<pre><code class="language-sql">SELECT city FROM hubs
+UNION
+SELECT city AS town FROM clients
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------------+
+|      city       |
++-----------------+
+| Екатеринбург    |
+| Москва          |
+| Новосибирск     |
+| Санкт-Петербург |
++-----------------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#216-%D0%BE%D0%BF%D0%B5%D1%80%D0%B0%D1%86%D0%B8%D0%B8-%D0%BD%D0%B0%D0%B4-%D0%BC%D0%BD%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B0%D0%BC%D0%B8">2.1.6</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>строк</code> = 402, <code>с дроном</code> = 346, <code>с доставкой</code> = 401.</p>
+<pre><code class="language-sql">SELECT count(*)              AS "строк",
+       count(d.drone_id)     AS "с дроном",
+       count(dl.delivery_id) AS "с доставкой"
+FROM drones AS d
+FULL JOIN deliveries AS dl ON dl.drone_id = d.drone_id;</code></pre>
+<pre><code class="language-text">+-------+----------+-------------+
+| строк | с дроном | с доставкой |
++-------+----------+-------------+
+|   402 |      346 |         401 |
++-------+----------+-------------+</code></pre>
+<p><code>count(*)</code> считает строки соединения, а счёт колонки пропускает пустые
+значения — то же правило, что после <code>LEFT JOIN</code> в узле <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>. Разность
+со вторым счётом — доставки курьеров: у них пустой <code>drone_id</code>, и пары-дрона
+нет. Разность с третьим — дрон, который ни разу не летал (раздел <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#212-full-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%BE%D0%B1%D0%B5-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D1%8B">2.1.2</a>):
+у его строки пуста вся правая часть. Перечитать: узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: нужен <code>FULL JOIN</code> с отбором непарных строк; клиентов без подписки 280,
+подписок без клиента 0: ссылка на таблицу клиентов не даст записать подписку
+несуществующему клиенту.</p>
+<p>Сверка двух источников — это приём из раздела <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#212-full-join-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%BE%D0%B1%D0%B5-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D1%8B">2.1.2</a>: <code>FULL JOIN</code> и отбор
+только непарных строк. Левая часть — клиенты, у которых не нашлось подписки,
+правая — подписки, у которых не нашлось клиента. Правая часть заведомо пуста:
+по схеме колонка <code>subscriptions.client_id</code> обязательна к заполнению и ссылается
+на таблицу <code>clients</code>, то есть подписка без существующего клиента в таблицу
+просто не попадёт — сервер её отвергнет ещё при вставке. Остаются только
+клиенты без подписок, и здесь хватило бы <code>LEFT JOIN</code>; <code>FULL JOIN</code> не вредит,
+но и не добавляет строк.</p>
+<p>Клиентов без подписки много, поэтому список покажем началом, а сверку целиком
+подведём подсчётом. Сортировка здесь <code>NULLS FIRST</code>: подписки без клиента, будь
+они, встали бы в самое начало, и <code>LIMIT</code> их бы не спрятал.</p>
+<pre><code class="language-sql">SELECT c.client_id, c.display_name, s.subscription_id, s.plan
+FROM clients AS c
+FULL JOIN subscriptions AS s ON s.client_id = c.client_id
+WHERE c.client_id IS NULL OR s.subscription_id IS NULL
+ORDER BY c.client_id NULLS FIRST, s.subscription_id
+LIMIT 10;</code></pre>
+<pre><code class="language-text">+-----------+---------------+-----------------+------+
+| client_id | display_name  | subscription_id | plan |
++-----------+---------------+-----------------+------+
+|         3 | Вера Ильина   |                 |      |
+|         6 | Егор Павлов   |                 |      |
+|         9 | Ксения Рыбак  |                 |      |
+|        12 | Никита Седов  |                 |      |
+|        16 | Семён Дроздов |                 |      |
+|        17 | Тамара Ежова  |                 |      |
+|        19 | Фаина Лещенко |                 |      |
+|        20 | Харитон Мазур |                 |      |
+|        22 | Чеслав Радов  |                 |      |
+|        25 | Юрий Бекетов  |                 |      |
++-----------+---------------+-----------------+------+</code></pre>
+<p>В строке сверки заполнена ровно одна сторона, поэтому <code>count</code> по колонке
+каждой стороны считает её непарные строки — приём <code>count(колонка)</code> из раздела
+<a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>:</p>
+<pre><code class="language-sql">SELECT count(c.client_id)       AS "клиентов без подписки",
+       count(s.subscription_id) AS "подписок без клиента"
+FROM clients AS c
+FULL JOIN subscriptions AS s ON s.client_id = c.client_id
+WHERE c.client_id IS NULL OR s.subscription_id IS NULL;</code></pre>
+<pre><code class="language-text">+-----------------------+----------------------+
+| клиентов без подписки | подписок без клиента |
++-----------------------+----------------------+
+|                   280 |                    0 |
++-----------------------+----------------------+</code></pre>
+<p>Двести восемьдесят клиентов без подписки и ни одной подписки без клиента —
+ссылка на таблицу клиентов сделала свою работу.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: 39 — тринадцать категорий на три уровня; <code>CROSS JOIN</code> сочетает каждую
+категорию с каждым уровнем.</p>
+<p>Сетка строится так же, как сетка дежурств в разделе <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#213-cross-join-%D0%B2%D1%81%D0%B5-%D1%81%D0%BE%D1%87%D0%B5%D1%82%D0%B0%D0%BD%D0%B8%D1%8F">2.1.3</a>: таблица категорий
+<code>CROSS JOIN</code> с тремя строками из <code>VALUES</code>. Категорий в каталоге тринадцать,
+уровней три, значит ожидаем 13 × 3 = 39 строк. Печатать все тридцать девять
+незачем — ниже начало сетки и её размер.</p>
+<pre><code class="language-sql">SELECT mc.code AS категория, t.tier AS уровень
+FROM module_categories AS mc
+CROSS JOIN (VALUES ('basic'), ('plus'), ('premium')) AS t(tier)
+ORDER BY mc.code, t.tier
+LIMIT 6;</code></pre>
+<pre><code class="language-text">+------------+---------+
+| категория  | уровень |
++------------+---------+
+| gear       | basic   |
+| gear       | plus    |
+| gear       | premium |
+| gear-mount | basic   |
+| gear-mount | plus    |
+| gear-mount | premium |
++------------+---------+</code></pre>
+<pre><code class="language-sql">SELECT count(*)
+FROM module_categories AS mc
+CROSS JOIN (VALUES ('basic'), ('plus'), ('premium')) AS t(tier);</code></pre>
+<pre><code class="language-text">+-------+
+| count |
++-------+
+|    39 |
++-------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: «Алексей Ветров», директор, остаётся в выдаче с пустой колонкой
+руководителя: <code>LEFT JOIN</code> сохраняет строку без пары.</p>
+<p>Запрос раздела <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#215-%D1%81%D0%B0%D0%BC%D0%BE%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D1%81-%D1%81%D0%B0%D0%BC%D0%BE%D0%B9-%D1%81%D0%BE%D0%B1%D0%BE%D0%B9">2.1.5</a> теряет директора по двум причинам. Отбор
+<code>WHERE e.hub_id = 2</code> оставляет только второй хаб, а директор числится
+в первом. И даже без отбора внутреннее соединение отбросило бы его: у директора
+<code>manager_id</code> пуст, и пары для него нет. Поэтому отбор по хабу снимаем, а <code>JOIN</code>
+меняем на <code>LEFT JOIN</code>: сохраняются все сотрудники, а для директора колонка
+руководителя остаётся пустой — <code>NULL</code>, потому что справа для него ничего не
+нашлось.</p>
+<pre><code class="language-sql">SELECT e.full_name AS сотрудник,
+       e.role      AS роль,
+       b.full_name AS руководитель
+FROM employees AS e
+LEFT JOIN employees AS b ON b.employee_id = e.manager_id
+ORDER BY e.employee_id;</code></pre>
+<pre><code class="language-text">+----------------------+-------------+----------------------+
+|      сотрудник       |    роль     |     руководитель     |
++----------------------+-------------+----------------------+
+| Алексей Ветров       | director    |                      |
+| Ирина Соколова       | hub_manager | Алексей Ветров       |
+| Дмитрий Кайдановский | hub_manager | Алексей Ветров       |
+| Марина Плетнёва      | hub_manager | Алексей Ветров       |
+| Тимур Сагдеев        | hub_manager | Алексей Ветров       |
+| Ольга Бересклет      | hub_manager | Алексей Ветров       |
+| Никита Гурьев        | dispatcher  | Ирина Соколова       |
+| Полина Астахова      | dispatcher  | Ирина Соколова       |
+| Роман Ильчук         | engineer    | Ирина Соколова       |
+| Виктория Лазарева    | dispatcher  | Дмитрий Кайдановский |
+| Артём Погодин        | engineer    | Дмитрий Кайдановский |
+| Ксения Мирошник      | dispatcher  | Дмитрий Кайдановский |
+| Егор Чагин           | engineer    | Марина Плетнёва      |
+| Алина Ветрова        | dispatcher  | Марина Плетнёва      |
+| Павел Ждан           | engineer    | Тимур Сагдеев        |
+| Лада Немирова        | dispatcher  | Тимур Сагдеев        |
+| Станислав Хмель      | engineer    | Ольга Бересклет      |
+| Григорий Осипов      | courier     | Ирина Соколова       |
+| Наталья Ким          | courier     | Дмитрий Кайдановский |
+| Валентин Сурок       | courier     | Марина Плетнёва      |
+| Юлия Тарханова       | courier     | Ольга Бересклет      |
+| Светлана Ремез       | analyst     | Алексей Ветров       |
++----------------------+-------------+----------------------+</code></pre>
+<p>Все двадцать два сотрудника на месте; первая строка — директор с пустым
+руководителем.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: заказов 439, заказчиков среди них 141, подписок и подписчиков по 20;
+<code>UNION ALL</code> складывает строки — четыреста пятьдесят девять, а <code>UNION</code> оставляет
+каждого клиента один раз — сто сорок четыре, потому что семнадцать клиентов есть
+в обоих списках.</p>
+<p>«Хоть раз заказывал или оформлял подписку» — объединение двух наборов
+идентификаторов, и <code>UNION</code> сам убирает повторы: клиент с десятью заказами
+и подпиской встретится один раз. Список длинный, ниже его начало.</p>
+<pre><code class="language-sql">SELECT client_id FROM orders
+UNION
+SELECT client_id FROM subscriptions
+ORDER BY client_id
+LIMIT 10;</code></pre>
+<pre><code class="language-text">+-----------+
+| client_id |
++-----------+
+|         1 |
+|         2 |
+|         3 |
+|         4 |
+|         5 |
+|         6 |
+|         7 |
+|         8 |
+|         9 |
+|        10 |
++-----------+</code></pre>
+<p>Сколько в нём строк, выведем из двух подсчётов. Для каждой таблицы посчитаем
+строки и различных клиентов: <code>count(DISTINCT client_id)</code> из узла <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a> считает
+каждое значение один раз.</p>
+<pre><code class="language-sql">SELECT count(*) AS "строк", count(DISTINCT client_id) AS "клиентов"
+FROM orders;</code></pre>
+<pre><code class="language-text">+-------+----------+
+| строк | клиентов |
++-------+----------+
+|   439 |      141 |
++-------+----------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "строк", count(DISTINCT client_id) AS "клиентов"
+FROM subscriptions;</code></pre>
+<pre><code class="language-text">+-------+----------+
+| строк | клиентов |
++-------+----------+
+|    20 |       20 |
++-------+----------+</code></pre>
+<p>Заказчиков 141, подписчиков 20, и семнадцать клиентов есть в обоих списках —
+это пересечение из раздела <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#216-%D0%BE%D0%BF%D0%B5%D1%80%D0%B0%D1%86%D0%B8%D0%B8-%D0%BD%D0%B0%D0%B4-%D0%BC%D0%BD%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B0%D0%BC%D0%B8">2.1.6</a>. <code>UNION</code> оставляет каждого клиента один раз:
+141 + 20 − 17 = 144 строки. С <code>UNION ALL</code> повторы не убираются, и результат —
+просто все строки первого запроса плюс все строки второго, по строке на каждый
+заказ и на каждую подписку: 439 + 20 = 459 строк, из которых уникальных
+значений только сто сорок четыре — клиент повторяется столько раз, сколько
+у него заказов и подписок.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: клиенты 27, 31 и 35: подписка есть, а заказов нет ни одного.</p>
+<p>Зеркало примера из раздела <a class="xref" href="../book/2-sql/2.1-full-cross-union.html#216-%D0%BE%D0%BF%D0%B5%D1%80%D0%B0%D1%86%D0%B8%D0%B8-%D0%BD%D0%B0%D0%B4-%D0%BC%D0%BD%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B0%D0%BC%D0%B8">2.1.6</a>: там были постоянные заказчики без подписки,
+здесь — подписчики без заказов. Меняем таблицы местами вокруг <code>EXCEPT</code>, а порог
+по числу заказов не нужен: ищем тех, у кого нет ни одного.</p>
+<pre><code class="language-sql">SELECT client_id FROM subscriptions
+EXCEPT
+SELECT client_id FROM orders
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+
+| client_id |
++-----------+
+|        27 |
+|        31 |
+|        35 |
++-----------+</code></pre>
+<p>Три подписчика ни разу не заказывали. Клиенты 29 и 34 тоже подписаны, но
+в список не попали: у каждого есть заказ, пусть и отменённый, а <code>EXCEPT</code>
+сравнивает номера клиентов, не статусы заказов. Заметьте, что в главе тот же
+оператор с обратным порядком таблиц дал совсем других клиентов — это и есть
+несимметричность <code>EXCEPT</code>.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: те же 27, 31 и 35; лучше читается <code>EXCEPT</code>: он говорит буквально, кто
+есть в одном списке и нет в другом, а соединению нужны <code>DISTINCT</code> и проверка
+пустоты справа.</p>
+<p>Через соединение: берём подписки, слева присоединяем заказы того же клиента
+и оставляем строки, для которых заказа не нашлось. Одна тонкость: соединение
+даёт по строке на каждую подписку, а не на клиента, поэтому нужен <code>DISTINCT</code> —
+иначе клиент с двумя подписками появится дважды. <code>EXCEPT</code> убирает повторы сам.</p>
+<pre><code class="language-sql">SELECT DISTINCT s.client_id
+FROM subscriptions AS s
+LEFT JOIN orders AS o ON o.client_id = s.client_id
+WHERE o.order_id IS NULL
+ORDER BY s.client_id;</code></pre>
+<pre><code class="language-text">+-----------+
+| client_id |
++-----------+
+|        27 |
+|        31 |
+|        35 |
++-----------+</code></pre>
+<p>Результат тот же. Читается лучше <code>EXCEPT</code>: вопрос «кто есть в одном списке,
+но не в другом» он выражает буквально, без псевдонимов, условия связи и
+проверки на <code>NULL</code>, смысл которой нужно объяснять. Вариант с соединением
+выигрывает, когда в выдаче нужны колонки из обеих таблиц: <code>EXCEPT</code> работает
+с целыми строками, и добавить к идентификатору, скажем, тариф подписки в нём
+уже не получится.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: 312 — 24 модуля на 13 категорий: без <code>WHERE</code> каждый модуль встаёт в пару
+с каждой категорией.</p>
+<p>Без <code>WHERE</code> исчезает и связь между таблицами, и отбор по поколению, и запрос
+становится декартовым произведением: каждый модуль с каждой категорией. Строк
+будет столько, сколько модулей, умножить на число категорий.</p>
+<pre><code class="language-sql">SELECT count(*)
+FROM neuromodules AS m
+CROSS JOIN module_categories AS c;</code></pre>
+<pre><code class="language-text">+-------+
+| count |
++-------+
+|   312 |
++-------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) FROM neuromodules;</code></pre>
+<pre><code class="language-text">+-------+
+| count |
++-------+
+|    24 |
++-------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) FROM module_categories;</code></pre>
+<pre><code class="language-text">+-------+
+| count |
++-------+
+|    13 |
++-------+</code></pre>
+<p>Двадцать четыре модуля на тринадцать категорий — 312 строк, из которых
+осмысленных пар только двадцать четыре, по одной на модуль. Именно так
+выглядит забытое условие связи в записи через запятую: ошибки нет, результат
+есть, и он неверный.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/2-sql/2.1-full-cross-union.html">← Глава 2.1 FULL и CROSS JOIN, UNION</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

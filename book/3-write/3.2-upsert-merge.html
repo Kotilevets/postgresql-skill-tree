@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.2 Вставить или обновить: UPSERT и MERGE — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="3.1-dml.html">← 3.1 Изменение данных</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.2.html">Решения задач</a> <a class="next" href="3.3-ddl.html">3.3 Структура →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2020">Тикет MER-2020</a></li>
+<li><a href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1 ON CONFLICT: вставить или обновить</a></li>
+<li><a href="#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2 MERGE: сверка источника с таблицей</a></li>
+<li><a href="#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3 Разбор ошибок</a></li>
+<li><a href="#324-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.2.4 Уборка</a></li>
+<li><a href="#325-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.2.5 Проверьте себя</a></li>
+<li><a href="#326-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">3.2.6 Задачи</a></li>
+<li><a href="#327-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">3.2.7 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="32-вставить-или-обновить-upsert-и-merge">3.2 Вставить или обновить: UPSERT и MERGE</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 3 · Изменение данных и структура → <strong>3.2</strong><br>
+<strong>Требует:</strong> <a href="3.1-dml.html">3.1</a><br>
+<strong>Открывает:</strong> <a href="3.3-ddl.html">3.3</a> Структура<br>
+<strong>Навыки узла:</strong> <code>INSERT … ON CONFLICT</code> (UPSERT) · <code>DO NOTHING</code> · <code>DO UPDATE</code> ·
+<code>EXCLUDED</code> · <code>MERGE</code> · <code>WHEN MATCHED</code> · <code>WHEN NOT MATCHED BY SOURCE</code> ·
+<code>merge_action()</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2020">Тикет MER-2020</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2020
+ОТ:         Отдел закупок
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  высокий
+
+Поставщики присылают прайс-листы каждый день. Часть позиций в них
+уже есть в каталоге, часть новые, и сервис загрузки падает на первом
+же знакомом артикуле: дубликат. Нужно:
+  — загружать прайс одной командой: новые позиции добавлять,
+    у известных обновлять цену и остаток;
+  — видеть в отчёте загрузки, что добавлено, а что обновлено;
+  — по полному списку поставщика снимать с поставки позиции,
+    которых в списке больше нет.
+
+Повторная загрузка того же прайса не должна плодить дубли.</code></pre>
+<p>Узел <a class="xref" href="3.1-dml.html">3.1</a> разобрал команды, у каждой из которых одно действие: вставить,
+изменить, удалить. Прайс поставщика требует двух сразу — строку, которой в
+каталоге нет, вставить, а ту, что есть, обновить, — и заранее неизвестно, какая
+строка какая. Обычный <code>INSERT</code> на знакомом артикуле падает с кодом <code>23505</code>
+(раздел <a class="xref" href="3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>), а проверка «есть ли такой артикул» отдельным запросом перед
+каждой вставкой — это лишний обмен с сервером на каждую строку и промежуток, в
+который успеет вклиниться чужая вставка того же артикула. В PostgreSQL для этого
+есть две команды: <code>INSERT … ON CONFLICT</code> и <code>MERGE</code>.</p>
+<h2 id="321-on-conflict-вставить-или-обновить">3.2.1 ON CONFLICT: вставить или обновить</h2>
+<p>Начнём с первого требования тикета: загружать прайс одной командой. Колонка
+<code>article</code> объявлена уникальной, и строка прайса с артикулом, который в каталоге
+уже есть, для сервера — конфликт. Конструкция <code>ON CONFLICT</code> описывает, что при
+нём делать. Вариант первый — не делать ничего:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES
+    (2, 'NM-1001', 'Синапс-3 Базовый (повтор)', 3, 39900.00, 10, true, '2026-08-01')
+ON CONFLICT (article) DO NOTHING
+RETURNING module_id, article;</code></pre>
+<pre><code class="language-text">+-----------+---------+
+| module_id | article |
++-----------+---------+
++-----------+---------+</code></pre>
+<p>Ноль строк: артикул <code>NM-1001</code> уже занят, вставка пропущена, ошибки нет.
+<code>RETURNING</code> вернул пустоту, потому что затронутых строк не было.</p>
+<p>Вариант второй — обновить существующую строку. Это и есть то, что нужно
+сервису загрузки. Сначала посмотрим обе позиции прайса в каталоге — пока там
+только одна:</p>
+<pre><code class="language-sql">SELECT article, title, price, stock_qty
+FROM neuromodules
+WHERE article IN ('NM-1001', 'NM-9999')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+----------+-----------+
+| article |      title       |  price   | stock_qty |
++---------+------------------+----------+-----------+
+| NM-1001 | Синапс-3 Базовый | 38900.00 |       142 |
++---------+------------------+----------+-----------+</code></pre>
+<p>Загружаем:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES
+    (2, 'NM-1001', 'Синапс-3 Базовый', 3, 41500.00, 200, true, '2024-03-12'),
+    (2, 'NM-9999', 'Синапс-5 Новинка', 5,  61000.00,  30, false, '2026-08-22')
+ON CONFLICT (article) DO UPDATE
+SET price = EXCLUDED.price,
+    stock_qty = EXCLUDED.stock_qty;</code></pre>
+<p>После — одна строка обновлена, одна добавлена:</p>
+<pre><code class="language-sql">SELECT article, title, price, stock_qty
+FROM neuromodules
+WHERE article IN ('NM-1001', 'NM-9999')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+----------+-----------+
+| article |      title       |  price   | stock_qty |
++---------+------------------+----------+-----------+
+| NM-1001 | Синапс-3 Базовый | 41500.00 |       200 |
+| NM-9999 | Синапс-5 Новинка | 61000.00 |        30 |
++---------+------------------+----------+-----------+</code></pre>
+<p>Одной командой: существующий артикул получил новую цену и остаток, новый —
+добавился. Сервис больше не падает.</p>
+<p>Разберём три детали.</p>
+<p><code>ON CONFLICT (article)</code> называет <strong>колонку, по которой проверяется конфликт</strong>.
+Указать можно только колонку с ограничением уникальности — иначе серверу не по
+чему определять совпадение. У нас таких колонок в <code>neuromodules</code> две:
+<code>module_id</code> и <code>article</code>.</p>
+<p><code>EXCLUDED</code> — это псевдотаблица со строкой, <strong>которую пытались вставить</strong>.
+<code>EXCLUDED.price</code> — цена из прайс-листа. Цену, лежащую в базе сейчас, нужно
+называть с именем таблицы — <code>neuromodules.price</code>: в этом месте серверу видны
+сразу две строки, существующая и предложенная, и голое <code>price</code> справа от <code>=</code>
+он отвергнет как неоднозначное (ошибка <code>42702</code>). Слева от <code>=</code> колонка,
+наоборот, пишется без префикса. Отсюда полезный приём: <code>SET stock_qty = neuromodules.stock_qty + EXCLUDED.stock_qty</code> не заменит остаток, а прибавит
+поставку к имеющемуся.</p>
+<p>Третья деталь — что загрузка сделала с каждой строкой: в отчёт сервиса идёт,
+какие позиции прайса новые, а какие обновили существующие. На следующий день
+прайс приходит снова — <code>NM-9999</code> подешевел, появился <code>NM-1004</code>:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES
+    (2, 'NM-9999', 'Синапс-5 Новинка', 5, 59000.00, 30, false, '2026-08-22'),
+    (2, 'NM-1004', 'Синапс-5 Лайт',    5, 44000.00, 50, false, '2026-08-24')
+ON CONFLICT (article) DO UPDATE
+SET price = EXCLUDED.price,
+    stock_qty = EXCLUDED.stock_qty
+RETURNING article, old.price AS было, new.price AS стало,
+          old.article IS NULL AS вставлена;</code></pre>
+<pre><code class="language-text">+---------+----------+----------+-----------+
+| article |   было   |  стало   | вставлена |
++---------+----------+----------+-----------+
+| NM-9999 | 61000.00 | 59000.00 | f         |
+| NM-1004 |          | 44000.00 | t         |
++---------+----------+----------+-----------+</code></pre>
+<p>Для строки, ушедшей в <code>DO UPDATE</code>, <code>old</code> — версия, которая уже лежала
+в таблице (приставки — из раздела <a class="xref" href="3.1-dml.html#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a>); у вставленной прежней версии нет.
+Отсюда флаг <code>old.article IS NULL</code>: колонку для него берут ту, по которой ищется
+конфликт, — у найденной строки она заведомо заполнена.</p>
+<h2 id="322-merge-сверка-источника-с-таблицей">3.2.2 MERGE: сверка источника с таблицей</h2>
+<p><code>ON CONFLICT</code> — расширение PostgreSQL, а в стандарте SQL ту же задачу решает
+<code>MERGE</code>. Он не пробует вставку с запасным путём на случай конфликта, а сверяет
+источник с таблицей и для каждой строки выбирает ветку по тому, нашлась ли ей
+пара. Так закрывается и третье требование тикета. Поставщик креплений прислал
+полный список того, что у него есть: позиции из каталога обновляются, новые
+добавляются, а позиция креплений, которой в списке нет, снята с поставки, и её
+остаток обнуляется:</p>
+<pre><code class="language-sql">MERGE INTO neuromodules AS n
+USING (VALUES ('NM-9001', 'Крепление КР-2 Затылочное', 4900.00, 600),
+              ('NM-9003', 'Крепление КР-7 Лобное',     7400.00, 120))
+      AS f(article, title, price, stock_qty)
+ON n.article = f.article
+WHEN MATCHED THEN
+    UPDATE SET price = f.price, stock_qty = f.stock_qty
+WHEN NOT MATCHED THEN
+    INSERT (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+    VALUES (13, f.article, f.title, 3, f.price, f.stock_qty, true, '2026-08-24')
+WHEN NOT MATCHED BY SOURCE AND n.category_id = 13 THEN
+    UPDATE SET stock_qty = 0
+RETURNING merge_action() AS действие, n.article,
+          old.stock_qty AS было, new.stock_qty AS стало;</code></pre>
+<pre><code class="language-text">+----------+---------+------+-------+
+| действие | article | было | стало |
++----------+---------+------+-------+
+| UPDATE   | NM-9001 |  640 |   600 |
+| UPDATE   | NM-9002 |  415 |     0 |
+| INSERT   | NM-9003 |      |   120 |
++----------+---------+------+-------+</code></pre>
+<p><code>USING</code> называет источник — здесь список значений с псевдонимом и именами
+колонок, как у <code>generate_series</code> в разделе <a class="xref" href="3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>; источником может быть
+и таблица. <code>ON</code> — условие, по которому строка источника ищет пару. Ветка
+<code>WHEN MATCHED</code> срабатывает, когда пара нашлась, <code>WHEN NOT MATCHED</code> — когда
+у строки источника пары нет (имя таблицы после <code>INSERT</code> не пишут: оно уже
+названо), <code>WHEN NOT MATCHED BY SOURCE</code> — когда пары нет у строки таблицы.
+Ветки <code>WHEN MATCHED</code> и <code>WHEN NOT MATCHED BY SOURCE</code> могут и удалить строку —
+<code>THEN DELETE</code>; у ветки <code>WHEN NOT MATCHED</code> строки в таблице нет, и удалять ей
+нечего. К любой ветке можно дописать <code>AND условие</code>, как у третьей в примере:
+ветка сработает, только если оно истинно, а строка, для которой не сработала
+ни одна ветка, остаётся нетронутой и в <code>RETURNING</code> не попадает.
+<code>merge_action()</code> в <code>RETURNING</code> называет, что сделано: <code>INSERT</code>,
+<code>UPDATE</code> или <code>DELETE</code>.</p>
+<p>Рисунок 1 раскладывает этот <code>MERGE</code> по веткам. Строка источника <code>NM-9001</code> нашла
+пару в таблице и ушла в <code>WHEN MATCHED</code>; у <code>NM-9003</code> пары в таблице нет — это
+<code>WHEN NOT MATCHED</code>; у крепления <code>NM-9002</code> нет пары в источнике — это
+<code>WHEN NOT MATCHED BY SOURCE</code>. Действия и остатки на рисунке — из отчёта
+<code>RETURNING</code> выше.</p>
+<figure><a href="../img/upsert-merge-branches.svg"><img src="../img/upsert-merge-branches.svg" alt="Источник f и таблица neuromodules; WHEN MATCHED обновляет NM-9001, WHEN NOT MATCHED вставляет NM-9003, WHEN NOT MATCHED BY SOURCE обнуляет остаток NM-9002"></a><figcaption>Рисунок 1. Три ветки MERGE: пара нашлась, нет пары у строки источника, нет пары у строки таблицы.</figcaption></figure>
+<p>Строка <code>NM-9002</code> в ответе, хотя поставщик её не присылал: её тронула третья
+ветка, и в ней ошибаются чаще всего. Без <code>AND n.category_id = 13</code> пары
+в источнике нет у всех позиций каталога, кроме <code>NM-9001</code>, и нулевой остаток
+получил бы весь остальной каталог. Стоит <code>NM-9002</code> между строками списка
+потому, что порядок строк в отчёте <code>RETURNING</code> не обещан: сервер отдаёт их
+в том порядке, в каком обработал.</p>
+<p>Главное отличие от <code>ON CONFLICT</code> — не в синтаксисе. Если другой запрос в тот же
+момент вставляет тот же артикул, <code>ON CONFLICT</code> дождётся его и обновит строку, а
+<code>MERGE</code> уже решил, что пары нет, идёт в ветку вставки и падает на уникальности с
+кодом <code>23505</code>. Поэтому загрузку, которую могут запустить два экземпляра сервиса
+сразу, пишут через <code>ON CONFLICT</code>, а <code>MERGE</code> берут ради третьей ветки или
+переносимости на другие СУБД. Саму гонку на двух одновременных сеансах
+показывает узел <a class="xref" href="../7-dev/7.4-robust-crud.html">7.4</a> части «Разработка приложений» (<a class="xref" href="../7-dev/7.4-robust-crud.html#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>), а загрузку журнала
+окнами — с веткой <code>BY SOURCE</code> в границах окна и отчётом по <code>merge_action()</code> —
+узел <a class="xref" href="../6-data/6.7-etl.html">6.7</a> части «Инженерия данных» (<a class="xref" href="../6-data/6.7-etl.html#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>).</p>
+<h2 id="323-разбор-ошибок">3.2.3 Разбор ошибок</h2>
+<p>Четыре отказа, на которые натыкаются, когда пишут загрузку впервые. Во всех
+четырёх команда отменяется целиком: каталог остаётся прежним, даже если часть
+строк сервер успел обработать.</p>
+<p><strong>Конфликт по колонке без уникальности.</strong> Артикул в каталоге уникален, а
+название — нет: две позиции вправе называться одинаково.</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES (2, 'NM-1005', 'Синапс-3 Базовый', 3, 39900.00, 10, true, '2026-08-01')
+ON CONFLICT (title) DO NOTHING;</code></pre>
+<pre><code class="language-text">ERROR:  42P10: there is no unique or exclusion constraint matching the ON CONFLICT specification</code></pre>
+<p>Код <code>42P10</code>. Сервер не нашёл ограничения уникальности, которое совпадало бы со
+списком в скобках, и ему не по чему решить, что две строки «совпали». Список
+должен ровно совпадать с колонками какого-то ограничения уникальности. Если
+уникальна не одна колонка, а сочетание нескольких, в скобках перечисляют их все:
+одна колонка из пары не подойдёт. Ограничения уникальности перечислены в
+описании таблицы, в списке <code>Indexes</code>. У позиций заказов, например, уникален не
+модуль, а пара «заказ и модуль»:</p>
+<pre><code class="language-text">meridian=# \d order_items
+Indexes:
+    "order_items_pkey" PRIMARY KEY, btree (order_item_id)
+    "order_items_module_id_idx" btree (module_id)
+    "order_items_order_id_idx" btree (order_id)
+    "order_items_order_module_uniq" UNIQUE CONSTRAINT, btree (order_id, module_id)</code></pre>
+<p>Для конфликта годятся только строки с пометкой уникальности — здесь это
+первичный ключ и ограничение уникальности. Две средние строки ничего не обещают:
+и <code>module_id</code>, и <code>order_id</code> по отдельности повторяются сколько угодно раз.
+Значит, для <code>order_items</code> подходят <code>ON CONFLICT (order_item_id)</code> и
+<code>ON CONFLICT (order_id, module_id)</code>, а <code>ON CONFLICT (module_id)</code> получит тот же
+<code>42P10</code>.</p>
+<p><strong>Неоднозначная колонка в <code>DO UPDATE</code>.</strong> Прибавить поставку к остатку хочется
+самой короткой записью:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES (2, 'NM-1001', 'Синапс-3 Базовый', 3, 41500.00, 60, true, '2024-03-12')
+ON CONFLICT (article) DO UPDATE
+SET stock_qty = stock_qty + EXCLUDED.stock_qty;</code></pre>
+<pre><code class="language-text">ERROR:  42702: column reference "stock_qty" is ambiguous
+LINE 5: SET stock_qty = stock_qty + EXCLUDED.stock_qty;
+                        ^</code></pre>
+<p>Код <code>42702</code>, и стрелка указывает на место. Справа от <code>=</code> серверу видны две
+строки — лежащая в таблице и предложенная, — и голое <code>stock_qty</code> может значить
+любую из них. Лежащую строку называют именем таблицы, <code>neuromodules.stock_qty</code>,
+предложенную — <code>EXCLUDED.stock_qty</code> (раздел <a class="xref" href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>). Слева от <code>=</code> вопроса нет:
+там может стоять только колонка изменяемой таблицы.</p>
+<p><strong>Одна строка дважды в одной команде.</strong> В прайсе <code>NM-1001</code> встретился дважды:
+поставщик дописал в конец строку с исправленной ценой.</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES
+    (2, 'NM-1001', 'Синапс-3 Базовый', 3, 41500.00, 200, true, '2024-03-12'),
+    (2, 'NM-1001', 'Синапс-3 Базовый', 3, 40900.00, 200, true, '2024-03-12')
+ON CONFLICT (article) DO UPDATE
+SET price = EXCLUDED.price;</code></pre>
+<pre><code class="language-text">ERROR:  21000: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT:  Ensure that no rows proposed for insertion within the same command have duplicate constrained values.</code></pre>
+<p>Код <code>21000</code>. Первая строка прайса нашла <code>NM-1001</code> и обновила её, вторая нашла ту
+же строку снова. Какая цена осталась бы в каталоге, зависело бы от порядка строк
+в прайсе, и сервер не выбирает, а отменяет всю команду. <code>MERGE</code> на таком
+источнике отвечает тем же кодом со своим текстом:</p>
+<pre><code class="language-sql">MERGE INTO neuromodules AS n
+USING (VALUES ('NM-9001', 4900.00), ('NM-9001', 4800.00)) AS f(article, price)
+ON n.article = f.article
+WHEN MATCHED THEN
+    UPDATE SET price = f.price;</code></pre>
+<pre><code class="language-text">ERROR:  21000: MERGE command cannot affect row a second time
+HINT:  Ensure that not more than one source row matches any one target row.</code></pre>
+<p>Подсказка в строке <code>HINT</code> и есть лекарство: в одной команде каждой строке
+таблицы должно соответствовать не больше одной строки источника, поэтому повторы
+убирают из прайса до загрузки.</p>
+<h2 id="324-уборка">3.2.4 Уборка</h2>
+<p>После примеров каталог уже не тот, с которого вы начинали, и счётчик его
+идентификаторов ушёл вперёд. Вернём базу целиком из шаблона, как в разделе
+<a class="xref" href="3.1-dml.html#319-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.1.9</a>. <code>WITH (FORCE)</code> обрывает ваше окно <code>psql</code> — после команд подключитесь
+заново.</p>
+<pre><code class="language-bash">docker exec meridian-pg psql -U postgres -c "DROP DATABASE IF EXISTS meridian WITH (FORCE)"
+docker exec meridian-pg psql -U postgres -c "CREATE DATABASE meridian TEMPLATE meridian_tpl"</code></pre>
+<p>Без Docker те же две команды — вашим <code>psql</code> (раздел <a class="xref" href="3.1-dml.html#311-%D0%BF%D0%B5%D1%81%D0%BE%D1%87%D0%BD%D0%B8%D1%86%D0%B0-%D0%B8-%D0%BA%D0%B0%D0%BA-%D0%B5%D1%91-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C">3.1.1</a>).</p>
+<h2 id="325-проверьте-себя">3.2.5 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/3.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Поставщик креплений из раздела <a class="xref" href="#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a> прислал новый полный
+список, и в нём одна строка — <code>NM-9001</code>. Запрос ниже ищет строки каталога,
+у которых в таком источнике нет пары, — те, что достались бы ветке
+<code>WHEN NOT MATCHED BY SOURCE</code>, — и делит их на крепления (категория 13) и всё
+остальное. Предскажите обе строки результата: сколько позиций обнулила бы
+ветка с условием <code>AND n.category_id = 13</code> и сколько ещё — без него?</p>
+<pre><code class="language-sql">SELECT n.category_id = 13 AS mounts, count(*) AS no_pair
+FROM neuromodules AS n
+LEFT JOIN (VALUES ('NM-9001')) AS f(article) ON f.article = n.article
+WHERE f.article IS NULL
+GROUP BY n.category_id = 13
+ORDER BY mounts;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Перед загрузкой прайса закупки хотят увидеть, как изменятся
+цены: соединить прайс с каталогом и показать рядом старую цену и новую.
+Запрос ниже сервер отвергнет. Найдите ошибку: что серверу здесь неясно и чем
+это похоже на <code>EXCLUDED</code> в <code>DO UPDATE</code>?</p>
+<pre><code class="language-sql">SELECT article, n.price AS old_price, p.price AS new_price
+FROM neuromodules AS n
+JOIN (VALUES ('NM-1001', 41500.00), ('NM-1002', 52000.00)) AS p(article, price)
+  ON p.article = n.article;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Прайс ниже склеен из двух файлов поставщика. Предскажите, какие
+артикулы вернёт запрос и сколько раз встретился каждый. Какое правило узла <a class="xref" href="../1-core/1.5-group-by.html">1.5</a>
+отбирает здесь строки и почему загрузка этого прайса через
+<code>ON CONFLICT DO UPDATE</code> не прошла бы даже для строк без повторов?</p>
+<pre><code class="language-sql">SELECT article, count(*) AS copies, min(price) AS min_price, max(price) AS max_price
+FROM (VALUES ('NM-1001', 41500.00), ('NM-9001', 4900.00),
+             ('NM-1004', 44000.00), ('NM-1001', 40900.00),
+             ('NM-9001', 4900.00)) AS p(article, price)
+GROUP BY article
+HAVING count(*) &gt; 1
+ORDER BY article;</code></pre>
+<p><a href="../../solutions/3.2.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="326-задачи">3.2.6 Задачи</h2>
+<ol>
+<li>Напишите загрузку прайса, которая для существующих артикулов <strong>прибавляет</strong>
+поставку к остатку, а не заменяет его. Проверьте её на прайсе: <code>NM-1001</code> —
+60 штук по 41 500 ₽, <code>NM-1002</code> — 35 штук по 52 000 ₽ и новинка <code>NM-1099</code>
+«Синапс-4 Компакт» — 20 штук по 45 000 ₽ (категория 2, четвёртое
+поколение, с сертификатом, выпущена 22 августа 2026 года). Контроль:
+у <code>NM-1001</code> — 202; у <code>NM-1002</code> — 123.</li>
+<li>Сервис загрузки сделали осторожным: известные артикулы он пропускает
+через <code>ON CONFLICT DO NOTHING</code>, а отдел закупок хочет видеть в отчёте
+и добавленное, и пропущенное. Прайс: <code>NM-1003</code> «Синапс-4 Лайт» — 31 900 ₽,
+250 штук (выпущен 19 мая 2025 года), и новинки <code>NM-1097</code> «Синапс-4 Мини» —
+36 000 ₽, 25 штук, и <code>NM-1098</code> «Синапс-4 Макс» — 58 000 ₽, 15 штук
+(выпущены 22 августа 2026 года); у всех трёх категория 2, четвёртое
+поколение и сертификат. Загрузите прайс одной командой, которая сама
+покажет вставленное, а пропущенное найдите запросом: строки прайса,
+которых в каталоге нет с той же ценой и тем же остатком.</li>
+<li>Поставщик оптических модулей прислал полный список: <code>NM-4001</code> «Оптик-2
+Ночной» — 44 900 ₽, 80 штук; <code>NM-4002</code> «Оптик-3 Спектр» — 67 800 ₽,
+38 штук; новый <code>NM-4004</code> «Оптик-5 Панорама» — 112 000 ₽, 10 штук,
+пятое поколение, сертификата пока нет, выпущен 24 августа 2026 года.
+Приведите категорию «Зрение» в соответствие со списком одной командой:
+цена и остаток — из списка, новая позиция добавляется, а позиция, которой
+в списке нет, снимается с поставки с нулевым остатком. Позиции, по которым
+ничего не изменилось, не трогайте: отчёт команды должен показывать только
+сделанное. Контроль: 3 строки; у <code>NM-4003</code> — 0.</li>
+<li>Сайт магазина кладёт товар в корзину — в позиции заказа, который ещё не
+оплачен. Заказ 19 висит в статусе <code>created</code>, и клиент добавляет в него ещё
+два модуля <code>NM-1001</code> (номер в каталоге 1, цена 38 900 ₽) и один <code>NM-1003</code>
+(номер 3, цена 33 750 ₽). Модуль, который в заказе уже есть, получает
+прибавку к количеству, а цена позиции остаётся прежней; модуль, которого в
+заказе нет, становится новой позицией. Сделайте это одной командой и
+покажите, какой стала каждая затронутая позиция. Учтите: в одном заказе
+модуль встречается не больше одного раза — так записано в схеме, — а один
+модуль может лежать в любом числе разных заказов. Контроль: 2 строки;
+у позиции 37 — 5 и 35 010,00.</li>
+<li>Клиент поправил на сайте корзину заказа 59 (он тоже в статусе <code>created</code>), и
+сайт прислал её целиком: модуль 4 — одна штука по 184 900 ₽, модуль 15 — три
+штуки по 41 200 ₽, модуль 3 — две штуки по 33 750 ₽. Приведите позиции заказа
+в соответствие с корзиной одной командой: изменившееся количество обновить,
+новый модуль добавить позицией, а позицию, которой в корзине больше нет, из
+заказа удалить. Позиции, где ничего не изменилось, не трогайте, и покажите,
+что другие заказы команда не задела. Контроль: 3 строки; у модуля 17 —
+<code>DELETE</code>.</li>
+</ol>
+<h2 id="327-коротко">3.2.7 Коротко</h2>
+<ul>
+<li><code>ON CONFLICT (article) DO UPDATE</code> одной командой вставляет новые строки
+и обновляет найденные, <code>DO NOTHING</code> пропускает конфликтную (раздел <a class="xref" href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>).</li>
+<li>В скобках <code>ON CONFLICT</code> — колонки ограничения уникальности целиком, иначе
+сервер ответит <code>42P10</code> (разделы <a class="xref" href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+<li>В <code>DO UPDATE</code> предложенная строка — <code>EXCLUDED</code>, а лежащую называют с именем
+таблицы: голое имя справа от <code>=</code> сервер отвергнет кодом <code>42702</code> (разделы
+<a class="xref" href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+<li>Приставки <code>old</code> и <code>new</code> в <code>RETURNING</code> показывают строку до и после;
+вставленную выдаёт пустая колонка конфликта, <code>old.article IS NULL</code>
+(раздел <a class="xref" href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>).</li>
+<li><code>MERGE</code> выбирает ветку по паре: <code>WHEN MATCHED</code>, <code>WHEN NOT MATCHED</code> (пары нет
+у строки источника) или <code>WHEN NOT MATCHED BY SOURCE</code> (у строки таблицы; ветку
+сужают условием <code>AND</code>), а строку без ветки не трогает (раздел <a class="xref" href="#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>).</li>
+<li>Загрузку, которую могут запустить двое сразу, пишут через <code>ON CONFLICT</code>:
+он дождётся чужой вставки того же ключа, а <code>MERGE</code> упадёт на уникальности
+(разделы <a class="xref" href="#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>).</li>
+<li>Если две строки источника находят одну строку таблицы, <code>DO UPDATE</code> и <code>MERGE</code>
+отменяются целиком с кодом <code>21000</code>: повторы убирают заранее (раздел <a class="xref" href="#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Обе команды пишут в таблицы, которые кто-то уже создал, а <code>ON CONFLICT</code> ещё
+и держится на правиле схемы: без уникальности артикула он не нашёл бы
+конфликта. Как создают таблицы, показывает узел <strong><a class="xref" href="3.3-ddl.html">3.3</a> Структура: CREATE,
+ALTER, TRUNCATE</strong>. Загрузку целого файла поставщика через промежуточную
+таблицу и <code>ON CONFLICT</code> разбирает узел <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> части «Инженерия данных».</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="3.1-dml.html">← 3.1 Изменение данных</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.2.html">Решения задач</a> <a class="next" href="3.3-ddl.html">3.3 Структура →</a></nav>
+</body>
+</html>

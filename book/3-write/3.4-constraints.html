@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.4 Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="3.3-ddl.html">← 3.3 Структура</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.4.html">Решения задач</a> <a class="next" href="3.5-views.html">3.5 Представления →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2090">Тикет MER-2090</a></li>
+<li><a href="#341-not-null-%D0%B8-default">3.4.1 NOT NULL и DEFAULT</a></li>
+<li><a href="#342-primary-key-%D0%B8-identity">3.4.2 PRIMARY KEY и IDENTITY</a>
+<ul>
+<li class="curious"><a href="#%D0%B4%D0%BB%D1%8F-%D0%BB%D1%8E%D0%B1%D0%BE%D0%BF%D1%8B%D1%82%D0%BD%D1%8B%D1%85-%D0%BA%D0%BB%D1%8E%D1%87-uuid">Для любопытных: ключ uuid</a></li>
+</ul>
+</li>
+<li><a href="#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3 Вычисляемые колонки</a></li>
+<li><a href="#344-unique">3.4.4 UNIQUE</a></li>
+<li><a href="#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5 FOREIGN KEY: связи между таблицами</a></li>
+<li><a href="#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6 CHECK: произвольное условие</a></li>
+<li><a href="#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7 Свои типы: ENUM и домены</a></li>
+<li><a href="#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8 Ограничения на существующей таблице</a>
+<ul>
+<li class="curious"><a href="#%D0%B4%D0%BB%D1%8F-%D0%BB%D1%8E%D0%B1%D0%BE%D0%BF%D1%8B%D1%82%D0%BD%D1%8B%D1%85-not-enforced">Для любопытных: NOT ENFORCED</a></li>
+</ul>
+</li>
+<li><a href="#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9 Разбор ошибок</a></li>
+<li><a href="#3410-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.4.10 Уборка</a></li>
+<li><a href="#3411-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.4.11 Проверьте себя</a></li>
+<li><a href="#3412-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">3.4.12 Задачи</a></li>
+<li><a href="#3413-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">3.4.13 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="34-ограничения-primary-key-foreign-key-unique-check">3.4 Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 3 · Изменение данных и структура → <strong>3.4</strong><br>
+<strong>Требует:</strong> <a href="3.3-ddl.html">3.3</a><br>
+<strong>Открывает:</strong> <a href="3.6-schema-design.html">3.6</a> Проектирование схемы; <a href="../4-tx/4.1-transactions.html">4.1</a> Транзакции<br>
+<strong>Навыки узла:</strong> <code>NOT NULL</code> · <code>DEFAULT</code> · <code>PRIMARY KEY</code> · <code>IDENTITY</code> ·
+<code>GENERATED ALWAYS AS</code> · <code>STORED</code> · <code>VIRTUAL</code> · <code>UNIQUE</code> · <code>FOREIGN KEY</code> ·
+<code>CHECK</code> · <code>NOT VALID</code> · <code>CREATE TYPE ... AS ENUM</code> · <code>CREATE DOMAIN</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2090">Тикет MER-2090</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2090
+ОТ:         Отдел закупок
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  высокий
+
+Заводим учёт поставок от поставщиков. Таблица нужна такая, чтобы
+в неё нельзя было положить мусор:
+  — количество и цена только положительные;
+  — ссылки на хаб и модуль обязаны существовать;
+  — один поставщик не может дважды поставлять один модуль в один хаб;
+  — статус поставки только из списка, никаких произвольных строк.
+
+Прошлый раз мы завели таблицу без правил, и через месяц там были
+отрицательные количества и ссылки на удалённые товары.</code></pre>
+<p>В узле <a class="xref" href="3.1-dml.html">3.1</a> вы получали ошибки класса <code>23xxx</code>: сервер отказывался вставлять
+дубликат артикула, ссылку на несуществующую категорию, отрицательную цену.
+Все эти отказы порождались <strong>ограничениями</strong>, записанными в схеме «Меридиана».
+Здесь вы научитесь их задавать.</p>
+<p>Мысль, которую стоит принять сразу: ограничение — не формальность, а
+единственное место, где правило про данные соблюдается гарантированно. Проверка
+в приложении работает, пока все ходят через приложение. Ограничение в базе
+работает всегда — включая ручной <code>UPDATE</code> в консоли в три часа ночи.</p>
+<h2 id="341-not-null-и-default">3.4.1 NOT NULL и DEFAULT</h2>
+<p>Два простейших ограничения объявляются прямо в описании колонки.</p>
+<p><code>NOT NULL</code> запрещает пустое значение. <code>DEFAULT</code> задаёт значение, которое
+подставится, если колонку не указали при вставке.</p>
+<pre><code class="language-sql">CREATE TABLE supplier_contacts (
+    supplier_code text    NOT NULL,
+    contact_name  text    NOT NULL,
+    phone         text,
+    is_active     boolean NOT NULL DEFAULT true,
+    created_at    timestamptz NOT NULL DEFAULT now()
+);</code></pre>
+<p>Колонка <code>phone</code> может быть пустой — телефон не всегда известен. Остальные
+обязательны. У <code>is_active</code> и <code>created_at</code> значения по умолчанию, поэтому при
+вставке их можно не указывать:</p>
+<pre><code class="language-sql">INSERT INTO supplier_contacts (supplier_code, contact_name)
+VALUES ('supplier-a', 'Игорь Панин')
+RETURNING supplier_code, contact_name, is_active, created_at;</code></pre>
+<p>Код поставщика здесь пока — просто строка, а первичного ключа у таблицы нет:
+о ключах — следующий раздел, о ссылках между таблицами — <a class="xref" href="#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>. Ключ и ссылку
+на справочник поставщиков эта таблица получит в <a class="xref" href="#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>.</p>
+<p>Правило, которое экономит много времени: <strong>колонка обязательна по умолчанию,
+необязательна по решению</strong>. Начинайте с <code>NOT NULL</code> для всех колонок и снимайте
+его там, где действительно бывает «значение неизвестно». Обратный подход даёт
+таблицы, наполовину состоящие из пустот, и запросы, обвешанные проверками
+на пустоту.</p>
+<h2 id="342-primary-key-и-identity">3.4.2 PRIMARY KEY и IDENTITY</h2>
+<p>Первичный ключ — колонка (или набор колонок), однозначно определяющая строку.
+Он совмещает два ограничения: значения уникальны и не могут быть пустыми.
+У таблицы он не больше одного. Создать таблицу без первичного ключа сервер
+позволяет — такова пока <code>supplier_contacts</code> из <a class="xref" href="#341-not-null-%D0%B8-default">3.4.1</a>. Но постоянной таблице
+ключ нужен всегда: без него две одинаковые строки ничем не различить,
+и поправить или удалить одну из них, не задев другую, обычным <code>UPDATE</code>
+или <code>DELETE</code> не получится.</p>
+<p>Ключ бывает естественным — если в данных уже есть уникальный признак. Код
+поставщика, которым пользуются и контакты из <a class="xref" href="#341-not-null-%D0%B8-default">3.4.1</a>, и прайс из узла <a class="xref" href="3.3-ddl.html">3.3</a>,
+у каждого поставщика свой — это готовый ключ справочника поставщиков:</p>
+<pre><code class="language-sql">CREATE TABLE suppliers (
+    supplier_code text PRIMARY KEY,
+    supplier_name text NOT NULL
+);
+
+INSERT INTO suppliers (supplier_code, supplier_name)
+VALUES ('supplier-a', 'Нейротех'),
+       ('supplier-b', 'Сибирские импланты'),
+       ('supplier-c', 'Балтийские модули');</code></pre>
+<p>Ключ бывает и суррогатным — искусственным номером, который генерирует сама
+база:</p>
+<pre><code class="language-sql">CREATE TABLE supply_channels (
+    channel_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    title      text NOT NULL
+);</code></pre>
+<p><code>GENERATED BY DEFAULT AS IDENTITY</code> означает: если значение не передали, сервер
+подставит следующее из внутреннего счётчика. Есть и строгая форма —
+<code>GENERATED ALWAYS AS IDENTITY</code>. Значение, переданное в <code>INSERT</code> вручную, она
+отвергает с кодом <code>428C9</code> и принимает, только если в команде явно написано
+<code>OVERRIDING SYSTEM VALUE</code>. Случайная ручная нумерация так исключена,
+намеренная остаётся возможной.</p>
+<p>Счётчик под этим механизмом называется последовательностью. Сервер завёл её сам
+и назвал по образцу <code>таблица_колонка_seq</code>. Номер, который последовательность
+выдала последним <strong>этому сеансу</strong>, возвращает <code>currval</code>; в новом сеансе, пока
+тот сам ничего не вставил, <code>currval</code> ответит не номером, а ошибкой. Вставим два
+канала и спросим:</p>
+<pre><code class="language-sql">INSERT INTO supply_channels (title) VALUES ('Прямая поставка'), ('Дистрибьютор');
+
+SELECT currval('supply_channels_channel_id_seq') AS "последний номер этого сеанса";</code></pre>
+<pre><code class="language-text">+------------------------------+
+| последний номер этого сеанса |
++------------------------------+
+|                            2 |
++------------------------------+</code></pre>
+<p>Последовательность можно создать и отдельно от таблицы — например, чтобы
+несколько таблиц брали номера из общего счётчика:</p>
+<pre><code class="language-sql">CREATE SEQUENCE supply_doc_number_seq START 1000;
+
+SELECT nextval('supply_doc_number_seq') AS "номер документа";</code></pre>
+<pre><code class="language-text">+-----------------+
+| номер документа |
++-----------------+
+|            1000 |
++-----------------+</code></pre>
+<p>Важное свойство последовательности: <strong>выданные номера не возвращаются</strong>. Если
+вставка отменилась, номер всё равно израсходован, и в данных появится дырка.
+Это не ошибка, а плата за то, что счётчик работает быстро и не блокирует
+параллельные вставки. Номера первичного ключа — это идентификаторы, а не
+нумерация по порядку; ждать от них непрерывности не надо.</p>
+<p>В старом коде вместо <code>IDENTITY</code> встречается тип <code>serial</code>. Он делает примерно
+то же самое, но нестандартным способом, и в новых таблицах его использовать
+не стоит. Кстати, именно поэтому серийный номер дрона в «Меридиане» назван
+<code>drones.serial_no</code>, а не <code>serial</code>: имя колонки, совпадающее с именем типа,
+сервер примет, но читается оно двусмысленно — таких имён избегают.</p>
+<h3 id="для-любопытных-ключ-uuid">Для любопытных: ключ uuid</h3>
+<p>Третий вариант суррогатного ключа — не номер, а значение типа <code>uuid</code>:
+128-битный идентификатор, который записывают 32 шестнадцатеричными цифрами
+с дефисами. Такие значения не берут по очереди из одного счётчика, их создают
+независимо друг от друга, и совпадение двух практически исключено. Отсюда
+и случаи, когда <code>uuid</code> оправдан: идентификатор появляется вне базы —
+в приложении или на терминале хаба, потерявшем связь, — или данные сводятся
+из нескольких баз, где у каждой свой счётчик и номер 1 есть в каждой.
+По умолчанию ключом выбирают <code>IDENTITY</code>: <code>integer</code> занимает 4 байта,
+<code>uuid</code> — 16, а номер 42 проще прочитать и продиктовать, чем 32 цифры. Так
+устроены все таблицы «Меридиана».</p>
+<p>Создавать такие значения умеет и сам сервер. Функция <code>gen_random_uuid()</code> даёт
+случайный <code>uuid</code> версии 4 (версия — способ, которым построено значение; её
+номер записан в самом значении). В PostgreSQL 18 появилась <code>uuidv7()</code>:
+в старших битах значения версии 7 записано время его создания, поэтому ключ,
+созданный позже, при сравнении, как правило, больше (строго — в пределах
+одного сеанса, об этом ниже). Терминал хаба отмечает прибытие поставок:</p>
+<pre><code class="language-sql">CREATE TABLE supply_events (
+    event_id uuid PRIMARY KEY DEFAULT uuidv7(),
+    hub_id   integer NOT NULL,
+    kind     text    NOT NULL
+);
+
+INSERT INTO supply_events (hub_id, kind)
+VALUES (1, 'arrived'), (2, 'arrived')
+RETURNING event_id, hub_id, kind;</code></pre>
+<pre><code class="language-text">+--------------------------------------+--------+---------+
+|               event_id               | hub_id |  kind   |
++--------------------------------------+--------+---------+
+| 01a13bc9-6a05-7ca9-a6d3-bb2d39f6e026 |      1 | arrived |
+| 01a13bc9-6a05-7e25-bab3-105bdd70bf69 |      2 | arrived |
++--------------------------------------+--------+---------+</code></pre>
+<p>Ключи у вас будут свои: в первых двенадцати цифрах записано время создания
+ключа в миллисекундах, дальше идут цифра версии, три цифры долей миллисекунды
+и случайные биты, которые делают ключ единственным. Общая у всех значений
+версии 7 — сама семёрка, первая цифра третьей группы: это и есть номер версии,
+записанный в значении. Приёмку отметим позже, отдельной командой, и отсортируем
+журнал по ключу:</p>
+<pre><code class="language-sql">INSERT INTO supply_events (hub_id, kind) VALUES (1, 'accepted');
+
+SELECT hub_id, kind FROM supply_events ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+--------+----------+
+| hub_id |   kind   |
++--------+----------+
+|      1 | arrived  |
+|      2 | arrived  |
+|      1 | accepted |
++--------+----------+</code></pre>
+<p>Колонки времени в таблице нет, а сортировка по ключу вернула события в том
+порядке, в каком их записывали. С <code>gen_random_uuid()</code> порядок был бы
+случайным: в значении версии 4 времени нет.</p>
+<p>Где ошибаются. Внутри одного сеанса сервер следит, чтобы каждое следующее
+значение <code>uuidv7()</code> было больше предыдущего, даже в пределах одной миллисекунды.
+Между сеансами такой слежки нет: значения, созданные почти одновременно, могут
+лечь в обратном порядке. Важнее другое. Время в ключе — это момент, когда создан
+сам ключ, а не момент события: прибытие, которое терминал передал с опозданием,
+получит в ключе время передачи. Время события — это данные, и его хранят
+отдельной колонкой; ключ только называет строку. И обратная сторона того же
+свойства: время создания записи узнает всякий, кто видит её ключ, — об этом
+стоит помнить, если идентификаторы показывают клиентам.</p>
+<h2 id="343-вычисляемые-колонки">3.4.3 Вычисляемые колонки</h2>
+<p>Сумма строки заказа — количество, умноженное на цену за единицу, — нужна почти
+в каждом отчёте по продажам. Хранить её обычной колонкой опасно: поправили
+<code>qty</code>, забыли пересчитать сумму — и строка противоречит сама себе. Надёжнее
+отдать вычисление серверу и объявить колонку <strong>вычисляемой</strong>:</p>
+<pre><code class="language-sql">ALTER TABLE order_items
+    ADD COLUMN line_total numeric(12,2) GENERATED ALWAYS AS (qty * unit_price);
+
+SELECT order_item_id, qty, unit_price, line_total
+FROM order_items
+WHERE order_id = 1
+ORDER BY order_item_id;</code></pre>
+<pre><code class="language-text">+---------------+-----+------------+------------+
+| order_item_id | qty | unit_price | line_total |
++---------------+-----+------------+------------+
+|             1 |   3 |    8900.00 |   26700.00 |
+|             2 |   1 |  312500.00 |  312500.00 |
++---------------+-----+------------+------------+</code></pre>
+<p><code>GENERATED ALWAYS AS (выражение)</code> задаёт не значение, а правило: колонка всегда
+равна выражению над колонками той же строки. Две строки заказа 1 в сумме дают
+339 200 — ровно <code>orders.total_amount</code> этого заказа.</p>
+<p>Вычисляемая колонка бывает двух видов:</p>
+<ul>
+<li><code>VIRTUAL</code> — значение нигде не хранится и вычисляется при каждом чтении
+строки. В PostgreSQL 18 это вид по умолчанию, поэтому в примере выше слова
+нет;</li>
+<li><code>STORED</code> — значение вычисляется при вставке и при каждом изменении строки
+и записывается на диск рядом с остальными колонками: места больше, зато
+чтение ничего не пересчитывает. Раньше других вычисляемых колонок
+не было, поэтому в старом коде слово <code>STORED</code> стоит всегда.</li>
+</ul>
+<p>Записать значение в вычисляемую колонку нельзя ни в <code>INSERT</code>, ни в <code>UPDATE</code>:
+сервер отвечает кодом <code>428C9</code> — тем же, что на ручной номер в колонку
+<code>GENERATED ALWAYS AS IDENTITY</code> из <a class="xref" href="#342-primary-key-%D0%B8-identity">3.4.2</a>. Родство не случайно: и там и здесь
+<code>ALWAYS</code> значит «значение даёт только сервер». Разница в лазейке: у <code>IDENTITY</code>
+есть <code>OVERRIDING SYSTEM VALUE</code>, у вычисляемой колонки её нет (пример —
+в разборе ошибок).</p>
+<p>Где ошибаются. Выражение обязано давать один результат для одних и тех же
+значений колонок: текущее время или случайное число в нём сервер отвергнет
+кодом <code>42P17</code> (<code>generation expression is not immutable</code>), и <code>STORED</code> тут
+не поможет. Ссылаться на другую вычисляемую колонку тоже нельзя — тот же код.
+У <code>VIRTUAL</code> есть и свои запреты, выход из которых — <code>STORED</code>; они разобраны
+в <a class="xref" href="#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>, когда пройдены и <code>UNIQUE</code>, и собственные типы базы.</p>
+<h2 id="344-unique">3.4.4 UNIQUE</h2>
+<p><code>UNIQUE</code> требует, чтобы значения не повторялись, но, в отличие от первичного
+ключа, допускает пустые — и таких строк может быть сколько угодно, ведь
+<code>NULL</code> не равен <code>NULL</code> (узел <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>). Так ведёт себя ограничение по умолчанию:
+объявленное как <code>UNIQUE NULLS NOT DISTINCT</code>, оно считает пустые значения
+одинаковыми и второе пустое уже не пропустит.</p>
+<p>Зачем он, если есть первичный ключ? Ключ у таблицы один, а уникальных
+признаков у строки бывает несколько. Кроме кода, у поставщика есть ИНН —
+номер налогоплательщика: у каждого свой, но у иностранного поставщика его
+нет. Первичным ключом ИНН не сделать — ключ не бывает пустым, — а <code>UNIQUE</code>
+подходит:</p>
+<pre><code class="language-sql">ALTER TABLE suppliers
+    ADD COLUMN inn text CONSTRAINT suppliers_inn_uniq UNIQUE;
+
+UPDATE suppliers SET inn = '5406100001' WHERE supplier_code = 'supplier-a';
+
+SELECT supplier_code, supplier_name, inn FROM suppliers ORDER BY supplier_code;</code></pre>
+<pre><code class="language-text">+---------------+--------------------+------------+
+| supplier_code |   supplier_name    |    inn     |
++---------------+--------------------+------------+
+| supplier-a    | Нейротех           | 5406100001 |
+| supplier-b    | Сибирские импланты |            |
+| supplier-c    | Балтийские модули  |            |
++---------------+--------------------+------------+</code></pre>
+<p>У двух поставщиков ИНН пуст, и ограничение это пропустило: пустые значения
+друг другу не равны. Второй поставщик с ИНН <code>5406100001</code> уже не пройдёт.</p>
+<p>Обратите внимание на явное имя <code>CONSTRAINT suppliers_inn_uniq</code>. Без него
+сервер придумает имя сам, склеив имена таблицы и колонки со словом key, и оно
+попадёт в сообщение об ошибке. Своё имя лучше: оно говорит, что нарушено,
+и по нему приложение может опознать конкретный случай.</p>
+<p>Ограничение может охватывать несколько колонок. Тогда уникальным должно быть
+их <strong>сочетание</strong>. Так записывается третье требование тикета — один поставщик
+не возит один модуль в один хаб дважды: <code>UNIQUE (hub_id, module_id, supplier_code)</code> в таблице поставок, которую мы соберём в <a class="xref" href="#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>. Ключом
+поставки там служит её собственный номер: на поставку будут ссылаться другие
+документы, а ссылаться одной колонкой проще, чем тремя. Ключ у таблицы один,
+и тройку защищает <code>UNIQUE</code>.</p>
+<p>Когда же сочетание колонок и есть то, что называет строку, и своего номера
+ей не нужно, его объявляют первичным ключом — <strong>составным</strong>. Квота
+поставщика в хабе: один поставщик может иметь квоты в разных хабах, в одном
+хабе может работать несколько поставщиков, но пара «хаб плюс поставщик»
+встречается один раз — и больше квоту ничто не называет:</p>
+<pre><code class="language-sql">CREATE TABLE supply_quota (
+    hub_id        integer NOT NULL,
+    supplier_code text    NOT NULL,
+    monthly_limit integer NOT NULL,
+    PRIMARY KEY (hub_id, supplier_code)
+);</code></pre>
+<p>Составной ключ записывают отдельной строкой после колонок: слова
+<code>PRIMARY KEY</code> у каждой из двух колонок означали бы два первичных ключа,
+а такого сервер не допустит (пример — в разборе ошибок).</p>
+<p>Первичный ключ и <code>UNIQUE</code> различаются и там, где ограничений не ждёшь, — в
+группировке. Правило из раздела <a class="xref" href="../1-core/1.5-group-by.html#151-group-by-%D1%80%D0%B0%D0%B7%D0%B1%D0%B8%D1%82%D1%8C-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BD%D0%B0-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">1.5.1</a> требует перечислить в <code>GROUP BY</code> каждую
+колонку <code>SELECT</code> без агрегата. Исключение из раздела <a class="xref" href="../1-core/1.6-joins.html#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7</a> — название
+категории без агрегата при группе по <code>c.category_id</code> — сервер выводит только
+из первичного ключа: <code>category_id</code> объявлен ключом <code>module_categories</code>, и у
+одного его значения одна строка справочника.</p>
+<p>В запросе раздела <a class="xref" href="../1-core/1.6-joins.html#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7</a> выводится именно <code>c.category_id</code>. Колонка
+<code>m.category_id</code> принадлежит другой таблице, и равенство из <code>ON</code> сервер на неё
+не переносит: поставьте её в <code>SELECT</code> вместо <code>c.category_id</code> — и запрос упадёт
+с <code>42803</code>. И считается только объявленный первичный ключ. Код категории <code>code</code>
+объявлен <code>NOT NULL UNIQUE</code> и тоже у каждой строки свой, но группировка по нему
+исключения не даёт (пример — в разборе ошибок).</p>
+<h2 id="345-foreign-key-связи-между-таблицами">3.4.5 FOREIGN KEY: связи между таблицами</h2>
+<p>Внешний ключ требует, чтобы значение существовало в другой таблице. Это второе
+требование тикета — ссылки на хаб и модуль обязаны быть настоящими.</p>
+<p>Ссылаться можно только на колонку (или набор колонок), защищённую
+<code>PRIMARY KEY</code> или <code>UNIQUE</code>: иначе серверу не по чему однозначно найти
+родительскую строку, и он откажет уже при создании таблицы — код <code>42830</code>
+(пример — в разборе ошибок). Ссылка на часть составного <code>UNIQUE</code> тоже не
+годится: уникально сочетание, а не каждая колонка по отдельности.</p>
+<pre><code class="language-sql">CREATE TABLE supply_batches (
+    batch_id  integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    hub_id    integer NOT NULL REFERENCES hubs (hub_id) ON DELETE RESTRICT,
+    module_id integer NOT NULL REFERENCES neuromodules (module_id) ON DELETE RESTRICT,
+    qty       integer NOT NULL
+);</code></pre>
+<p>Ограничение работает в обе стороны. Вставить строку с несуществующим <code>hub_id</code>
+нельзя — это код <code>23503</code> из узла <a class="xref" href="3.1-dml.html">3.1</a>. Удалить хаб, на который есть ссылка, —
+тоже: именно это описывает <code>ON DELETE RESTRICT</code>, и такой отказ сервер сообщает
+кодом <code>23001</code> (пример — в разборе ошибок).</p>
+<p>Вариантов поведения при удалении несколько:</p>
+<table>
+<thead>
+<tr><th>вариант</th><th>что происходит при удалении родителя</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ON DELETE RESTRICT</code></td><td>удаление запрещено, пока есть ссылки; отказ — код <code>23001</code></td></tr>
+<tr><td><code>ON DELETE NO ACTION</code></td><td>то же, но проверка откладывается до конца операции; отказ — код <code>23503</code></td></tr>
+<tr><td><code>ON DELETE CASCADE</code></td><td>дочерние строки удаляются следом</td></tr>
+<tr><td><code>ON DELETE SET NULL</code></td><td>ссылка в дочерней строке обнуляется</td></tr>
+</tbody>
+</table>
+<p>Если режим не указан, действует <code>NO ACTION</code>.</p>
+<p>Выбор — это решение о данных, а не о синтаксисе. <code>CASCADE</code> уместен там, где
+дочерние строки не имеют смысла без родителя: удаляем заказ — уходят его
+позиции. <code>RESTRICT</code> уместен там, где родитель — справочник: хаб нельзя стереть,
+пока через него шли поставки. <code>SET NULL</code> подходит, когда связь необязательна: в
+«Меридиане» так объявлен <code>deliveries.drone_id</code>. Но обратите внимание: <code>SET NULL</code>
+— это обычный <code>UPDATE</code> дочерней строки, и он проходит все её проверки.
+<code>deliveries_carrier_chk</code> требует перевозчика у любой доставки, кроме <code>queued</code>,
+поэтому удалить из справочника дрон, у которого есть доставки без курьера,
+сервер не даст — упадёт <code>CHECK</code>, а не внешний ключ (пример — в разборе ошибок).</p>
+<p>Ошибиться здесь дорого. <code>ON DELETE CASCADE</code>, поставленный не задумываясь,
+однажды удалит гораздо больше, чем вы рассчитывали.</p>
+<h2 id="346-check-произвольное-условие">3.4.6 CHECK: произвольное условие</h2>
+<p><code>CHECK</code> проверяет любое выражение над колонками строки. Первое требование
+тикета — только положительные количество и цена:</p>
+<pre><code class="language-sql">CREATE TABLE supply_prices (
+    supply_price_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    module_id       integer NOT NULL REFERENCES neuromodules (module_id),
+    qty             integer NOT NULL,
+    unit_cost       numeric(12,2) NOT NULL,
+    CONSTRAINT supply_prices_qty_positive_chk  CHECK (qty &gt; 0),
+    CONSTRAINT supply_prices_cost_positive_chk CHECK (unit_cost &gt; 0)
+);</code></pre>
+<p>Условие может связывать несколько колонок одной строки: <code>CHECK (delivered_at &gt;= dispatched_at)</code> — так сделано в таблице <code>deliveries</code> «Меридиана».</p>
+<p>Чего <code>CHECK</code> не умеет: заглядывать в другие таблицы и в другие строки этой же
+таблицы. Условие «сумма поставок по хабу не превышает квоту» через <code>CHECK</code>
+не выражается — для таких правил нужны другие механизмы.</p>
+<p>Одна тонкость про пустые значения. Условие, вычислившееся в «неизвестно»,
+считается <strong>пройденным</strong>: <code>CHECK (qty &gt; 0)</code> пропустит строку с пустым <code>qty</code>.
+Логика та же, что в узле <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>: сравнение с <code>NULL</code> не даёт лжи. Хотите запретить
+и пустоту — добавляйте <code>NOT NULL</code> отдельно.</p>
+<h2 id="347-свои-типы-enum-и-домены">3.4.7 Свои типы: ENUM и домены</h2>
+<p>Четвёртое требование тикета — статус только из списка. Это можно сделать
+через <code>CHECK (status IN (...))</code>, но чище — завести собственный тип:</p>
+<pre><code class="language-sql">CREATE TYPE supply_status AS ENUM ('draft', 'sent', 'received', 'rejected');</code></pre>
+<p>Тип-перечисление ограничивает значения на уровне самого типа: колонка такого
+типа физически не может содержать ничего другого. Именно так в «Меридиане»
+устроены <code>order_status</code>, <code>payment_method</code> и <code>drone_status</code>.</p>
+<p>У этой чистоты есть цена: новое значение в перечисление добавляют одной
+командой, а убрать значение из него сервер не даст вовсе — тип придётся
+создать заново и перевести на него колонки. Когда список лучше держать
+перечислением, а когда справочником или <code>CHECK</code>, разбирает узел <a class="xref" href="3.6-schema-design.html">3.6</a>, раздел
+<a class="xref" href="3.6-schema-design.html#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>.</p>
+<p>Домен — это существующий тип с наложенным условием. Удобно, когда одно и то же
+правило нужно во многих колонках:</p>
+<pre><code class="language-sql">CREATE DOMAIN positive_money AS numeric(12,2) CHECK (VALUE &gt; 0);</code></pre>
+<p>Слово <code>VALUE</code> внутри домена означает проверяемое значение. Теперь любая колонка
+типа <code>positive_money</code> автоматически отвергает ноль и отрицательные числа,
+и повторять <code>CHECK</code> в каждой таблице не нужно.</p>
+<p>Соберём всё вместе — таблица из тикета целиком:</p>
+<pre><code class="language-sql">CREATE TABLE supply_orders (
+    supply_id     integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    hub_id        integer NOT NULL REFERENCES hubs (hub_id) ON DELETE RESTRICT,
+    module_id     integer NOT NULL REFERENCES neuromodules (module_id) ON DELETE RESTRICT,
+    supplier_code text    NOT NULL REFERENCES suppliers (supplier_code) ON DELETE RESTRICT,
+    qty           integer NOT NULL,
+    unit_cost     positive_money NOT NULL,
+    status        supply_status  NOT NULL DEFAULT 'draft',
+    CONSTRAINT supply_orders_qty_positive_chk CHECK (qty &gt; 0),
+    CONSTRAINT supply_orders_hub_module_supplier_uniq UNIQUE (hub_id, module_id, supplier_code)
+);</code></pre>
+<pre><code class="language-text">meridian=# \d supply_orders
+Indexes:
+    "supply_orders_pkey" PRIMARY KEY, btree (supply_id)
+    "supply_orders_hub_module_supplier_uniq" UNIQUE CONSTRAINT, btree (hub_id, module_id, supplier_code)
+Check constraints:
+    "supply_orders_qty_positive_chk" CHECK (qty &gt; 0)
+Foreign-key constraints:
+    "supply_orders_hub_id_fkey" FOREIGN KEY (hub_id) REFERENCES hubs(hub_id) ON DELETE RESTRICT
+    "supply_orders_module_id_fkey" FOREIGN KEY (module_id) REFERENCES neuromodules(module_id) ON DELETE RESTRICT
+    "supply_orders_supplier_code_fkey" FOREIGN KEY (supplier_code) REFERENCES suppliers(supplier_code) ON DELETE RESTRICT</code></pre>
+<p>Первичный ключ и <code>UNIQUE</code> сервер обеспечивает индексом — отсюда раздел
+<code>Indexes</code> и слово <code>btree</code>. Что такое индекс и зачем ещё он нужен, разбирает
+узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a>.</p>
+<p>Все четыре требования тикета закрыты, и ни одно из них теперь не зависит от
+аккуратности приложения. Поставщик в поставке — тоже не свободная строка,
+а ссылка на справочник: поставку от поставщика, которого в справочнике нет,
+сервер не примет.</p>
+<h2 id="348-ограничения-на-существующей-таблице">3.4.8 Ограничения на существующей таблице</h2>
+<p>Правила добавляют не только при создании. <code>ALTER TABLE</code> умеет навешивать их
+на живую таблицу:</p>
+<pre><code class="language-sql">ALTER TABLE supply_quota
+    ADD CONSTRAINT supply_quota_limit_positive_chk CHECK (monthly_limit &gt; 0);</code></pre>
+<p>Команда проверит <strong>все существующие строки</strong>. Если хоть одна нарушает условие,
+ограничение не добавится, и вы увидите ошибку — что правильно: иначе в таблице
+осталась бы строка, противоречащая объявленному правилу.</p>
+<p>Так же навешивают на живую таблицу и ключи. Две таблицы главы заведены
+раньше, чем мы дошли до ссылок, и код поставщика в них — свободная строка:
+<code>supplier_contacts</code> из <a class="xref" href="#341-not-null-%D0%B8-default">3.4.1</a> и <code>supply_quota</code> из <a class="xref" href="#344-unique">3.4.4</a>. Привяжем обе
+к справочнику, а контактам заодно дадим первичный ключ, которого у них нет:</p>
+<pre><code class="language-sql">ALTER TABLE supply_quota
+    ADD FOREIGN KEY (supplier_code) REFERENCES suppliers (supplier_code);
+
+ALTER TABLE supplier_contacts
+    ADD COLUMN contact_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ADD FOREIGN KEY (supplier_code) REFERENCES suppliers (supplier_code);
+
+SELECT contact_id, supplier_code, contact_name FROM supplier_contacts ORDER BY contact_id;</code></pre>
+<pre><code class="language-text">+------------+---------------+--------------+
+| contact_id | supplier_code | contact_name |
++------------+---------------+--------------+
+|          1 | supplier-a    | Игорь Панин  |
++------------+---------------+--------------+</code></pre>
+<p>Внешний ключ тоже проверил старые строки: код <code>supplier-a</code> в справочнике
+есть, иначе ключ не встал бы и сервер ответил бы кодом <code>23503</code>. Новая
+колонка <code>contact_id</code> получила номер у каждой строки, что уже была в таблице.</p>
+<p>На большой таблице такая проверка занимает время. Пока идёт проверка <code>CHECK</code>,
+другие сеансы не могут ни читать таблицу, ни писать в неё; так же держит
+таблицу и добавление колонки, как у контактов выше. Проверка внешнего ключа
+читать не мешает, но запись останавливает — и в самой таблице,
+и в справочнике, на который она ссылается. Для этого случая есть двухшаговый
+приём: сначала добавить ограничение как <code>NOT VALID</code> — оно начнёт действовать
+для новых строк, но старые проверены не будут, — а потом отдельной командой
+<code>VALIDATE CONSTRAINT</code> проверить старые, уже не мешая чужому чтению и записи.</p>
+<p>Так можно объявить и <code>NOT NULL</code>. Телефон клиента в «Меридиане» необязателен,
+и у семи клиентов из 300 его нет:</p>
+<pre><code class="language-sql">SELECT count(*) AS "без телефона" FROM clients WHERE phone IS NULL;</code></pre>
+<pre><code class="language-text">+--------------+
+| без телефона |
++--------------+
+|            7 |
++--------------+</code></pre>
+<p>Отдел продаж решил: новых клиентов без телефона не заводить, старых дозаполнить
+позже. Обычный <code>NOT NULL</code> на такую колонку не встанет, а <code>NOT VALID</code> старые
+пустоты пропустит. Для этого <code>NOT NULL</code> записывают не в описании колонки, как
+в <a class="xref" href="#341-not-null-%D0%B8-default">3.4.1</a>, а отдельным ограничением со своим именем — так же, как <code>CHECK</code>
+в начале раздела: после <code>ADD CONSTRAINT</code> идут имя ограничения, <code>NOT NULL</code>
+и имя колонки, а в конце <code>NOT VALID</code>:</p>
+<pre><code class="language-sql">ALTER TABLE clients
+    ADD CONSTRAINT clients_phone_required NOT NULL phone NOT VALID;</code></pre>
+<p>Новая пустота теперь не пройдёт — ни во вставке, ни в изменении:</p>
+<pre><code class="language-sql">UPDATE clients SET phone = NULL WHERE client_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  23502: null value in column "phone" of relation "clients" violates not-null constraint
+DETAIL:  Failing row contains (1, CL-000001, Анна Смирнова, a.smirnova@meridian.example, null, Москва, premium, t, 2025-01-14 06:12:00+00).</code></pre>
+<p>Старые пустоты остались, но только пока строку не трогают. Изменённую строку
+сервер проверяет целиком, поэтому клиенту 3, у которого телефона нет, теперь
+нельзя даже сменить город: <code>UPDATE clients SET city = 'Казань' WHERE client_id = 3</code> упадёт с тем же <code>23502</code>. Это цена приёма, и о ней стоит
+предупредить тех, кто правит данные.</p>
+<p>Проверка старых строк упирается в те самые семь пустот:</p>
+<pre><code class="language-sql">ALTER TABLE clients VALIDATE CONSTRAINT clients_phone_required;</code></pre>
+<pre><code class="language-text">ERROR:  23502: column "phone" of relation "clients" contains null values</code></pre>
+<p>Ограничение остаётся непроверенным и продолжает не пускать новые пустоты;
+<code>VALIDATE CONSTRAINT</code> пройдёт, когда телефоны заполнят. Команда <code>ALTER COLUMN phone SET NOT NULL</code>, которая навешивает запрет сразу, тоже не поможет: она
+проверяет все строки и отказывает тем же сообщением.</p>
+<p>Где ошибаются: <code>\d clients</code> печатает у <code>phone</code> в колонке <code>Nullable</code> отметку
+<code>not null</code> — такую же, как у колонок, где пустот нет. Что ограничение
+не проверено, видно только в подвале <code>\d+</code>:</p>
+<pre><code class="language-text">meridian=# \d+ clients
+Not-null constraints:
+    "clients_client_id_not_null" NOT NULL "client_id"
+    "clients_external_ref_not_null" NOT NULL "external_ref"
+    "clients_display_name_not_null" NOT NULL "display_name"
+    "clients_email_not_null" NOT NULL "email"
+    "clients_phone_required" NOT NULL "phone" NOT VALID
+    "clients_city_not_null" NOT NULL "city"
+    "clients_tier_not_null" NOT NULL "tier"
+    "clients_is_active_not_null" NOT NULL "is_active"
+    "clients_registered_at_not_null" NOT NULL "registered_at"</code></pre>
+<h3 id="для-любопытных-not-enforced">Для любопытных: NOT ENFORCED</h3>
+<p>Рядом с <code>NOT VALID</code> в версии 18 появилась похожая с виду пометка
+<code>NOT ENFORCED</code>, и путать их нельзя. Такое ограничение записано в схеме, но
+сервер не проверяет его вовсе — ни у старых строк, ни у новых. Это не первый
+шаг двухшагового приёма: <code>VALIDATE CONSTRAINT</code> на нём отказывает с кодом
+<code>55000</code>, а включить проверку позже командой
+<code>ALTER TABLE … ALTER CONSTRAINT … ENFORCED</code> можно только у внешнего ключа —
+тогда сервер проверит и все старые строки. У <code>CHECK</code> та же команда отказывает
+с кодом <code>42809</code>, даже на пустой таблице, и такое ограничение удаляют
+и объявляют заново. Первичный ключ, <code>UNIQUE</code> и <code>NOT NULL</code> пометку
+<code>NOT ENFORCED</code> не принимают вовсе: в описании таблицы и в <code>ADD CONSTRAINT</code>
+сервер отвечает кодом <code>0A000</code> (<code>… constraints cannot be marked NOT ENFORCED</code>),
+а в описании колонки, как в <a class="xref" href="#341-not-null-%D0%B8-default">3.4.1</a> и <a class="xref" href="#342-primary-key-%D0%B8-identity">3.4.2</a>, — синтаксической ошибкой <code>42601</code>
+(<code>misplaced NOT ENFORCED clause</code>).</p>
+<h2 id="349-разбор-ошибок">3.4.9 Разбор ошибок</h2>
+<p><strong>Удаление родителя под RESTRICT.</strong> Ключи на <code>hubs</code> в «Меридиане» объявлены
+с <code>ON DELETE RESTRICT</code>, и хаб, на который есть ссылки, удалить нельзя:</p>
+<pre><code class="language-sql">DELETE FROM hubs WHERE hub_id = 3;</code></pre>
+<pre><code class="language-text">ERROR:  23001: update or delete on table "hubs" violates RESTRICT setting of foreign key constraint "hubs_parent_hub_id_fkey" on table "hubs"
+DETAIL:  Key (hub_id)=(3) is referenced from table "hubs".</code></pre>
+<p>Сервер называет первое ограничение, которое остановило удаление: здесь это
+ссылка <code>parent_hub_id</code> из той же таблицы — у хаба 3 есть дочерние хабы. Ключ без
+режима удаления работает как <code>NO ACTION</code> (таблица в <a class="xref" href="#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>) — так объявлен
+<code>supply_prices.module_id</code> из <a class="xref" href="#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a> — и отказал бы кодом <code>23503</code>, тем же, что у
+вставки строки без родителя; как отличить одно от другого по строке <code>DETAIL</code>,
+разобрано в <a class="xref" href="3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>.</p>
+<p><strong>Удаление родителя под SET NULL упирается в CHECK.</strong> Ключ
+<code>deliveries.drone_id</code> объявлен с <code>ON DELETE SET NULL</code>, но у дрона 2 есть
+доставки без курьера:</p>
+<pre><code class="language-sql">DELETE FROM drones WHERE drone_id = 2;</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "deliveries" violates check constraint "deliveries_carrier_chk"
+DETAIL:  Failing row contains (8, 11, null, null, handed_over, 21.10, 2026-02-16 02:00:00+00, 2026-02-16 06:00:00+00).</code></pre>
+<p>Отказал <code>CHECK</code>, хотя команда была <code>DELETE</code> и адресована таблице <code>drones</code>, а не
+<code>deliveries</code>. Ошибка пришла из скрытого <code>UPDATE</code>, которым <code>SET NULL</code> обнуляет
+ссылку в дочерней строке (сервер называет его в строке <code>CONTEXT</code>:
+<code>UPDATE ... SET drone_id = NULL</code>; в книге эта строка опущена); новая версия
+строки не прошла <code>deliveries_carrier_chk</code>. Внешний ключ не имеет привилегий:
+действие <code>ON DELETE</code> проверяется всеми ограничениями дочерней таблицы, как и
+обычная команда.</p>
+<p><strong>Внешний ключ на неуникальную колонку.</strong> Первичный ключ <code>supply_quota</code> —
+пара хаба и поставщика, а <code>supplier_code</code> сам по себе не уникален:</p>
+<pre><code class="language-sql">CREATE TABLE supply_quota_notes (
+    supplier_code text NOT NULL REFERENCES supply_quota (supplier_code),
+    note          text NOT NULL
+);</code></pre>
+<pre><code class="language-text">ERROR:  42830: there is no unique constraint matching given keys for referenced table "supply_quota"</code></pre>
+<p>Код <code>42830</code>. Родительская колонка должна быть под <code>PRIMARY KEY</code> или <code>UNIQUE</code>,
+причём ровно того же состава, что и ссылка. Заметка о поставщике ссылается
+на справочник <code>suppliers</code>; заметка о квоте — на обе колонки её ключа сразу:
+<code>FOREIGN KEY (hub_id, supplier_code) REFERENCES supply_quota (hub_id, supplier_code)</code>.</p>
+<p><strong>Группировка по UNIQUE вместо первичного ключа.</strong> Отчёт по категориям
+из раздела <a class="xref" href="../1-core/1.6-joins.html#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7</a>, но группа задана кодом категории:</p>
+<pre><code class="language-sql">SELECT c.code,
+       c.name   AS "категория",
+       count(*) AS "позиций"
+FROM neuromodules AS m
+JOIN module_categories AS c ON c.category_id = m.category_id
+GROUP BY c.code;</code></pre>
+<pre><code class="language-text">ERROR:  42803: column "c.name" must appear in the GROUP BY clause or be used in an aggregate function
+LINE 2:        c.name   AS "категория",
+               ^</code></pre>
+<p>Код <code>42803</code> — тот же, что в разделах <a class="xref" href="../1-core/1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a> и <a class="xref" href="../1-core/1.6-joins.html#167-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.6.7</a>. Колонка <code>code</code> объявлена
+<code>NOT NULL UNIQUE</code>, и повторов в ней нет, но исключение из правила
+группировки сервер выводит только из первичного ключа — не из <code>UNIQUE</code>
+и не из данных. Группируйте по <code>c.category_id</code> или перечислите <code>c.name</code>
+в <code>GROUP BY</code>.</p>
+<p><strong>Данные не соответствуют добавляемому ограничению.</strong></p>
+<pre><code class="language-sql">INSERT INTO supply_quota (hub_id, supplier_code, monthly_limit) VALUES (1, 'supplier-c', 100);
+ALTER TABLE supply_quota
+    ADD CONSTRAINT supply_quota_limit_big_chk CHECK (monthly_limit &gt; 500);</code></pre>
+<pre><code class="language-text">ERROR:  23514: check constraint "supply_quota_limit_big_chk" of relation "supply_quota" is violated by some row</code></pre>
+<p>Код <code>23514</code>. Сервер не говорит, какая именно строка виновата, — найти её
+придётся запросом с тем же условием, только с отрицанием.</p>
+<p><strong>Второй первичный ключ.</strong></p>
+<pre><code class="language-sql">ALTER TABLE supply_channels ADD PRIMARY KEY (title);</code></pre>
+<pre><code class="language-text">ERROR:  42P16: multiple primary keys for table "supply_channels" are not allowed</code></pre>
+<p>Код <code>42P16</code>. Первичный ключ у таблицы не больше одного. Нужна ещё одна
+гарантия уникальности — это <code>UNIQUE</code>, и таких можно сколько угодно.</p>
+<p><strong>Значение для вычисляемой колонки.</strong> Сумму строки из <a class="xref" href="#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a> передали вручную:</p>
+<pre><code class="language-sql">INSERT INTO order_items (order_id, module_id, qty, unit_price, line_total)
+VALUES (1, 1, 1, 8900.00, 8900.00);</code></pre>
+<pre><code class="language-text">ERROR:  428C9: cannot insert a non-DEFAULT value into column "line_total"
+DETAIL:  Column "line_total" is a generated column.</code></pre>
+<p>Код <code>428C9</code>. На ручной номер в колонку <code>GENERATED ALWAYS AS IDENTITY</code> (<a class="xref" href="#342-primary-key-%D0%B8-identity">3.4.2</a>)
+сервер отвечает тем же кодом и такой же первой строкой, но добавляет строку
+<code>HINT</code> с подсказкой <code>Use OVERRIDING SYSTEM VALUE to override.</code> Здесь подсказки
+нет: обойти запрет нечем, и команда с <code>OVERRIDING SYSTEM VALUE</code> падает тем же
+сообщением. Вычисляемую колонку в <code>INSERT</code> просто не перечисляют.
+<code>UPDATE ... SET line_total = ...</code> отвергается тем же кодом.</p>
+<p><strong>Виртуальная колонка над перечислением.</strong> Флаг «дрон в полёте» просится
+вычисляемой колонкой:</p>
+<pre><code class="language-sql">ALTER TABLE drones
+    ADD COLUMN is_flying boolean GENERATED ALWAYS AS (status = 'in_flight') VIRTUAL;</code></pre>
+<pre><code class="language-text">ERROR:  0A000: generation expression uses user-defined type
+DETAIL:  Virtual generated columns that make use of user-defined types are not yet supported.</code></pre>
+<p><code>status</code> — колонка перечисления <code>drone_status</code>, а перечисление — собственный тип
+базы, не встроенный. Строка <code>DETAIL</code> говорит, что виртуальным колонкам такие
+типы в версии 18 недоступны. С <code>STORED</code> вместо <code>VIRTUAL</code> та же команда проходит:
+хранимое значение вычисляется при записи строки, и этот запрет его не касается.</p>
+<p>Тот же отказ получит выражение над доменом из <a class="xref" href="#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>: домен — тоже
+собственный тип базы. И ещё один запрет с кодом <code>0A000</code>: на виртуальную
+колонку нельзя навесить <code>UNIQUE</code> (<code>unique constraints on virtual generated columns are not supported</code>). На колонке <code>STORED</code> ограничение встаёт.</p>
+<p><strong>Тип с таким именем уже есть.</strong></p>
+<pre><code class="language-sql">CREATE TYPE supply_status AS ENUM ('new', 'old');</code></pre>
+<pre><code class="language-text">ERROR:  42710: type "supply_status" already exists</code></pre>
+<p>Код <code>42710</code> — «объект уже существует». Заметьте, что для таблиц код был другой
+(<code>42P07</code>): у сервера отдельные коды для разных видов объектов.</p>
+<h2 id="3410-уборка">3.4.10 Уборка</h2>
+<p>Примеры главы оставили в базе таблицы <code>supply_channels</code>, <code>supply_events</code>,
+<code>supply_quota</code> и <code>supply_prices</code> и последовательность <code>supply_doc_number_seq</code>, а
+в таблицах «Меридиана» — вычисляемую колонку <code>line_total</code> в <code>order_items</code> и
+непроверенный <code>NOT NULL</code> на <code>clients.phone</code>. Удаляем их. Последовательность ни к
+одной таблице не привязана — она создана отдельной командой, а не колонкой
+<code>IDENTITY</code>, — поэтому и удаляется своей командой. Форма <code>IF EXISTS</code> из раздела
+<a class="xref" href="3.3-ddl.html#336-drop-table">3.3.6</a> делает уборку безопасной и при повторном запуске; у <code>DROP COLUMN</code> и
+<code>DROP CONSTRAINT</code> она есть тоже.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS supply_channels;
+DROP TABLE IF EXISTS supply_events;
+DROP TABLE IF EXISTS supply_quota;
+DROP TABLE IF EXISTS supply_prices;
+DROP SEQUENCE IF EXISTS supply_doc_number_seq;
+ALTER TABLE order_items DROP COLUMN IF EXISTS line_total;
+ALTER TABLE clients DROP CONSTRAINT IF EXISTS clients_phone_required;</code></pre>
+<p>Таблицы <code>suppliers</code>, <code>supplier_contacts</code>, <code>supply_batches</code> и <code>supply_orders</code>,
+тип <code>supply_status</code> и домен <code>positive_money</code> глава не трогает: на них опираются
+вопросы раздела <a class="xref" href="#3411-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.4.11</a> и задачи. Их вместе со всем, что создают задачи, удаляет
+раздел «Уборка» в конце решений; если задачи вы не решаете, выполните его сразу
+после главы.</p>
+<pre><code class="language-sql">SELECT table_name
+FROM information_schema.tables
+WHERE table_name IN ('suppliers', 'supplier_contacts', 'supply_channels',
+                     'supply_events', 'supply_quota', 'supply_batches',
+                     'supply_prices', 'supply_orders')
+ORDER BY table_name;</code></pre>
+<pre><code class="language-text">+-------------------+
+|    table_name     |
++-------------------+
+| supplier_contacts |
+| suppliers         |
+| supply_batches    |
+| supply_orders     |
++-------------------+</code></pre>
+<h2 id="3411-проверьте-себя">3.4.11 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/3.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Ключи на справочник <code>suppliers</code> глава объявила двумя
+способами: в описании таблицы поставок и командой <code>ALTER TABLE</code>
+раздела <a class="xref" href="#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>. Какой режим удаления покажет каталог у каждого из них?
+Каким кодом сервер откажет в удалении поставщика <code>supplier-a</code>, у которого
+есть контакт? Каталог здесь — представление
+<code>information_schema.referential_constraints</code>: строка на каждый внешний ключ,
+режим удаления — в его колонке <code>delete_rule</code>.</p>
+<pre><code class="language-sql">SELECT constraint_name, delete_rule
+FROM information_schema.referential_constraints
+WHERE constraint_name IN ('supplier_contacts_supplier_code_fkey',
+                          'supply_orders_supplier_code_fkey')
+ORDER BY constraint_name;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Домен <code>positive_money</code> из раздела <a class="xref" href="#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a> не пускает ноль
+и минус в колонки таблиц. Что будет, если привести к нему отрицательное
+значение в обычном запросе, где никакой таблицы нет?</p>
+<pre><code class="language-sql">SELECT CAST(-1 AS positive_money) AS refund;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В <code>GROUP BY</code> ниже одна колонка, а <code>SELECT</code> выводит без
+агрегата ещё и название поставщика. Пройдёт ли запрос, и сколько контактов
+он насчитает каждому поставщику? Какое правило узла <a class="xref" href="../1-core/1.6-joins.html">1.6</a> даёт поставщику
+без контактов ноль, а не единицу?</p>
+<pre><code class="language-sql">SELECT s.supplier_code, s.supplier_name, count(c.contact_id) AS contacts
+FROM suppliers AS s
+LEFT JOIN supplier_contacts AS c ON c.supplier_code = s.supplier_code
+GROUP BY s.supplier_code
+ORDER BY s.supplier_code;</code></pre>
+<p><a href="../../solutions/3.4.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="3412-задачи">3.4.12 Задачи</h2>
+<ol>
+<li>Заведите таблицу <code>supply_invoices</code> для счетов от поставщиков: номер счёта
+(уникальный), ссылка на поставку, сумма (только положительная), дата
+выставления, признак оплаты со значением по умолчанию «не оплачен».</li>
+<li>Заведите перечислимый тип для способа доставки поставки: «самовывоз»,
+«транспортная компания», «курьер поставщика» — и используйте его в таблице
+из задачи 1.</li>
+<li>Добавьте в <code>supply_batches</code> ограничение: количество не больше 10 000.
+Контроль: партия больше предела получит код <code>23514</code>.</li>
+<li>Попробуйте удалить хаб с идентификатором 9. Что произойдёт и почему?
+Как изменилось бы поведение при <code>ON DELETE CASCADE</code>?</li>
+<li><code>CHECK</code> пропускает строку, где условие дало пустоту (раздел <a class="xref" href="#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a>).
+Найдите запросом к <code>information_schema</code> колонки «Меридиана», у которых
+есть <code>CHECK</code>, но нет <code>NOT NULL</code>, и прочитайте их условия: где пустота —
+замысел, а где дыра? Покажите дыру на вручённой доставке 1 и закройте её
+так, чтобы доставки в очереди, ещё не отправленные, по-прежнему
+проходили.</li>
+<li>Создайте домен <code>percent</code> на основе <code>smallint</code> с условием «от 0 до 100»
+и примените его в таблице скидок поставщиков.</li>
+<li>Добавьте <code>UNIQUE</code> на пару колонок так, чтобы оно допускало повторы,
+если одна из колонок пуста. Объясните, почему это работает.</li>
+<li>В «Меридиане» у таблицы <code>deliveries</code> есть ограничение
+<code>deliveries_carrier_chk</code>. Найдите его через <code>\d deliveries</code>, прочитайте
+условие и объясните словами, что оно запрещает.</li>
+<li>Отдел закупок ведёт два журнала: акты приёмки и акты возврата. Номер
+документа у них общий: один и тот же номер не должен достаться двум
+актам, даже из разных журналов. Нумерация продолжает бумажную —
+последний бумажный акт имел номер 4500. Заведите обе таблицы так,
+чтобы номер проставлялся сам, покажите на вставках актов по поставке
+из задачи 1, что он не повторяется, и ответьте, будет ли нумерация
+непрерывной.</li>
+<li>Отдел закупок сверяет счета с поставками по сумме: количество, умноженное
+на цену за единицу. Добавьте в <code>supply_orders</code> колонку с суммой поставки,
+которую нельзя ни забыть пересчитать, ни записать руками, и покажите
+на вставке и на изменении количества, что она считается сама. Какой вид
+вычисляемой колонки здесь подходит и почему?</li>
+<li>Отдел закупок заключает с поставщиками договоры. Номер договору
+присваивает сам поставщик, и у разных поставщиков номера могут совпасть.
+У договора есть дата подписания и срок действия, который не может
+кончиться раньше подписания. В договор входят модули с согласованной
+ценой, и один модуль в договоре встречается один раз. Спроектируйте
+таблицы договоров и их позиций: какие ключи, ссылки и проверки вы
+поставите и почему? Покажите вставкой, что повтор модуля в договоре
+не пройдёт. Контроль: такая вставка получит код <code>23505</code>.</li>
+</ol>
+<h2 id="3413-коротко">3.4.13 Коротко</h2>
+<ul>
+<li><code>NOT NULL</code> ставят всем колонкам и снимают там, где значение бывает
+неизвестно; <code>DEFAULT</code> подставляет значение пропущенной колонки
+(раздел <a class="xref" href="#341-not-null-%D0%B8-default">3.4.1</a>).</li>
+<li>Суррогатный ключ выдаёт <code>GENERATED BY DEFAULT AS IDENTITY</code>, и выданные
+номера не возвращаются: дыры в нумерации — норма (раздел <a class="xref" href="#342-primary-key-%D0%B8-identity">3.4.2</a>).</li>
+<li>В колонку <code>GENERATED ALWAYS AS</code> руками не пишут, а <code>VIRTUAL</code> над
+собственным типом базы сервер не принимает (разделы <a class="xref" href="#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a> и <a class="xref" href="#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>).</li>
+<li><code>UNIQUE</code> по умолчанию пропускает сколько угодно пустых значений. Если
+в <code>GROUP BY</code> стоит первичный ключ, прочие колонки его таблицы выводят без
+агрегата, а колонка с <code>UNIQUE</code> такого права не даёт (разделы <a class="xref" href="#344-unique">3.4.4</a> и <a class="xref" href="#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>).</li>
+<li>Внешний ключ ссылается только на колонки, объявленные первичным ключом или
+уникальными, а режим удаления выбирают по смыслу данных (раздел <a class="xref" href="#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>).</li>
+<li><code>CHECK</code> пропускает строку, где условие дало пустоту, поэтому <code>NOT NULL</code>
+ставят рядом; общее правило многих колонок записывают доменом
+(разделы <a class="xref" href="#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a> и <a class="xref" href="#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>).</li>
+<li>Ограничение на живой таблице проверяет все старые строки, а <code>NOT VALID</code>
+откладывает эту проверку до <code>VALIDATE CONSTRAINT</code> (раздел <a class="xref" href="#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Ограничения охраняют ту схему, которая есть. Как нарезать её на таблицы
+так, чтобы данные не противоречили сами себе, — сущности, связи и
+нормальные формы — показывает узел <strong><a class="xref" href="3.6-schema-design.html">3.6</a> Проектирование схемы</strong>.</p>
+<p>В узле <a class="xref" href="3.1-dml.html">3.1</a> три строки одной командой вставлялись все или ни одной. Как добиться
+того же для нескольких отдельных команд, показывает узел <strong><a class="xref" href="../4-tx/4.1-transactions.html">4.1</a> Транзакции</strong>.
+На ограничениях этого узла стоит и узел <a class="xref" href="../7-dev/7.1-fixtures.html">7.1</a> части «Разработка приложений»:
+чтобы наполнять тестовый стенд, надо понимать, какие правила он проверяет.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="3.3-ddl.html">← 3.3 Структура</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.4.html">Решения задач</a> <a class="next" href="3.5-views.html">3.5 Представления →</a></nav>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Коротко: Часть 3 · Изменение данных и структура — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#31-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-insert-update-delete-returning">3.1 Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a></li>
+<li><a href="#32-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C-upsert-%D0%B8-merge">3.2 Вставить или обновить: UPSERT и MERGE</a></li>
+<li><a href="#33-%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%82%D1%83%D1%80%D0%B0-create-alter-truncate">3.3 Структура: CREATE, ALTER, TRUNCATE</a></li>
+<li><a href="#34-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-primary-key-foreign-key-unique-check">3.4 Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a></li>
+<li><a href="#35-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BE%D0%B1%D1%8B%D1%87%D0%BD%D1%8B%D0%B5-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5">3.5 Представления: обычные, материализованные, обновляемые</a></li>
+<li><a href="#36-%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D1%85%D0%B5%D0%BC%D1%8B-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D0%B8-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B">3.6 Проектирование схемы: сущности, связи, нормальные формы</a></li>
+</ol>
+</details>
+<main>
+<h1 id="коротко-часть-3--изменение-данных-и-структура">Коротко: Часть 3 · Изменение данных и структура</h1>
+<p>Итоги узлов части — разделы «Коротко» глав в порядке чтения. Каждый пункт — правило узла и раздел, где оно показано; ссылка под итогом ведёт в главу.</p>
+<h2 id="31-изменение-данных-insert-update-delete-returning">3.1 Изменение данных: INSERT, UPDATE, DELETE, RETURNING</h2>
+<ul>
+<li>Список колонок в <code>INSERT</code> пишут всегда: форма без него привязана к порядку
+колонок таблицы и после её пересоздания молча кладёт значения не туда
+(раздел <a class="xref" href="../book/3-write/3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>).</li>
+<li>Несколько наборов значений в одном <code>INSERT</code> — одна команда: если одна
+строка нарушит правило, не вставится ни одна (раздел <a class="xref" href="../book/3-write/3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>).</li>
+<li><code>RETURNING</code> возвращает затронутые строки той же командой: так узнают номер,
+выданный сервером, без второго запроса (раздел <a class="xref" href="../book/3-write/3.1-dml.html#313-returning-%D1%83%D0%B7%D0%BD%D0%B0%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D0%BB%D0%BE%D1%81%D1%8C">3.1.3</a>).</li>
+<li>Строки, которых в базе нет, даёт <code>generate_series</code> в <code>FROM</code>; поля считают
+арифметикой от номера строки, и набор повторяется при каждом запуске
+(раздел <a class="xref" href="../book/3-write/3.1-dml.html#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>).</li>
+<li>В <code>SET</code> справа стоит прежнее значение колонки, а <code>old.price</code> и <code>new.price</code>
+в <code>RETURNING</code> показывают цену до команды и после неё (раздел <a class="xref" href="../book/3-write/3.1-dml.html#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a>).</li>
+<li><code>WHERE</code> в <code>UPDATE</code> и <code>DELETE</code> необязателен: сначала тем же условием
+выполняют <code>SELECT</code>, потом меняют его на изменяющую команду и сверяют число
+строк в ответе сервера (разделы <a class="xref" href="../book/3-write/3.1-dml.html#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a> и <a class="xref" href="../book/3-write/3.1-dml.html#317-delete-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.7</a>).</li>
+<li>Отказ при записи — работа правил схемы: вставка без родителя даёт <code>23503</code>,
+удаление родителя, на которого ссылаются, — <code>23001</code> при <code>RESTRICT</code> и <code>23503</code>,
+если режим не указан; случаи различают по строке <code>DETAIL</code> (раздел <a class="xref" href="../book/3-write/3.1-dml.html#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.1-dml.html#3112-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.1.12 в главе</a></p>
+<h2 id="32-вставить-или-обновить-upsert-и-merge">3.2 Вставить или обновить: UPSERT и MERGE</h2>
+<ul>
+<li><code>ON CONFLICT (article) DO UPDATE</code> одной командой вставляет новые строки
+и обновляет найденные, <code>DO NOTHING</code> пропускает конфликтную (раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>).</li>
+<li>В скобках <code>ON CONFLICT</code> — колонки ограничения уникальности целиком, иначе
+сервер ответит <code>42P10</code> (разделы <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="../book/3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+<li>В <code>DO UPDATE</code> предложенная строка — <code>EXCLUDED</code>, а лежащую называют с именем
+таблицы: голое имя справа от <code>=</code> сервер отвергнет кодом <code>42702</code> (разделы
+<a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="../book/3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+<li>Приставки <code>old</code> и <code>new</code> в <code>RETURNING</code> показывают строку до и после;
+вставленную выдаёт пустая колонка конфликта, <code>old.article IS NULL</code>
+(раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>).</li>
+<li><code>MERGE</code> выбирает ветку по паре: <code>WHEN MATCHED</code>, <code>WHEN NOT MATCHED</code> (пары нет
+у строки источника) или <code>WHEN NOT MATCHED BY SOURCE</code> (у строки таблицы; ветку
+сужают условием <code>AND</code>), а строку без ветки не трогает (раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>).</li>
+<li>Загрузку, которую могут запустить двое сразу, пишут через <code>ON CONFLICT</code>:
+он дождётся чужой вставки того же ключа, а <code>MERGE</code> упадёт на уникальности
+(разделы <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a> и <a class="xref" href="../book/3-write/3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>).</li>
+<li>Если две строки источника находят одну строку таблицы, <code>DO UPDATE</code> и <code>MERGE</code>
+отменяются целиком с кодом <code>21000</code>: повторы убирают заранее (раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.2-upsert-merge.html#327-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.2.7 в главе</a></p>
+<h2 id="33-структура-create-alter-truncate">3.3 Структура: CREATE, ALTER, TRUNCATE</h2>
+<ul>
+<li><code>CREATE TABLE</code> с одними колонками и типами примет любые строки: так заводят
+промежуточную таблицу для сырых данных, которые проверяют отдельным шагом
+(раздел <a class="xref" href="../book/3-write/3.3-ddl.html#331-create-table">3.3.1</a>).</li>
+<li><code>ADD COLUMN</code> дописывает колонку в конец, и без значения по умолчанию у старых
+строк в ней пусто; <code>RENAME COLUMN</code> меняет имя, и прежнего имени у колонки не
+остаётся (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>).</li>
+<li><code>CREATE TABLE … AS</code> берёт имена и типы колонок из запроса и копирует строки
+один раз: это снимок, а не живая связь (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a>).</li>
+<li>Схема — пространство имён внутри базы: имя без префикса сервер ищет
+по <code>search_path</code>, а таблицу другой схемы называют полным именем, как
+<code>staging.raw_prices</code> (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#334-%D1%81%D1%85%D0%B5%D0%BC%D1%8B-%D0%BD%D0%B0%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BA%D0%B0">3.3.4</a>).</li>
+<li>Всю таблицу очищает <code>TRUNCATE</code>, часть строк — <code>DELETE</code>; таблицу, на которую
+ссылаются другие, <code>TRUNCATE</code> очистит только вместе с зависимыми таблицами
+(разделы <a class="xref" href="../book/3-write/3.3-ddl.html#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a> и <a class="xref" href="../book/3-write/3.3-ddl.html#337-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.3.7</a>).</li>
+<li><code>DROP TABLE</code> уносит и структуру, и данные; в скриптах, которые запускают
+повторно, пишут <code>IF EXISTS</code> (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#336-drop-table">3.3.6</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.3-ddl.html#3311-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.3.11 в главе</a></p>
+<h2 id="34-ограничения-primary-key-foreign-key-unique-check">3.4 Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</h2>
+<ul>
+<li><code>NOT NULL</code> ставят всем колонкам и снимают там, где значение бывает
+неизвестно; <code>DEFAULT</code> подставляет значение пропущенной колонки
+(раздел <a class="xref" href="../book/3-write/3.4-constraints.html#341-not-null-%D0%B8-default">3.4.1</a>).</li>
+<li>Суррогатный ключ выдаёт <code>GENERATED BY DEFAULT AS IDENTITY</code>, и выданные
+номера не возвращаются: дыры в нумерации — норма (раздел <a class="xref" href="../book/3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>).</li>
+<li>В колонку <code>GENERATED ALWAYS AS</code> руками не пишут, а <code>VIRTUAL</code> над
+собственным типом базы сервер не принимает (разделы <a class="xref" href="../book/3-write/3.4-constraints.html#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a> и <a class="xref" href="../book/3-write/3.4-constraints.html#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>).</li>
+<li><code>UNIQUE</code> по умолчанию пропускает сколько угодно пустых значений. Если
+в <code>GROUP BY</code> стоит первичный ключ, прочие колонки его таблицы выводят без
+агрегата, а колонка с <code>UNIQUE</code> такого права не даёт (разделы <a class="xref" href="../book/3-write/3.4-constraints.html#344-unique">3.4.4</a> и <a class="xref" href="../book/3-write/3.4-constraints.html#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a>).</li>
+<li>Внешний ключ ссылается только на колонки, объявленные первичным ключом или
+уникальными, а режим удаления выбирают по смыслу данных (раздел <a class="xref" href="../book/3-write/3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>).</li>
+<li><code>CHECK</code> пропускает строку, где условие дало пустоту, поэтому <code>NOT NULL</code>
+ставят рядом; общее правило многих колонок записывают доменом
+(разделы <a class="xref" href="../book/3-write/3.4-constraints.html#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a> и <a class="xref" href="../book/3-write/3.4-constraints.html#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>).</li>
+<li>Ограничение на живой таблице проверяет все старые строки, а <code>NOT VALID</code>
+откладывает эту проверку до <code>VALIDATE CONSTRAINT</code> (раздел <a class="xref" href="../book/3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.4-constraints.html#3413-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.4.13 в главе</a></p>
+<h2 id="35-представления-обычные-материализованные-обновляемые">3.5 Представления: обычные, материализованные, обновляемые</h2>
+<ul>
+<li>Представление — именованный запрос: к нему обращаются как к таблице,
+а сервер при каждом обращении выполняет его текст заново, поэтому данные
+в нём свежие, а расчёт не быстрее самого запроса (разделы <a class="xref" href="../book/3-write/3.5-views.html#351-create-view">3.5.1</a> и <a class="xref" href="../book/3-write/3.5-views.html#352-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">3.5.2</a>).</li>
+<li>Колонки витрины перечисляют явно: звёздочка разворачивается в список
+в момент <code>CREATE VIEW</code>, и колонок, добавленных в таблицу позже, витрина
+не увидит (разделы <a class="xref" href="../book/3-write/3.5-views.html#351-create-view">3.5.1</a> и <a class="xref" href="../book/3-write/3.5-views.html#352-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">3.5.2</a>).</li>
+<li>Правило вроде «что считается доставленным заказом» записывают один раз
+в нижнем слое, а метрики считают в слоях над ним (раздел <a class="xref" href="../book/3-write/3.5-views.html#353-%D1%81%D0%BB%D0%BE%D0%B8-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD">3.5.3</a>).</li>
+<li><code>CREATE OR REPLACE VIEW</code> меняет текст витрины, только сохраняя её колонки:
+новые идут в конец, а убрать или переименовать колонку сервер не даст,
+ответив <code>42P16</code> (разделы <a class="xref" href="../book/3-write/3.5-views.html#354-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">3.5.4</a> и <a class="xref" href="../book/3-write/3.5-views.html#357-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.5.7</a>).</li>
+<li>Удаляют витрины сверху вниз: слой, на который опирается другой, <code>DROP VIEW</code>
+не удалит, и в отказе сервер назовёт зависимый объект (разделы <a class="xref" href="../book/3-write/3.5-views.html#354-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B8-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">3.5.4</a> и <a class="xref" href="../book/3-write/3.5-views.html#357-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.5.7</a>).</li>
+<li>Если через представление пишут, ему нужна оговорка <code>WITH CHECK OPTION</code>:
+без неё строка вне условия запишется и пропадёт из виду (раздел <a class="xref" href="../book/3-write/3.5-views.html#355-%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D1%8C-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-with-check-option">3.5.5</a>).</li>
+<li>Материализованное представление хранит снимок и за источниками не следит:
+его меняет только <code>REFRESH MATERIALIZED VIEW</code>, который считает всё заново
+и на время пересчёта закрывает снимок для чтения (раздел <a class="xref" href="../book/3-write/3.5-views.html#356-%D0%BC%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%B0%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%80%D0%B0%D1%81%D1%87%D1%91%D1%82%D0%B0">3.5.6</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.5-views.html#3511-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.5.11 в главе</a></p>
+<h2 id="36-проектирование-схемы-сущности-связи-нормальные-формы">3.6 Проектирование схемы: сущности, связи, нормальные формы</h2>
+<ul>
+<li>Сущность — то, у чего свои факты и на что ссылаются, атрибут — факт о ней;
+связь «многие ко многим» одной ссылкой не записать (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#361-%D0%BE%D1%82-%D1%82%D1%80%D0%B5%D0%B1%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9-%D0%BA-%D1%81%D1%83%D1%89%D0%BD%D0%BE%D1%81%D1%82%D1%8F%D0%BC">3.6.1</a>).</li>
+<li>Таблица с фактами разных сущностей врёт трижды: факт повторяется, не может
+появиться без чужого и пропадает вместе с ним (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#362-%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8-%D0%B5%D1%91-%D0%B0%D0%BD%D0%BE%D0%BC%D0%B0%D0%BB%D0%B8%D0%B8">3.6.2</a>).</li>
+<li>Первая нормальная форма — одно значение в ячейке, вторая — неключевой факт
+зависит от всего ключа, третья — только от ключа, а не транзитом через
+другой неключевой факт (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>).</li>
+<li>Денормализуют, когда могут назвать ускоренный запрос, того, кто держит
+согласованность, и запрос-сверку, который ищет расхождения (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#363-%D0%BD%D0%BE%D1%80%D0%BC%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D1%84%D0%BE%D1%80%D0%BC%D1%8B-%D0%BD%D0%B0-%D1%8D%D1%82%D0%BE%D0%BC-%D0%BF%D1%80%D0%B8%D0%BC%D0%B5%D1%80%D0%B5">3.6.3</a>).</li>
+<li>«Многие ко многим» записывают таблицей связи с составным <code>PRIMARY KEY</code>
+из двух ссылок, а факты пары — её колонки (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#364-%D1%81%D0%B2%D1%8F%D0%B7%D1%8C-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%B5-%D0%BA%D0%BE-%D0%BC%D0%BD%D0%BE%D0%B3%D0%B8%D0%BC">3.6.4</a>).</li>
+<li>Ключ уникален по смыслу, не меняется, короток и известен при вставке;
+деньги хранят в <code>numeric</code>, растущие номера — в <code>bigint</code>, а список, который
+будет сокращаться, — в справочнике, а не в перечислении (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#365-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%82%D0%B8%D0%BF">3.6.5</a>).</li>
+<li><code>COMMENT ON</code> хранит описание объекта в самой базе, а читают его
+<code>obj_description</code> и <code>col_description</code> (раздел <a class="xref" href="../book/3-write/3.6-schema-design.html#366-%D1%81%D1%85%D0%B5%D0%BC%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D0%B0%D1%8F-%D0%BE%D0%B1%D1%8A%D1%8F%D1%81%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D0%B5%D0%B1%D1%8F-comment-on">3.6.6</a>).</li>
+</ul>
+<p><a href="../book/3-write/3.6-schema-design.html#3611-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 3.6.11 в главе</a></p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+</body>
+</html>

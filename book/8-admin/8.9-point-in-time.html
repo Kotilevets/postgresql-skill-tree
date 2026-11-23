@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.9 Восстановление на момент времени: архив журнала и PITR — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="8.8-dba-dashboard.html">← 8.8 Панель дежурного</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.9.html">Решения задач</a> <a class="next" href="../9-sec/9.0-server-access.html">9.0 Вход на сервер →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2360">Тикет MER-2360</a></li>
+<li><a href="#891-%D1%87%D0%B5%D0%BC-%D0%BD%D0%B5-%D1%81%D0%BF%D0%B0%D1%81%D1%82%D0%B8%D1%81%D1%8C">8.9.1 Чем не спастись</a></li>
+<li><a href="#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2 Архив журнала на сервере книги</a></li>
+<li><a href="#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3 Восстановление до момента времени</a></li>
+<li><a href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4 Точка восстановления и пауза</a></li>
+<li><a href="#895-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BC%D0%BE%D0%BB%D1%87%D0%B8%D1%82">8.9.5 Архив, который молчит</a></li>
+<li><a href="#896-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.9.6 Разбор ошибок</a></li>
+<li><a href="#897-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.9.7 Проверьте себя</a></li>
+<li><a href="#898-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">8.9.8 Задачи</a></li>
+<li><a href="#899-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">8.9.9 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5">Что дальше</a></li>
+</ol>
+</details>
+<main>
+<h1 id="89-восстановление-на-момент-времени-архив-журнала-и-pitr">8.9 Восстановление на момент времени: архив журнала и PITR</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 8 · Администрирование → <strong>8.9</strong><br>
+<strong>Требует:</strong> <a href="8.4-replication-backup.html">8.4</a><br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> архив журнала: <code>archive_mode</code> и <code>archive_command</code> ·
+<code>restore_command</code> · цель восстановления: <code>recovery_target_time</code>
+и <code>recovery_target_name</code> · точка восстановления и пауза · <code>pg_stat_archiver</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2360">Тикет MER-2360</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2360
+ОТ:         Технический директор
+КОМУ:       Администратор баз данных
+ПРИОРИТЕТ:  критический
+
+Сегодня днём на рабочем сервере убирали справочник хабов.
+Удалить должны были один закрытый хаб, удалили все
+петербургские. Реплика повторила удаление за доли
+секунды — как вы и предупреждали.
+
+Ночная выгрузка цела, но с ней пропадёт всё, что записано
+за день после неё: заказы, доставки, платежи.
+
+Нужно две вещи. Вернуть данные на минуту до уборки,
+не потеряв дня. И сделать так, чтобы в следующий раз
+это была плановая процедура, а не подвиг.</code></pre>
+<p>Узел <a class="xref" href="8.4-replication-backup.html">8.4</a> закончился на том, чего реплика и выгрузка не умеют: вернуть базу на
+минуту до ошибки. Здесь это делается — побайтовой копией и архивом журнала.
+Запросы в главе выполняются, как обычно, на вашем <code>meridian-pg</code>, а
+восстановление — на стенде <code>lab/replication</code> из раздела <a class="xref" href="8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>: поднимите его,
+если он снят, командой <code>bash lab/replication/up.sh</code>.</p>
+<h2 id="891-чем-не-спастись">8.9.1 Чем не спастись</h2>
+<p>Перечислим, что у «Меридиана» уже есть после узла <a class="xref" href="8.4-replication-backup.html">8.4</a>, и посмотрим, что из
+этого помогает против ошибочного <code>DELETE</code>.</p>
+<ul>
+<li><strong>Реплика</strong> — не помогает. Она повторяет журнал первичного сервера, и
+удаление доедет до неё за доли секунды (раздел <a class="xref" href="8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a>). Синхронная реплика
+повторит его ещё надёжнее.</li>
+<li><strong>Выгрузка <code>pg_dump</code></strong> — помогает наполовину. Удалённые строки в ней есть,
+но выгрузка — снимок на момент, когда её сняли. Всё, что записано после, в
+ней отсутствует, и восстановить из неё всю базу значит потерять день;
+вернуть из неё строки, которые за день не менялись, можно, и как это
+делают, показывает раздел <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>.</li>
+<li><strong>Побайтовая копия</strong> — сама по себе тоже снимок на момент снятия, как
+выгрузка.</li>
+</ul>
+<p>Не хватает того, что лежит между снимком и ошибкой, — журнала предзаписи
+(раздел <a class="xref" href="8.4-replication-backup.html#842-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BF%D1%80%D0%B5%D0%B4%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D0%B8--%D1%82%D0%BE-%D0%B8%D0%B7-%D1%87%D0%B5%D0%B3%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B2%D1%81%D1%91-%D0%BE%D1%81%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5">8.4.2</a>). В нём записано каждое изменение после копии, и если он
+сохранён, копию можно развернуть и проиграть поверх неё журнал — не весь,
+а до заданной цели: момента времени или именованной точки. Этот приём и
+называется <strong>восстановление на момент времени</strong> (point-in-time recovery,
+PITR). Нужно для него две вещи: побайтовая копия, снятая до ошибки, и
+<strong>архив журнала</strong> — отдельный каталог, лучше на другой машине, куда рабочий
+сервер складывает каждый заполненный сегмент журнала.</p>
+<p>Сегмент — это файл журнала. Журнал лежит в каталоге <code>pg_wal</code> данных сервера
+файлами одного размера: его задаёт параметр <code>wal_segment_size</code>, по умолчанию 16
+мегабайт. Сервер пишет журнал в текущий сегмент, пока тот не заполнится, затем
+закрывает его и начинает следующий; закрыть сегмент раньше времени можно
+функцией <code>pg_switch_wal()</code>. В архив уходит только закрытый сегмент.</p>
+<h2 id="892-архив-журнала-на-сервере-книги">8.9.2 Архив журнала на сервере книги</h2>
+<p>Архив задаётся параметрами, и у вашего <code>meridian-pg</code> он выключен:</p>
+<pre><code class="language-sql">SELECT name, setting, context
+FROM pg_settings
+WHERE name IN ('archive_mode', 'archive_command', 'restore_command',
+               'recovery_target_time', 'recovery_target_name',
+               'recovery_target_action')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+------------------------+------------+------------+
+|          name          |  setting   |  context   |
++------------------------+------------+------------+
+| archive_command        | (disabled) | sighup     |
+| archive_mode           | off        | postmaster |
+| recovery_target_action | pause      | postmaster |
+| recovery_target_name   |            | postmaster |
+| recovery_target_time   |            | postmaster |
+| restore_command        |            | sighup     |
++------------------------+------------+------------+</code></pre>
+<p>Два параметра — для рабочего сервера. <code>archive_mode = on</code> велит ему вести
+архив, <code>archive_command</code> — команда оболочки, которой он сохраняет каждый
+сегмент. <code>(disabled)</code> — не значение, а пометка сервера: команда не действует,
+пока архив выключен. Колонка <code>context</code> говорит, чего стоит включить архив:
+<code>archive_mode</code> меняется только перезапуском сервера (<code>postmaster</code>), команда —
+перечитыванием конфигурации (<code>sighup</code>). Поэтому архив включают заранее, когда
+сервер вводят в работу: в день аварии поздно — журнал до этого дня никуда
+не сохранён.</p>
+<p>Четыре других — для сервера, который восстанавливают. <code>restore_command</code> —
+обратная команда: как достать сегмент из архива. <code>recovery_target_time</code> и
+<code>recovery_target_name</code> задают цель — момент времени или имя точки, а
+<code>recovery_target_action</code> — что делать, дойдя до неё. Его умолчание — <code>pause</code>:
+сервер останавливается и ждёт решения человека. Цели читаются один раз, при
+запуске восстановления, отсюда <code>postmaster</code>.</p>
+<p>Работает ли архив, показывает представление <code>pg_stat_archiver</code> — счётчики
+сохранённых сегментов и отказов:</p>
+<pre><code class="language-sql">SELECT archived_count, failed_count,
+       last_archived_wal IS NULL AS never_archived,
+       last_failed_wal IS NULL AS never_failed
+FROM pg_stat_archiver;</code></pre>
+<pre><code class="language-text">+----------------+--------------+----------------+--------------+
+| archived_count | failed_count | never_archived | never_failed |
++----------------+--------------+----------------+--------------+
+|              0 |            0 | t              | t            |
++----------------+--------------+----------------+--------------+</code></pre>
+<p>Ни одного сохранённого сегмента и ни одного отказа: архива нет, и довести
+побайтовую копию <code>meridian-pg</code> дальше момента её снятия было бы нечем. Это и
+есть ответ на первую половину тикета в его нынешнем виде: с сегодняшней
+конфигурацией базу на минуту до уборки не вернуть.</p>
+<h2 id="893-восстановление-до-момента-времени">8.9.3 Восстановление до момента времени</h2>
+<p>На <code>mer-a</code> архив тоже не включён: сервер пришлось бы перезапускать, и остальные
+команды стенда сбились бы. Поэтому восстановление показывают на учебном кластере
+внутри контейнера <code>mer-a</code>. Скрипт ниже создаёт его заново при каждом запуске —
+программа <code>initdb</code> создаёт каталог данных <code>/tmp/mer-pitr/primary</code>, сервер на нём
+слушает порт 5434, в него копируются девять хабов «Меридиана» одной таблицей без
+внешних ключей — и в конце всё останавливает и стирает:</p>
+<pre><code class="language-bash">bash lab/replication/steps/14-pitr.sh</code></pre>
+<p>В настоящей базе «Меридиана» на хабы ссылаются сотрудники, дроны, заказы и
+дочерние хабы, ключи объявлены с <code>RESTRICT</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>), и уборку из тикета
+сервер остановил бы отказом <code>23001</code> — как и задуманное удаление одного закрытого
+хаба, пока на него ссылаются строки. На голой таблице учебного кластера ошибка
+проходит, а приём восстановления от ключей не зависит: <code>UPDATE</code> без <code>WHERE</code>
+ключи пропустят, и от него спасает тот же архив.</p>
+<p>До первого запуска учебного сервера в его конфигурацию дописаны две строки:</p>
+<pre><code class="language-ini">archive_mode = on
+archive_command = 'test ! -f /tmp/mer-pitr/archive/%f &amp;&amp; cp %p /tmp/mer-pitr/archive/%f'</code></pre>
+<p>Вместо <code>%p</code> сервер подставляет путь к сегменту в <code>pg_wal</code>, вместо <code>%f</code> — его
+имя. Команда копирует сегмент в архив, а <code>test ! -f</code> сначала проверяет, что
+сегмента с таким именем там ещё нет: перезаписать архивный сегмент — значит
+потерять его. Сохранённым сервер считает сегмент, только если команда
+завершилась кодом 0, и до этого из <code>pg_wal</code> его не удаляет.</p>
+<p>На рабочем сервере такой однострочник не ставят: <code>cp</code> не сбрасывает файл на
+диск, и при отключении питания из архива может пропасть сегмент, который сервер
+уже удалил из <code>pg_wal</code>; а сегмент, пришедший после сбоя повторно, <code>test ! -f</code>
+отвергает раз за разом, и архив встаёт. Там архив ведут pgBackRest, WAL-G или
+Barman (раздел <a class="xref" href="8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a>).</p>
+<p>Дальше — базовая копия. Это та же команда, что строит реплику (раздел <a class="xref" href="8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>),
+только без <code>-R</code>: копия не должна считать себя чьей-то репликой.</p>
+<pre><code class="language-bash">pg_basebackup -p 5434 -D /tmp/mer-pitr/base -c fast</code></pre>
+<p>Затем скрипт запоминает момент — значение <code>clock_timestamp()</code> — и делает ошибку:
+<code>DELETE FROM hubs</code> без <code>WHERE</code>. Чтобы сегмент журнала с ошибкой ушёл в архив,
+не дожидаясь заполнения, скрипт закрывает его функцией <code>pg_switch_wal()</code>.
+Восстанавливается копия каталога <code>base</code>, к конфигурации которой дописаны три
+строки:</p>
+<pre><code class="language-ini">restore_command = 'cp /tmp/mer-pitr/archive/%f %p'
+recovery_target_time = '$TARGET_TIME'
+recovery_target_action = 'promote'</code></pre>
+<p><code>$TARGET_TIME</code> — переменная скрипта: в файл попадает запомненный момент, метка
+времени вида <code>2026-10-08 09:15:42.137+00</code>. Будет ли восстановление вообще,
+решает ещё один файл — пустой <code>recovery.signal</code> в каталоге данных. Без него
+сервер запустился бы на копии как обычный, в том виде, в каком копию сняли, и
+строки восстановления не прочитал бы. Сервер на копии слушает порт 5435, и
+скрипт сравнивает два сервера:</p>
+<pre><code class="language-text">рабочий сервер (порт 5434), строк в hubs: 0
+восстановленный (порт 5435), строк в hubs: 9
+-- журнал восстановленного сервера:
+LOG:  starting point-in-time recovery to &lt;момент&gt;
+LOG:  recovery stopping before commit of transaction &lt;N&gt;, time &lt;момент&gt;
+LOG:  selected new timeline ID: 2
+LOG:  archive recovery complete</code></pre>
+<figure><a href="../img/point-in-time-axis.svg"><img src="../img/point-in-time-axis.svg" alt="Два столбца: рабочий сервер — копия, журнал в архиве, цель, ошибочный DELETE; восстановленный — та же копия, проигрывание архива до цели, пауза или promote на новой линии истории"></a><figcaption>Рисунок 1. Восстановление на момент времени: копия и архив журнала проигрываются до цели перед ошибкой.</figcaption></figure>
+<p>На рабочем сервере хабов ноль — ошибка случилась. На восстановленном девять: он
+прошёл правый столбец рисунка 1 — проиграл журнал до запомненного момента и
+остановился. Момент и номер транзакции у каждого запуска свои, поэтому скрипт их
+скрывает. <code>recovery stopping before commit</code> — первая транзакция, зафиксированная
+позже цели, то есть <code>DELETE</code>; <code>selected new timeline ID: 2</code> — новая линия
+истории, как у повышенной реплики (раздел <a class="xref" href="8.4-replication-backup.html#8410-%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">8.4.10</a>); по
+<code>recovery_target_action = 'promote'</code> сервер принимает запись.</p>
+<h2 id="894-точка-восстановления-и-пауза">8.9.4 Точка восстановления и пауза</h2>
+<p>Момент времени годится, когда ошибка уже случилась и известно когда. Если
+опасное действие только предстоит — большая уборка, переделка схемы, — точку
+ставят заранее и называют по имени. Скрипт <code>16-pitr-pause.sh</code> делает это на
+таком же учебном кластере перед уборкой из тикета, которая должна была удалить
+один закрытый хаб SPB-NORTH, а удалила все хабы Санкт-Петербурга:</p>
+<pre><code class="language-bash">psql -p 5434 -c "SELECT pg_create_restore_point('before_cleanup')"
+psql -p 5434 -c "DELETE FROM hubs WHERE city = 'Санкт-Петербург'"</code></pre>
+<p><code>pg_create_restore_point</code> пишет в журнал запись с этим именем, и до неё
+восстанавливаются так же, как до момента. На этот раз — с паузой:</p>
+<pre><code class="language-ini">restore_command = 'cp /tmp/mer-pitr/archive/%f %p'
+recovery_target_name = 'before_cleanup'
+recovery_target_action = 'pause'</code></pre>
+<pre><code class="language-bash">bash lab/replication/steps/16-pitr-pause.sh</code></pre>
+<pre><code class="language-text">рабочий сервер (порт 5434) после уборки, строк в hubs: 6
+-- восстановленный (порт 5435) дошёл до точки и ждёт:
++-------------+-------------+------+
+| in_recovery | pause_state | hubs |
++-------------+-------------+------+
+| t           | paused      |    9 |
++-------------+-------------+------+
+
+-- строки на месте; продолжаем:
++-------------+------+
+| in_recovery | hubs |
++-------------+------+
+| f           |    9 |
++-------------+------+
+
+-- журнал восстановленного сервера:
+LOG:  starting point-in-time recovery to "before_cleanup"
+LOG:  recovery stopping at restore point "before_cleanup", time &lt;момент&gt;
+LOG:  pausing at the end of recovery
+HINT:  Execute pg_wal_replay_resume() to promote.
+LOG:  selected new timeline ID: 2
+LOG:  archive recovery complete</code></pre>
+<p>Уборка оставила шесть хабов из девяти: ушли три петербургских, а не один.
+Восстановленный сервер дошёл до точки и ждёт: <code>pg_is_in_recovery()</code> — <code>t</code>,
+функция <code>pg_get_wal_replay_pause_state()</code> отвечает <code>paused</code>. На паузе он
+принимает запросы только на чтение, как реплика (раздел <a class="xref" href="8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a>), и результат
+можно проверить, пока решение обратимо: девять хабов на месте. Если окажется,
+что нужно дальше, сервер останавливают, ставят цель позже и запускают снова —
+восстановление продолжится. Если цель оказалась позже ошибки, пути назад нет:
+восстанавливают заново из той же копии и того же архива, они не тронуты. Если
+всё верно и копии предстоит заменить рабочий сервер, —
+<code>SELECT pg_wal_replay_resume();</code>, о чём напоминает и строка <code>HINT</code>
+журнала: восстановление заканчивается, <code>in_recovery = f</code>. Пауза — умолчание
+<code>recovery_target_action</code> (рамка в <a class="xref" href="#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a>), поэтому восстановление в <a class="xref" href="#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3</a>
+просило <code>promote</code> явно.</p>
+<h3 id="вернуть-строки-а-не-сервер">Вернуть строки, а не сервер</h3>
+<p>Восстановленный сервер — не замена рабочему. Рабочий после уборки жил дальше,
+и всё записанное после точки есть только на нём: переключить приложения на
+восстановленный — значит это потерять. Так поступают, когда испорчено всё, и
+потери тогда называют вслух. При ошибке в одной таблице поступают наоборот:
+с восстановленного сервера забирают пострадавшие строки и возвращают их на
+рабочий. Скрипт ниже повторяет уборку из этого раздела, а после неё рабочий
+сервер успевает открыть хаб в Казани — запись, которой на восстановленном нет:</p>
+<pre><code class="language-bash">bash lab/replication/steps/21-pitr-return.sh</code></pre>
+<p>Строки берут прямо с паузы: читать восстановленный сервер позволяет, а большего
+и не нужно — писать будут на рабочий. <code>pg_dump</code> из узла <a class="xref" href="8.4-replication-backup.html">8.4</a> с ключом <code>-t</code>
+выгружает одну таблицу, <code>--data-only</code> — без её объявления, а <code>--inserts</code> вместе
+с <code>--on-conflict-do-nothing</code> записывает каждую строку командой
+<code>INSERT … ON CONFLICT DO NOTHING</code> из узла <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a>. Выгрузку сразу читает <code>psql</code>
+рабочего сервера:</p>
+<pre><code class="language-bash">pg_dump -p 5435 -t hubs --data-only --inserts --on-conflict-do-nothing |
+  psql -p 5434 -X -q -o /dev/null</code></pre>
+<p>Строки, уцелевшие на рабочем, совпадают с выгруженными по первичному ключу, и
+<code>ON CONFLICT DO NOTHING</code> их пропускает: вставляются только недостающие. Ключ
+<code>-o /dev/null</code> отправляет в никуда ответы на служебные запросы выгрузки, а
+ошибки идут мимо него и видны.</p>
+<pre><code class="language-text">рабочий сервер (порт 5434) после уборки и нового хаба, строк в hubs: 7
+восстановленный (порт 5435) на паузе у точки, строк в hubs: 9
+-- рабочий сервер после переноса:
++-------------+-----------------+
+|    code     |      city       |
++-------------+-----------------+
+| KZN-CENTRAL | Казань          |
+| SPB-NEVSKY  | Санкт-Петербург |
+| SPB-NORTH   | Санкт-Петербург |
+| SPB-VASILEO | Санкт-Петербург |
++-------------+-----------------+
+
+рабочий сервер (порт 5434), строк в hubs: 10</code></pre>
+<p>Казанский хаб на месте — это и есть «не потеряв дня» из тикета. Три
+петербургских вернулись, и среди них SPB-NORTH, которого уборка и должна была
+удалить: задуманное удаление повторяют отдельно, с точным условием.
+Восстановленный сервер дальше не нужен — его останавливают, не повышая. Если
+ключи объявлены с каскадом, вместе со строкой ушли и зависимые: их возвращают
+так же, по таблице за раз, родителей раньше детей. Возвращает приём только
+пропавшие строки. Строку, которую исказил <code>UPDATE</code> без <code>WHERE</code>, рабочий сервер
+хранит, и <code>ON CONFLICT DO NOTHING</code> её пропустит: такие строки правят по ключу
+значениями с восстановленного сервера. А строки, которые с ночи до ошибки не
+менялись, возвращают так же из ночной выгрузки, развернув её на отдельном
+сервере, — архив для этого не нужен.</p>
+<p>На учебном кластере у таблицы хабов счётчика нет, номера вписаны явно. В
+настоящей <code>hubs</code> номер выдаёт счётчик: <code>hub_id</code> объявлен <code>GENERATED BY DEFAULT AS IDENTITY</code> (узел <a class="xref" href="../3-write/3.4-constraints.html">3.4</a>). У такой таблицы выгрузка <code>-t</code> несёт, кроме строк, вызов
+<code>setval</code> со значением счётчика на момент точки, и на рабочем сервере он
+отматывает счётчик назад. Хаб, открытый после точки, уже взял следующий номер,
+и первая же вставка хаба без явного номера получит тот же номер и отказ
+<code>23505</code>. Поэтому после переноса счётчик ставят по таблице:</p>
+<pre><code class="language-sql">SELECT setval('hubs_hub_id_seq', max(hub_id)) AS hubs FROM hubs;</code></pre>
+<pre><code class="language-text">+------+
+| hubs |
++------+
+|    9 |
++------+</code></pre>
+<p>На вашем <code>meridian-pg</code> счётчик и так стоит на наибольшем номере, и команда его
+не сдвигает.</p>
+<h2 id="895-архив-который-молчит">8.9.5 Архив, который молчит</h2>
+<p>Сломанный архив, о котором никто не знает, хуже, чем никакого: на него
+рассчитывают. Скрипт <code>17-archiver-fails.sh</code> ломает его на учебном кластере,
+подменяя команду архивации на <code>false</code> — команду, которая всегда завершается
+кодом 1, — закрывает сегмент журнала и затем возвращает команду из конфигурации:</p>
+<pre><code class="language-bash">psql -p 5434 -c "ALTER SYSTEM SET archive_command = 'false'"
+psql -p 5434 -c "SELECT pg_reload_conf()"</code></pre>
+<pre><code class="language-bash">psql -p 5434 -c "ALTER SYSTEM RESET archive_command"
+psql -p 5434 -c "SELECT pg_reload_conf()"</code></pre>
+<pre><code class="language-bash">bash lab/replication/steps/17-archiver-fails.sh</code></pre>
+<pre><code class="language-text">-- archive_command = 'false', сегмент журнала переключён:
++--------+----------------+-------+
+| failed | archived_count | ready |
++--------+----------------+-------+
+| t      |              0 |     1 |
++--------+----------------+-------+
+
+LOG:  archive command failed with exit code 1
+DETAIL:  The failed archive command was: false
+-- archive_command возвращён:
++----------------+---------------------+-------+
+| archived_count | failed_wal_archived | ready |
++----------------+---------------------+-------+
+|              1 | t                   |     0 |
++----------------+---------------------+-------+</code></pre>
+<p>Рабочий сервер отказа не заметил: запись идёт, клиенты ошибок не получают.
+Отказ виден в двух местах. В <code>pg_stat_archiver</code> растёт <code>failed_count</code> — скрипт
+печатает только признак <code>failed_count &gt; 0</code>, потому что архиватор повторяет
+попытки и сколько их накопится за время опыта, заранее не сказать. В журнале
+сервера — строка <code>archive command failed with exit code 1</code>. Колонка <code>ready</code> —
+сегменты, которые ждут архива: каждый отмечен файлом <code>.ready</code> в каталоге
+<code>pg_wal/archive_status</code>, и функция <code>pg_ls_archive_statusdir()</code> их
+перечисляет. Такой сегмент сервер не удалит, пока архив его не примет, и, пока
+команда сломана, журнал копится в <code>pg_wal</code>, как при забытом слоте
+(раздел <a class="xref" href="8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a>), — пока не кончится место.</p>
+<p>Вторая таблица — после починки: отложенный сегмент ушёл в архив, очередь пуста.
+Колонки <code>failed_wal_archived</code> в <code>pg_stat_archiver</code> нет: под этим именем скрипт
+печатает сравнение <code>last_archived_wal = last_failed_wal</code> — последний сохранённый
+сегмент и есть тот, на котором архиватор спотыкался.</p>
+<p>Сломанный архив работу сервера не останавливает, поэтому <code>pg_stat_archiver</code>
+проверяют так же регулярно, как слоты, и тревогу поднимает и рост
+<code>failed_count</code>, и <code>archived_count</code>, который перестал расти.</p>
+<h2 id="896-разбор-ошибок">8.9.6 Разбор ошибок</h2>
+<p><strong>Продолжить восстановление там, где его нет.</strong></p>
+<pre><code class="language-sql">SELECT pg_wal_replay_resume();</code></pre>
+<pre><code class="language-text">ERROR:  55000: recovery is not in progress
+HINT:  Recovery control functions can only be executed during recovery.</code></pre>
+<p>Тот же отказ, что у <code>pg_promote()</code> в разделе <a class="xref" href="8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>: функции управления
+восстановлением работают только там, где оно идёт, — на реплике и на
+восстанавливаемой копии. Ваш <code>meridian-pg</code> — рабочий сервер, и ему
+продолжать нечего. На паузе из <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a> та же команда восстановление
+заканчивает. Если вы получили этот отказ при настоящем восстановлении, вы
+подключились не к тому серверу.</p>
+<p><strong>Имя точки длиннее 63 байт.</strong></p>
+<pre><code class="language-sql">SELECT pg_create_restore_point(repeat('я', 32));</code></pre>
+<pre><code class="language-text">ERROR:  22023: value too long for restore point (maximum 63 characters)</code></pre>
+<p>Сообщение говорит о знаках, а считает сервер байты: буква «я» в UTF-8 занимает
+два, и тридцать две буквы — уже 64 байта. Латинских букв проходит 63. Имя точки
+пишут коротким и латиницей, как <code>before_cleanup</code> в <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>.</p>
+<h2 id="897-проверьте-себя">8.9.7 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос. В вопросе 1 сервер покажет, правы
+ли вы; в вопросах 2 и 3 запрос даёт исходные данные, а правы ли вы, покажет
+разбор — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/8.9.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Восстановленный сервер в разделе <a class="xref" href="#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3</a> начал новую линию
+истории, а в узле <a class="xref" href="8.4-replication-backup.html">8.4</a> свою линию начинала повышенная реплика. На какой линии
+работает ваш <code>meridian-pg</code> и что этот номер говорит о прошлом сервера?
+Функция <code>pg_control_checkpoint()</code> читает управляющий файл кластера: сведения
+о последней контрольной точке, среди них номер линии истории <code>timeline_id</code>.</p>
+<pre><code class="language-sql">SELECT timeline_id
+FROM pg_control_checkpoint();</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.9.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Дежурный назвал точку перед уборкой по-русски и проверил имя
+запросом ниже: знаков в нём меньше предела, который называет сообщение
+в разделе <a class="xref" href="#896-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.9.6</a>. Пройдёт ли такое имя и что дежурный упустил?</p>
+<pre><code class="language-sql">SELECT length('перед_уборкой_всех_петербургских_хабов') AS chars;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.9.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Журнал, который удерживает слот, в узле <a class="xref" href="8.4-replication-backup.html">8.4</a> ограничивал параметр
+<code>max_slot_wal_keep_size</code>. Защитит ли он диск, если журнал копится из-за
+сломанного архива, как в разделе <a class="xref" href="#895-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BC%D0%BE%D0%BB%D1%87%D0%B8%D1%82">8.9.5</a>?</p>
+<pre><code class="language-sql">SELECT name, setting, unit
+FROM pg_settings
+WHERE name IN ('max_slot_wal_keep_size', 'wal_keep_size')
+ORDER BY name;</code></pre>
+<p><a href="../../solutions/8.9.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="898-задачи">8.9.8 Задачи</h2>
+<ol>
+<li>По выводу восстановления в <a class="xref" href="#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3</a> объясните, что делает каждая строка
+конфигурации восстановления. Что будет, если забыть файл
+<code>recovery.signal</code>, и почему цель восстановления нельзя поменять, не
+перезапуская сервер?</li>
+<li>Повторите восстановление до точки с паузой (раздел <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>). Почему на паузе
+<code>pg_is_in_recovery()</code> ещё <code>t</code>? Что ответит восстановленный сервер, если
+вставить в него хабы прямо на паузе, и что делать, если точка оказалась не
+там?</li>
+<li>Напишите для утреннего обхода дежурного запрос к <code>pg_stat_archiver</code>,
+который одним словом отвечает, в каком состоянии архив: выключен, последняя
+попытка — отказ, исправен. Что он покажет на <code>meridian-pg</code>?</li>
+<li>Цель в <a class="xref" href="#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3</a> — момент времени, и сервер остановился «перед фиксацией»
+ошибочной транзакции. Какие ещё параметры цели есть у <code>meridian-pg</code>, какие у
+них умолчания и что изменилось бы, если бы транзакция <code>DELETE</code>
+зафиксировалась ровно в запомненный момент? Параметры цели ищите
+в <code>pg_settings</code> по шаблону <code>recovery_target%</code>. Контроль: 8 строк.</li>
+<li>Архив получает сегмент, когда тот заполнен. Сколько журнала в худшем случае
+не успеет в архив, если рабочий сервер погибнет вместе с диском, и каким
+параметром это ограничить? Параметры архива ищите в <code>pg_settings</code>
+по шаблону <code>archive%</code>.</li>
+<li>Ответьте техническому директору из тикета: что можно сделать сейчас, когда
+архива нет, что нужно было иметь заранее, чтобы вернуть хабы, не потеряв
+дня, и как провести следующую уборку, чтобы откат был плановой процедурой.</li>
+</ol>
+<h2 id="899-коротко">8.9.9 Коротко</h2>
+<ul>
+<li>Реплика повторяет и ошибку, а выгрузка и побайтовая копия — снимки; вернуть
+базу на минуту до ошибки могут только копия и архив журнала (раздел <a class="xref" href="#891-%D1%87%D0%B5%D0%BC-%D0%BD%D0%B5-%D1%81%D0%BF%D0%B0%D1%81%D1%82%D0%B8%D1%81%D1%8C">8.9.1</a>).</li>
+<li>Архив включают заранее: <code>archive_mode</code> меняется только перезапуском,
+а сохраняет закрытые сегменты <code>archive_command</code> (раздел <a class="xref" href="#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a>).</li>
+<li>Восстанавливают копию с пустым файлом recovery.signal: сегменты достаёт
+<code>restore_command</code>, цель — <code>recovery_target_time</code> или <code>recovery_target_name</code>
+(разделы <a class="xref" href="#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a> и <a class="xref" href="#893-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%BE-%D0%BC%D0%BE%D0%BC%D0%B5%D0%BD%D1%82%D0%B0-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%B8">8.9.3</a>).</li>
+<li>Опасное действие предваряют точкой <code>pg_create_restore_point</code>, а с паузой
+у цели строки проверяют до необратимого <code>pg_wal_replay_resume()</code>
+(раздел <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>).</li>
+<li>Сломанный архив рабочий сервер не замечает: отказ виден по <code>failed_count</code>
+в <code>pg_stat_archiver</code>, а неархивированный журнал копится до конца места
+(разделы <a class="xref" href="#892-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D0%BD%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B5-%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8">8.9.2</a> и <a class="xref" href="#895-%D0%B0%D1%80%D1%85%D0%B8%D0%B2-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BC%D0%BE%D0%BB%D1%87%D0%B8%D1%82">8.9.5</a>).</li>
+<li>При ошибке в одной таблице копию поднимают отдельным сервером, а на рабочий
+возвращают пропавшие строки: <code>pg_dump</code> с <code>--on-conflict-do-nothing</code>; откат
+всего сервера теряет записанное после ошибки (раздел <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>).</li>
+<li>Перенос строк выгрузкой отматывает назад счётчик таблицы (<code>setval</code> на момент
+точки): после переноса его ставят по наибольшему номеру (раздел <a class="xref" href="#894-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B2%D0%BE%D1%81%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%B0%D1%83%D0%B7%D0%B0">8.9.4</a>).</li>
+</ul>
+<h2 id="что-дальше">Что дальше</h2>
+<p>Этим узлом заканчивается линия резервного копирования части
+«Администрирование»: копия, архив журнала и восстановление до нужной минуты.
+Следить за архивом каждый день — работа того же рода, что утренний обход
+дежурного (см. узел <a class="xref" href="8.8-dba-dashboard.html">8.8</a>): запрос к <code>pg_stat_archiver</code> из задачи 3 — ещё одна
+его строка. Готовые программы для копий и архива — pgBackRest, WAL-G, Barman —
+названы в разделе <a class="xref" href="8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="8.8-dba-dashboard.html">← 8.8 Панель дежурного</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.9.html">Решения задач</a> <a class="next" href="../9-sec/9.0-server-access.html">9.0 Вход на сервер →</a></nav>
+</body>
+</html>

@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.4 Поиск по тексту: регулярные выражения и полнотекстовый поиск — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="6.3-lateral-json-table.html">← 6.3 LATERAL и JSON_TABLE</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.4.html">Решения задач</a> <a class="next" href="6.5-batch-load.html">6.5 Загрузка данных →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1840">Тикет MER-1840</a></li>
+<li><a href="#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1 Регулярные выражения: форма строки</a></li>
+<li><a href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2 Полнотекстовый поиск: слово в любой форме</a></li>
+<li><a href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3 Индекс для поиска: GIN по вектору</a></li>
+<li><a href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4 Разбор ошибок</a></li>
+<li><a href="#645-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">6.4.5 Уборка</a></li>
+<li><a href="#646-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.4.6 Проверьте себя</a></li>
+<li><a href="#647-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">6.4.7 Задачи</a></li>
+<li><a href="#648-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">6.4.8 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D0%BB%D1%8C%D1%88%D0%B5">Что дальше</a></li>
+</ol>
+</details>
+<main>
+<h1 id="64-поиск-по-тексту-регулярные-выражения-и-полнотекстовый-поиск">6.4 Поиск по тексту: регулярные выражения и полнотекстовый поиск</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 6 · Инженерия данных → <strong>6.4</strong><br>
+<strong>Требует:</strong> <a href="../2-sql/2.3-subqueries-cte.html">2.3</a>, <a href="../4-tx/4.3-indexes-explain.html">4.3</a><br>
+<strong>Справки на месте:</strong> элемент массива (узел <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>); VACUUM / ANALYZE (узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a>)<br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> регулярные выражения: <code>~</code>, <code>~*</code>, <code>regexp_match</code> ·
+полнотекстовый поиск: <code>to_tsvector</code>, <code>plainto_tsquery</code>,
+<code>websearch_to_tsquery</code>, <code>to_tsquery</code>, оператор <code>@@</code> и вес совпадения
+<code>ts_rank</code> · индекс GIN по <code>to_tsvector</code> и хранимый вектор с метками
+<code>setweight</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1840">Тикет MER-1840</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1840
+ОТ:         Руководитель клиентского сервиса
+КОМУ:       Инженер данных
+ПРИОРИТЕТ:  повышенный
+
+Поиск по каталогу не находит очевидного. Покупатель набирает
+«крепления» и получает пустую страницу, хотя два крепления
+в каталоге есть. Сейчас поиск — это ILIKE по названию модуля.
+
+Заодно просьба отдела каталога: артикулы в выгрузках надо делить
+на семейство и номер по формату, а не резать по позиции символа.
+
+Нужно: поиск по словам, а не по подстроке; разбор кодов по их
+формату.</code></pre>
+<p>Названия модулей, адреса почты, артикулы — обычный текст, и до сих пор искать
+в нём умел только <code>LIKE</code> из узла <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>: подстрока либо есть, либо её нет. Для
+текста у PostgreSQL есть ещё два инструмента разной мощности: регулярное
+выражение описывает форму строки, полнотекстовый поиск — слова и их формы.
+Пустая страница поиска из тикета лежит ровно на границе между подстрокой
+и словом.</p>
+<p>Разделы <a class="xref" href="#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a> и <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> идут по исходным таблицам «Меридиана». Раздел <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a>
+строит учебную копию каталога и индексы на ней, а раздел «Уборка» копию
+удаляет.</p>
+<h2 id="641-регулярные-выражения-форма-строки">6.4.1 Регулярные выражения: форма строки</h2>
+<p>Первый из двух инструментов для текста — регулярное выражение.</p>
+<p><code>LIKE</code> из узла <a class="xref" href="../1-core/1.3-like-null.html">1.3</a> ищет подстроку и на этом кончается. Регулярное выражение
+(оператор <code>~</code>, а <code>~*</code> — без учёта регистра) описывает <strong>форму</strong> строки, а
+функция <code>regexp_match</code> возвращает куски строки, совпавшие с частями шаблона
+в круглых скобках. Её ответ — массив, и пример ниже берёт из него элементы
+по номеру.</p>
+<blockquote>
+<p><strong>Справка на месте: элемент массива.</strong> Массив — одно значение, в котором
+лежит несколько элементов одного типа; psql печатает его в фигурных
+скобках: <code>{NM,2,001}</code>. К элементу обращаются по номеру в квадратных
+скобках, считая с единицы: <code>parts[2]</code> — второй элемент. Массив, который
+вернул вызов функции, берут в круглые скобки: <code>(regexp_match(…))[2]</code>, —
+без них сервер ответит синтаксической ошибкой. Массивы как тип, с их
+функциями и операторами, — узел <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>.</p>
+</blockquote>
+<p>Разберём артикулы модулей:</p>
+<pre><code class="language-sql">SELECT article,
+       regexp_match(article, '^([A-Z]{2})-([0-9])([0-9]{3})$') AS parts,
+       (regexp_match(article, '^([A-Z]{2})-([0-9])([0-9]{3})$'))[2] AS family,
+       (regexp_match(article, '^([A-Z]{2})-([0-9])([0-9]{3})$'))[3] AS item_no
+FROM neuromodules
+WHERE article ~* '^nm-2'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------+--------+---------+
+| article |   parts    | family | item_no |
++---------+------------+--------+---------+
+| NM-2001 | {NM,2,001} | 2      | 001     |
+| NM-2002 | {NM,2,002} | 2      | 002     |
+| NM-2003 | {NM,2,003} | 2      | 003     |
+| NM-2004 | {NM,2,004} | 2      | 004     |
++---------+------------+--------+---------+</code></pre>
+<p>Читается шаблон так: <code>^</code> и <code>$</code> — начало и конец строки (без них шаблон найдёт
+кусок посередине), <code>[A-Z]</code> — одна заглавная латинская буква, <code>{2}</code> — ровно два
+таких символа, <code>[0-9]</code> — цифра, дефис вне скобок означает сам себя. Круглые
+скобки выделяют группу: её <code>regexp_match</code> вернёт отдельным элементом массива.
+Условие <code>~* '^nm-2'</code> читается так же: строка начинается с <code>nm-2</code>, регистр
+не важен.</p>
+<p>Ещё несколько частых обозначений:</p>
+<table>
+<thead>
+<tr><th>запись</th><th>значение</th></tr>
+</thead>
+<tbody>
+<tr><td><code>.</code></td><td>любой один символ</td></tr>
+<tr><td><code>+</code>, <code>*</code></td><td>предыдущий символ или класс: один раз и более; ноль раз и более</td></tr>
+<tr><td><code>[^@]</code></td><td>любой символ, кроме <code>@</code></td></tr>
+<tr><td><code>\.</code></td><td>сама точка, а не «любой символ»</td></tr>
+<tr><td><code>[a-z0-9._-]</code></td><td>любой из перечисленных; <code>a-z</code> — диапазон, дефис в конце — сам знак</td></tr>
+</tbody>
+</table>
+<p><code>regexp_match</code> возвращает <strong>массив</strong> захваченных групп: в колонке <code>parts</code> он
+напечатан целиком, а <code>(regexp_match(…))[2]</code> и <code>[3]</code> в колонках <code>family</code>
+и <code>item_no</code> — его вторая и третья группы.</p>
+<p>Так разбирают артикулы, телефоны, коды — всё, у чего есть формат. Это и есть
+вторая просьба тикета: семейство и номер берутся из групп шаблона, а не
+вырезаются по позиции символа. Артикул другой формы шаблон не пройдёт:
+<code>regexp_match</code> вернёт <code>NULL</code>, и ячейки останутся пустыми, а не разрезанными
+не там, — такие строки видно, и их можно посчитать.</p>
+<h2 id="642-полнотекстовый-поиск-слово-в-любой-форме">6.4.2 Полнотекстовый поиск: слово в любой форме</h2>
+<p>Но и регулярное выражение бессильно там, где слово меняет форму. Поиск
+по каталогу из тикета — как раз такой случай:</p>
+<pre><code class="language-sql">SELECT article,
+       title,
+       title ILIKE '%крепления%' AS like_hit,
+       to_tsvector('russian', title) @@ plainto_tsquery('russian', 'крепления') AS fts_hit
+FROM neuromodules
+WHERE category_id IN (12, 13)
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+----------+---------+
+| article |           title           | like_hit | fts_hit |
++---------+---------------------------+----------+---------+
+| NM-9001 | Крепление КР-2 Затылочное | f        | t       |
+| NM-9002 | Крепление КР-5 Височное   | f        | t       |
++---------+---------------------------+----------+---------+</code></pre>
+<p>Покупатель ищет «крепления», в каталоге написано «Крепление» — <code>LIKE</code>
+не находит ничего, полнотекстовый поиск находит оба модуля.</p>
+<p>Работает это так: <code>to_tsvector('russian', ...)</code> разбирает текст на слова
+и приводит каждое к основе — «крепление» и «крепления» дают одну и ту же
+основу. <code>plainto_tsquery</code> делает то же самое с запросом пользователя,
+а оператор <code>@@</code> проверяет совпадение. Обе стороны сравнения можно увидеть:</p>
+<pre><code class="language-sql">SELECT to_tsvector('russian', 'Крепление КР-5 Височное') AS v_title,
+       plainto_tsquery('russian', 'крепления')          AS q;</code></pre>
+<pre><code class="language-text">+--------------------------------------+-----------+
+|               v_title                |     q     |
++--------------------------------------+-----------+
+| '-5':3 'височн':4 'кр':2 'креплен':1 | 'креплен' |
++--------------------------------------+-----------+</code></pre>
+<p>Слева — основы слов названия с их позициями, справа — основа слова запроса.
+<code>'креплен'</code> есть в обоих, и <code>@@</code> отвечает «да». Номер «КР-5» функция
+<code>to_tsvector</code> разрезала на слово <code>'кр'</code> и целое число со знаком <code>'-5'</code>: дефис
+перед цифрой она приняла за минус. Первый аргумент обеих функций — конфигурация
+языка: она решает, как слово сводится к основе. Что бывает, если её перепутать,
+показывает раздел <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>.</p>
+<p><strong>Строка из поисковой формы.</strong> <code>plainto_tsquery</code> связывает все слова запроса
+через «и» и больше ничего не умеет. А покупатель пишет так, как привык
+в поисковиках: минус перед словом, которое ему не нужно, <code>or</code> между
+вариантами, фразу в кавычках. Такую строку понимает <code>websearch_to_tsquery</code> —
+её и ставят за поисковой формой. Разница видна на первом же минусе:</p>
+<pre><code class="language-sql">SELECT plainto_tsquery('russian', 'крепление -височное')      AS plain,
+       websearch_to_tsquery('russian', 'крепление -височное') AS web;</code></pre>
+<pre><code class="language-text">+----------------------+-----------------------+
+|        plain         |          web          |
++----------------------+-----------------------+
+| 'креплен' &amp; 'височн' | 'креплен' &amp; !'височн' |
++----------------------+-----------------------+</code></pre>
+<p><code>plainto_tsquery</code> выбрасывает знаки препинания, а с ними и минус: «крепление,
+только не височное» превратилось в «крепление и височное», и поиск вернёт ровно
+то, что покупатель просил убрать. <code>websearch_to_tsquery</code> прочла минус как «не» —
+оператор <code>!</code>. Слово <code>or</code> она переводит в «или» (<code>|</code>), а слова в кавычках — во
+фразу:</p>
+<pre><code class="language-sql">SELECT websearch_to_tsquery('russian', '"полный контур" or ячейки -экстрим') AS q;</code></pre>
+<pre><code class="language-text">+------------------------------------------+
+|                    q                     |
++------------------------------------------+
+| 'полн' &lt;-&gt; 'контур' | 'ячейк' &amp; !'экстр' |
++------------------------------------------+</code></pre>
+<p>Оператор <code>&lt;-&gt;</code> требует, чтобы слова стояли подряд и в этом порядке. Читается
+запрос так: фраза «полный контур» — или «ячейки», но не «экстрим». Скобки
+не нужны: <code>!</code> связывает сильнее <code>&amp;</code>, а <code>&amp;</code> сильнее <code>|</code> — как <code>NOT</code>, <code>AND</code>
+и <code>OR</code> в <code>WHERE</code>. Найдёт такой запрос три модуля:</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE to_tsvector('russian', title)
+      @@ websearch_to_tsquery('russian', '"полный контур" or ячейки -экстрим')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------------+
+| article |         title          |
++---------+------------------------+
+| NM-6002 | Тактус-2 Полный контур |
+| NM-7001 | Ячейка-А12             |
+| NM-7002 | Ячейка-А24 Долгая      |
++---------+------------------------+</code></pre>
+<p>Третью ячейку, «Экстрим», отсеял минус. И главное, ради чего эту функцию ставят
+за формой: на строке покупателя она не падает. Скобки и знаки языка запросов —
+<code>&amp;</code>, <code>|</code>, <code>!</code> — она просто пропускает. Непарная открывающая кавычка ошибки тоже
+не вызовет, но превратит остаток строки во фразу, и найдено может оказаться
+меньше. Чем кончается обычная фраза покупателя в функции, которая так не умеет,
+— в строгой <code>to_tsquery</code>, — показывает раздел <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>.</p>
+<p><strong>Самое подходящее — первым.</strong> Оператор <code>@@</code> отвечает только «да» или «нет»,
+и до сих пор найденное шло в порядке артикулов. Поисковой странице нужен
+другой порядок: сначала то, что совпало с запросом лучше. Вес совпадения
+считает <code>ts_rank(вектор, запрос)</code>: чем больше слов запроса нашлось в строке
+и чем чаще они в ней встречаются, тем он выше. Покупатель набрал «кортекс
+or инженер»:</p>
+<pre><code class="language-sql">SELECT article, title,
+       ts_rank(to_tsvector('russian', title),
+               websearch_to_tsquery('russian', 'кортекс or инженер')) AS relevance
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ websearch_to_tsquery('russian', 'кортекс or инженер')
+ORDER BY relevance DESC, article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+-------------+
+| article |       title        |  relevance  |
++---------+--------------------+-------------+
+| NM-2003 | Кортекс-6 Инженер  |  0.06079271 |
+| NM-2001 | Кортекс-5 Про      | 0.030396355 |
+| NM-2002 | Кортекс-5 Ультра   | 0.030396355 |
+| NM-2004 | Кортекс-6 Аналитик | 0.030396355 |
++---------+--------------------+-------------+</code></pre>
+<p>У «Кортекс-6 Инженер» нашлись оба слова, у остальных трёх — одно, и вес
+первого вдвое больше. Само число — не доля и не процент: сравнивают его
+только между строками одного запроса. Строкам с равным весом нужен второй
+ключ сортировки, здесь артикул, — иначе их порядок никто не обещает.</p>
+<p><strong>Цена такого поиска.</strong> Каждый запрос этого раздела разбирает названия всех
+строк заново: <code>to_tsvector</code> вычисляется для каждой строки при каждом поиске.
+На двадцати четырёх модулях это незаметно, а на каталоге в миллион позиций
+это полный проход с разбором текста на каждый запрос покупателя. Как большой
+каталог обходится без этого, показывает раздел <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a>.</p>
+<p>Три инструмента и границы между ними стоит запомнить сразу:</p>
+<table>
+<thead>
+<tr><th>Инструмент</th><th>Что умеет</th><th>Когда брать</th></tr>
+</thead>
+<tbody>
+<tr><td><code>LIKE</code></td><td>подстрока</td><td>точное вхождение, коды</td></tr>
+<tr><td><code>~</code> (regexp)</td><td>форма строки, разбор на части</td><td>артикулы, телефоны, логи</td></tr>
+<tr><td><code>to_tsvector</code></td><td>слова и их формы</td><td>поиск по тексту людьми</td></tr>
+</tbody>
+</table>
+<h2 id="643-индекс-для-поиска-gin-по-вектору">6.4.3 Индекс для поиска: GIN по вектору</h2>
+<p>Цена из раздела <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> на двадцати четырёх строках не видна, поэтому заведём
+учебную копию каталога: каждое название повторено тысячу раз, всего 24 000
+строк. Множитель строк — <code>generate_series</code> в <code>CROSS JOIN</code>. Номер копии
+<code>item_id</code> складывается из номера повтора (сотни и выше) и <code>module_id</code>
+исходного модуля (две последние цифры): копия 124 — первый повтор модуля 24,
+«Крепление КР-5 Височное».</p>
+<p>Планировщику, который будет выбирать, как искать по копии, нужна её
+статистика:</p>
+<blockquote>
+<p><strong>Справка на месте: ANALYZE.</strong> Команда <code>ANALYZE таблица</code> читает таблицу
+и сохраняет для планировщика её статистику: сколько в ней строк, какие
+значения встречаются в колонках и как часто. По статистике сервер оценивает
+число строк в плане (<code>rows</code>) и выбирает способ доступа. Сам он собирает её
+автоочисткой, но в своё время; параметр таблицы <code>autovacuum_enabled = off</code>
+автоочистку выключает, и статистика меняется только по команде. Подробно —
+узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование».</p>
+</blockquote>
+<pre><code class="language-sql">CREATE TABLE catalog_big WITH (autovacuum_enabled = off) AS
+SELECT g * 100 + m.module_id AS item_id, m.title
+FROM neuromodules AS m
+CROSS JOIN generate_series(1, 1000) AS g;
+
+ANALYZE catalog_big;
+
+SELECT count(*) AS items, count(DISTINCT title) AS titles
+FROM catalog_big;</code></pre>
+<pre><code class="language-text">+-------+--------+
+| items | titles |
++-------+--------+
+| 24000 |     24 |
++-------+--------+</code></pre>
+<p>Автоочистка у копии выключена нарочно: иначе она могла бы собрать статистику
+заново посреди раздела, и оценки в планах ниже зависели бы от того, успела она
+пройти или нет.</p>
+<p>Поиск креплений из тикета — тем же условием, что в разделе <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>:</p>
+<pre><code class="language-sql">EXPLAIN SELECT item_id, title
+FROM catalog_big
+WHERE to_tsvector('russian', title) @@ websearch_to_tsquery('russian', 'крепления');</code></pre>
+<pre><code class="language-text">Seq Scan on catalog_big  (cost=0.00..6556.00 rows=120 width=34)
+  Filter: (to_tsvector('russian'::regconfig, title) @@ '''креплен'''::tsquery)</code></pre>
+<p><code>Seq Scan</code> со строкой <code>Filter</code> (раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a>): сервер читает все 24 000 строк
+и для каждой вычисляет <code>to_tsvector</code>, разбирая название заново. Строку
+покупателя он разобрал один раз, ещё при планировании, — в условии она стоит
+готовым запросом <code>'креплен'::tsquery</code>.</p>
+<p>Оценка <code>rows=120</code> — не число креплений, а догадка: полпроцента строк, доля
+по умолчанию. Статистика у сервера есть по колонке <code>title</code>, а как распределены
+слова в векторах названий, он не знает: значения <code>to_tsvector</code> он не видел.
+На деле креплений две тысячи — два названия по тысяче копий.</p>
+<p>Индекс для таких условий — GIN, тип из раздела <a class="xref" href="../4-tx/4.3-indexes-explain.html#438-%D0%B4%D1%80%D1%83%D0%B3%D0%B8%D0%B5-%D1%82%D0%B8%D0%BF%D1%8B-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%BE%D0%B2">4.3.8</a>: для каждой основы слова
+он хранит список строк, в векторах которых она встречается. Строят его
+по тому же выражению, что стоит в условии:</p>
+<pre><code class="language-sql">CREATE INDEX catalog_big_title_fts_idx ON catalog_big
+    USING gin (to_tsvector('russian', title));
+
+ANALYZE catalog_big;
+
+EXPLAIN SELECT item_id, title
+FROM catalog_big
+WHERE to_tsvector('russian', title) @@ websearch_to_tsquery('russian', 'крепления');</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on catalog_big  (cost=19.03..800.03 rows=2000 width=34)
+  Recheck Cond: (to_tsvector('russian'::regconfig, title) @@ '''креплен'''::tsquery)
+  -&gt;  Bitmap Index Scan on catalog_big_title_fts_idx  (cost=0.00..18.53 rows=2000 width=0)
+        Index Cond: (to_tsvector('russian'::regconfig, title) @@ '''креплен'''::tsquery)</code></pre>
+<p>Индекс сервер выбрал сам, без переключателей из раздела <a class="xref" href="../4-tx/4.3-indexes-explain.html#435-%D0%BA%D0%B0%D0%BA-%D0%B7%D0%B0%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D0%BF%D0%BE%D0%BA%D0%B0%D0%B7%D0%B0%D1%82%D1%8C-%D0%B4%D1%80%D1%83%D0%B3%D0%BE%D0%B9-%D0%BF%D0%BB%D0%B0%D0%BD">4.3.5</a>. <code>Bitmap Index Scan</code> берёт в индексе список строк для основы <code>'креплен'</code>, <code>Bitmap Heap Scan</code>
+читает их страницы (раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#434-bitmap-scan-%D1%81%D0%B5%D1%80%D0%B5%D0%B4%D0%B8%D0%BD%D0%B0-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D0%B4%D0%B2%D1%83%D0%BC%D1%8F">4.3.4</a>), и названий для поиска никто не разбирает:
+стоимость упала с 6556 до 800.</p>
+<p>Число строк в плане стало точным — 2000, и дала его не постройка индекса,
+а <code>ANALYZE</code> после неё. Статистику по значению выражения он собирает, когда
+по этому выражению построен индекс, — та самая статистика, о которой говорил
+раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>; без индекса её даёт только расширенная статистика — её
+разбирает узел <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a> части «Администрирование». Без повторного <code>ANALYZE</code> в плане
+осталась бы прежняя догадка, 120 строк. Отсюда правило: построили индекс
+по выражению — соберите статистику.</p>
+<p><strong>Выражение запроса обязано совпасть с выражением индекса.</strong> Индекс хранит
+значения <code>to_tsvector('russian', title)</code>, и только это выражение он узнаёт
+в условии. Конфигурацию, которая в разделе <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> стояла первым аргументом,
+в запросе легко потерять:</p>
+<pre><code class="language-sql">EXPLAIN SELECT item_id, title
+FROM catalog_big
+WHERE to_tsvector(title) @@ websearch_to_tsquery('russian', 'крепления');</code></pre>
+<pre><code class="language-text">Seq Scan on catalog_big  (cost=0.00..6556.00 rows=120 width=34)
+  Filter: (to_tsvector(title) @@ '''креплен'''::tsquery)</code></pre>
+<p>Индекс на месте, а план снова разбирает все 24 000 названий.
+<code>to_tsvector(title)</code> без конфигурации — другое выражение: конфигурацию для него
+берут из настройки сеанса <code>default_text_search_config</code>, и индекс по русской
+конфигурации ему не годится. Ответ такой запрос тоже даст другой: у сервера
+из контейнера книги настройка английская, и с ней крепления не находятся
+вовсе — раздел <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>.</p>
+<p><strong>Хранимый вектор.</strong> Вектор можно хранить в самой таблице — вычисляемой
+колонкой <code>STORED</code> из раздела <a class="xref" href="../3-write/3.4-constraints.html#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a> — и строить индекс уже по колонке:</p>
+<pre><code class="language-sql">ALTER TABLE catalog_big
+    ADD COLUMN search_vec tsvector
+    GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'A')) STORED;
+
+CREATE INDEX catalog_big_search_vec_idx ON catalog_big USING gin (search_vec);
+
+ANALYZE catalog_big;
+
+SELECT item_id, title, search_vec
+FROM catalog_big
+WHERE item_id = 124;</code></pre>
+<pre><code class="language-text">+---------+-------------------------+------------------------------------------+
+| item_id |          title          |                search_vec                |
++---------+-------------------------+------------------------------------------+
+|     124 | Крепление КР-5 Височное | '-5':3A 'височн':4A 'кр':2A 'креплен':1A |
++---------+-------------------------+------------------------------------------+</code></pre>
+<p>Вектор вычислен при записи строки и лежит в ней готовым. Буква <code>A</code> за позицией
+слова — его метка веса, её ставит <code>setweight</code>. Меток четыре, от <code>A</code> до <code>D</code>,
+и без <code>setweight</code> все слова несут <code>D</code>; зачем они нужны, покажет страница
+поиска ниже.</p>
+<p>Поиск теперь пишется по колонке — короче, и потерять в нём конфигурацию
+негде:</p>
+<pre><code class="language-sql">EXPLAIN SELECT item_id, title
+FROM catalog_big
+WHERE search_vec @@ websearch_to_tsquery('russian', 'крепления');</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on catalog_big  (cost=19.03..428.03 rows=2000 width=34)
+  Recheck Cond: (search_vec @@ '''креплен'''::tsquery)
+  -&gt;  Bitmap Index Scan on catalog_big_search_vec_idx  (cost=0.00..18.53 rows=2000 width=0)
+        Index Cond: (search_vec @@ '''креплен'''::tsquery)</code></pre>
+<p>Форма плана та же, а стоимость — 428 против 800 у индекса по выражению.
+Разница — в проверке условия на найденных строках (<code>Recheck Cond</code>): сервер
+закладывает её в стоимость каждой строки, и для индекса по выражению она
+стоит разбора найденного названия, а для хранимого вектора — чтения готового
+значения. Платят за это местом в таблице и пересчётом вектора при каждой
+записи строки — как у всякой колонки <code>STORED</code>.</p>
+<p><strong>Самое подходящее — первым, с индексом.</strong> Страница поиска из раздела <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>
+ставила лучшее совпадение первым. На хранимом векторе её запрос выглядит так:</p>
+<pre><code class="language-sql">EXPLAIN SELECT item_id, title,
+       ts_rank(search_vec, websearch_to_tsquery('russian', 'кортекс or инженер')) AS relevance
+FROM catalog_big
+WHERE search_vec @@ websearch_to_tsquery('russian', 'кортекс or инженер')
+ORDER BY relevance DESC, item_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">Limit  (cost=579.21..579.22 rows=5 width=38)
+  -&gt;  Sort  (cost=579.21..591.29 rows=4833 width=38)
+        Sort Key: (ts_rank(search_vec, '''кортекс'' | ''инженер'''::tsquery)) DESC, item_id
+        -&gt;  Bitmap Heap Scan on catalog_big  (cost=42.44..498.93 rows=4833 width=38)
+              Recheck Cond: (search_vec @@ '''кортекс'' | ''инженер'''::tsquery)
+              -&gt;  Bitmap Index Scan on catalog_big_search_vec_idx  (cost=0.00..41.23 rows=4833 width=0)
+                    Index Cond: (search_vec @@ '''кортекс'' | ''инженер'''::tsquery)</code></pre>
+<p>Снизу вверх: индекс находит строки, <code>Sort</code> перебирает по <code>ts_rank</code> <strong>все</strong>
+найденные, и только потом <code>Limit</code> отдаёт пять лучших. Индекс отвечает на вопрос
+«где слово», но не «где лучше»: веса совпадения в нём нет, и ранг считается
+для каждой найденной строки. Оценка 4833 собрана из частот двух слов порознь:
+что «инженер» в каталоге стоит только рядом с «кортекс», сервер не знает,
+и настоящих строк здесь 4000 — четыре названия «Кортекс» по тысяче копий.</p>
+<p>Сам ответ страницы:</p>
+<pre><code class="language-sql">SELECT item_id, title,
+       ts_rank(search_vec, websearch_to_tsquery('russian', 'кортекс or инженер')) AS relevance
+FROM catalog_big
+WHERE search_vec @@ websearch_to_tsquery('russian', 'кортекс or инженер')
+ORDER BY relevance DESC, item_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+---------+-------------------+-----------+
+| item_id |       title       | relevance |
++---------+-------------------+-----------+
+|     106 | Кортекс-6 Инженер | 0.6079271 |
+|     206 | Кортекс-6 Инженер | 0.6079271 |
+|     306 | Кортекс-6 Инженер | 0.6079271 |
+|     406 | Кортекс-6 Инженер | 0.6079271 |
+|     506 | Кортекс-6 Инженер | 0.6079271 |
++---------+-------------------+-----------+</code></pre>
+<p>Все пять мест у копий «Кортекс-6 Инженер» — единственного названия с обоими
+словами запроса, а между равными решил второй ключ, <code>item_id</code>. Вес совпадения —
+0.6079271, ровно вдесятеро больше, чем у того же модуля в разделе <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>:
+<code>ts_rank</code> учитывает метку каждого найденного слова, и метка <code>A</code> весит вдесятеро
+больше <code>D</code>. Одна метка на всех словах порядка строк не меняет. Метки нужны,
+когда вектор собран из нескольких полей и совпадение в названии должно стоить
+больше совпадения в артикуле или описании, — это задача 6.</p>
+<h2 id="644-разбор-ошибок">6.4.4 Разбор ошибок</h2>
+<p>Ошибки поиска по тексту почти все тихие: сервер отвечает, но не на тот вопрос,
+который задавали. Громко он отказывает в двух случаях: когда не может
+разобрать саму запись — шаблона или строки на языке запросов — и когда индекс
+или хранимый вектор строят из того, чего сервер в них не принимает: из
+выражения, которое не обещает одного ответа, или из виртуальной колонки.
+Разобраны ниже оба.</p>
+<p><strong>Шаблон не в том регистре — тихий ноль.</strong> Фильтр из раздела <a class="xref" href="#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a>, в котором
+<code>~*</code> заменили на <code>~</code>:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules WHERE article ~  '^nm-2') AS with_tilde,
+       (SELECT count(*) FROM neuromodules WHERE article ~* '^nm-2') AS with_tilde_star,
+       (SELECT count(*) FROM neuromodules WHERE article ~  '^NM-2') AS upper_tilde;</code></pre>
+<pre><code class="language-text">+------------+-----------------+-------------+
+| with_tilde | with_tilde_star | upper_tilde |
++------------+-----------------+-------------+
+|          0 |               4 |           4 |
++------------+-----------------+-------------+</code></pre>
+<p>Оператор <code>~</code> различает регистр, как <code>LIKE</code>, а <code>~*</code> — нет, как <code>ILIKE</code>. Шаблон в
+строчных буквах против артикулов в заглавных даёт ноль строк и ни слова жалобы:
+для сервера это законный ответ «таких нет». Шаблон — строка на другом языке,
+и опечатку в нём сервер ловит, только если она ломает запись шаблона
+(например, у группы нет закрывающей скобки); неверный, но правильно записанный
+шаблон проходит без ошибки. Проверка та же, что для любого тихого ответа:
+число строк сравнивают с ожидаемым.</p>
+<p><strong>Строка покупателя в <code>to_tsquery</code>.</strong> У <code>plainto_tsquery</code> есть строгая сестра,
+и её легко взять по ошибке:</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ to_tsquery('russian', 'крепление височное');</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error in tsquery: "крепление височное"</code></pre>
+<p><code>to_tsquery</code> ждёт не текст, а выражение маленького языка запросов: слова
+в нём связываются операторами <code>&amp;</code> (и), <code>|</code> (или), <code>!</code> (не), и два слова через
+пробел для него — синтаксическая ошибка. <code>plainto_tsquery</code> принимает обычную
+строку и сама связывает слова через <code>&amp;</code>:</p>
+<pre><code class="language-sql">SELECT plainto_tsquery('russian', 'крепление височное') AS plain,
+       to_tsquery('russian', 'крепление &amp; височное')    AS by_hand;</code></pre>
+<pre><code class="language-text">+----------------------+----------------------+
+|        plain         |       by_hand        |
++----------------------+----------------------+
+| 'креплен' &amp; 'височн' | 'креплен' &amp; 'височн' |
++----------------------+----------------------+</code></pre>
+<p>Результат одинаковый, но строку, которую набрал человек, в <code>to_tsquery</code> не
+передают: покупатель не обязан знать язык запросов, а обычная фраза из двух слов
+обернётся ошибкой вместо ответа. <code>to_tsquery</code> — для запросов, которые собирает
+программа. Строку из поисковой формы передают <code>websearch_to_tsquery</code> (раздел
+<a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>): она понимает кавычки, <code>or</code> и минус и не падает ни на какой строке.
+<code>plainto_tsquery</code> тоже не падает, но минус выбрасывает.</p>
+<p><strong>Не та конфигурация языка — тихий пустой ответ.</strong> Самая дорогая ошибка
+узла ошибки не даёт:</p>
+<pre><code class="language-sql">SELECT article, title,
+       to_tsvector('english', title) @@ plainto_tsquery('english', 'крепления') AS en_hit,
+       to_tsvector('russian', title) @@ plainto_tsquery('russian', 'крепления') AS ru_hit
+FROM neuromodules
+WHERE category_id IN (12, 13)
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+--------+--------+
+| article |           title           | en_hit | ru_hit |
++---------+---------------------------+--------+--------+
+| NM-9001 | Крепление КР-2 Затылочное | f      | t      |
+| NM-9002 | Крепление КР-5 Височное   | f      | t      |
++---------+---------------------------+--------+--------+</code></pre>
+<p>С конфигурацией <code>english</code> поиск не находит ничего — ровно как <code>ILIKE</code> из тикета.
+Причина видна, если сравнить разбор одного названия:</p>
+<pre><code class="language-sql">SELECT to_tsvector('english', 'Крепление КР-5 Височное') AS v_english,
+       to_tsvector('russian', 'Крепление КР-5 Височное') AS v_russian;</code></pre>
+<pre><code class="language-text">+------------------------------------------+--------------------------------------+
+|                v_english                 |              v_russian               |
++------------------------------------------+--------------------------------------+
+| '-5':3 'височное':4 'кр':2 'крепление':1 | '-5':3 'височн':4 'кр':2 'креплен':1 |
++------------------------------------------+--------------------------------------+</code></pre>
+<p>Английская конфигурация русских словоформ не знает: слова она приводит к
+строчным буквам, но оставляет целиком, и «крепление» и «крепления» для неё
+разные слова. Проверка та же, что у шаблона в неверном регистре, — число
+найденного сравнивают с тем, что заведомо должно найтись.</p>
+<p><strong>Индекс по выражению без конфигурации.</strong> Конфигурация, потерянная
+в запросе, стоит лишь индекса, который не взяли (раздел <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a>). Потерянная
+в самом индексе — отказ:</p>
+<pre><code class="language-sql">CREATE INDEX catalog_big_title_idx ON catalog_big
+    USING gin (to_tsvector(title));</code></pre>
+<pre><code class="language-text">ERROR:  42P17: functions in index expression must be marked IMMUTABLE</code></pre>
+<p>Индекс хранит вычисленные значения, и годится он, только если функция
+от тех же аргументов всегда даёт тот же ответ — такие функции помечены
+<code>IMMUTABLE</code>. <code>to_tsvector(title)</code> этого не обещает: её ответ зависит
+от настройки сеанса <code>default_text_search_config</code>, и сеанс с другой настройкой
+искал бы по индексу, построенному не его конфигурацией. С конфигурацией
+первым аргументом ответ зависит только от аргументов, и индекс строится.</p>
+<p><strong>Хранимый вектор без конфигурации.</strong> Тот же запрет у вычисляемой колонки:</p>
+<pre><code class="language-sql">ALTER TABLE catalog_big
+    ADD COLUMN plain_vec tsvector GENERATED ALWAYS AS (to_tsvector(title)) STORED;</code></pre>
+<pre><code class="language-text">ERROR:  42P17: generation expression is not immutable</code></pre>
+<p>Код и причина те же, что у текущего времени в выражении вычисляемой колонки
+(раздел <a class="xref" href="../3-write/3.4-constraints.html#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a>): значение, записанное в строку, не должно зависеть от того,
+какой сеанс его вычислил.</p>
+<p><strong>Вектор без <code>STORED</code>.</strong> В PostgreSQL 18 вычисляемая колонка по умолчанию
+виртуальная (раздел <a class="xref" href="../3-write/3.4-constraints.html#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a>), и слово <code>STORED</code> легко пропустить:</p>
+<pre><code class="language-sql">ALTER TABLE catalog_big
+    ADD COLUMN title_vec tsvector
+    GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'A'));
+
+CREATE INDEX catalog_big_title_vec_idx ON catalog_big USING gin (title_vec);</code></pre>
+<pre><code class="language-text">ERROR:  0A000: indexes on virtual generated columns are not supported</code></pre>
+<p>Колонка создалась без возражений — отказ пришёл только на индексе: индекс по
+виртуальной колонке версия 18 строить не умеет, хотя индекс прямо по выражению
+строит — таков индекс <code>catalog_big_title_fts_idx</code> из раздела <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a>. Вектор под
+индекс объявляют <code>STORED</code>, как там же, или индексируют само выражение.</p>
+<h2 id="645-уборка">6.4.5 Уборка</h2>
+<p>Учебная копия каталога с её индексами и колонками дальше не нужна: задачи
+идут по исходным таблицам, а задача 6 заводит свою копию.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS catalog_big;</code></pre>
+<h2 id="646-проверьте-себя">6.4.6 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/6.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Оба условия ниже ищут артикулы с дефисом и тремя цифрами
+за ним. Сколько артикулов найдёт каждое и почему ответы так расходятся?</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules WHERE article ~ '-[0-9]{3}')     AS no_anchors,
+       (SELECT count(*) FROM neuromodules WHERE article ~ '^NM-[0-9]{3}$') AS anchored;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Поиск ниже должен найти крепления, а не находит ни одного
+модуля, хотя вектор названия строится русской конфигурацией, как в разделе
+<a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>. Найдите ошибку. Сколько строк вернёт исправленный запрос?</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE to_tsvector('russian', title) @@ plainto_tsquery('english', 'крепления')
+ORDER BY article;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.4.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Отдел каталога делит модули по цифре, которая стоит в названии
+после дефиса, и проверяет деление тремя счётами. Сложатся ли две последние
+колонки в первую? Какое правило узла <a class="xref" href="../1-core/1.3-like-null.html">1.3</a> решает ответ?</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules) AS modules,
+       (SELECT count(*) FROM neuromodules
+        WHERE (regexp_match(title, '-([0-9]+)'))[1] = '5') AS five,
+       (SELECT count(*) FROM neuromodules
+        WHERE (regexp_match(title, '-([0-9]+)'))[1] &lt;&gt; '5') AS not_five;</code></pre>
+<p><a href="../../solutions/6.4.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="647-задачи">6.4.7 Задачи</h2>
+<ol>
+<li>Разберите регулярным выражением адреса электронной почты клиентов
+на имя и домен. Проверьте, у всех ли адрес имеет ожидаемую форму.</li>
+<li>Найдите категории модулей (<code>module_categories.name</code>), в названии которых
+встречается слово «имплантов» в любой форме. Сравните результат с поиском
+через <code>ILIKE '%имплантов%'</code> и объясните, почему списки разошлись.</li>
+<li>Страница поиска каталога показывает покупателю два самых подходящих
+модуля: сначала больший вес совпадения, при равном весе — по артикулу.
+Напишите её запрос — полнотекстовый поиск по названию модуля. За день
+<code>ILIKE</code> не нашёл ничего по запросам «крепления», «ячейки», «перчатки»
+и «аккумуляторы»; сколько находит по ним ваш поиск (колонку счёта
+назовите <code>fts_hits</code>), что он покажет на «ячейки» и что эти ответы говорят
+отделу каталога? Контроль: в сумме <code>fts_hits</code> — 6.</li>
+<li>Отдел каталога просит сводку по семействам артикулов: цифра после <code>NM-</code> —
+семейство, три цифры за ней — номер модуля в семействе. Для каждого
+семейства выведите число модулей, наименьший и наибольший номер, взяв
+семейство и номер из групп регулярного выражения. Убедитесь, что ни один
+артикул из сводки не выпал. Контроль: 9 строк, в сумме <code>modules</code> — 24.</li>
+<li>За день в форму поиска набрали три строки: <code>синапс -лайт</code>,
+<code>"контур полный"</code> и <code>перчатка or хирург</code>. Покажите, во что каждую
+превращает <code>websearch_to_tsquery</code> и сколько модулей она находит.
+Для первой сравните с <code>plainto_tsquery</code>. Объясните каждый ответ.</li>
+<li>Покупатели набирают в поиске не только слова названия, но и артикул.
+Заведите копию каталога, как в разделе <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a>, но с артикулом, и соберите
+в ней хранимый вектор: слова названия с меткой <code>A</code>, артикул с меткой <code>B</code>;
+два вектора склеивает тот же оператор <code>||</code>, что и строки. Постройте
+по вектору индекс GIN и покажите планом, что поиск по строке
+<code>NM-9002</code> идёт через индекс. Какое из двух креплений строка
+<code>крепление or NM-9002</code> ставит выше и почему? Найдёт ли что-нибудь
+строка <code>9002</code>? Объясните ответ по самому вектору.</li>
+</ol>
+<h2 id="648-коротко">6.4.8 Коротко</h2>
+<ul>
+<li><code>~</code> различает регистр, <code>~*</code> — нет; <code>^</code> и <code>$</code> привязывают шаблон к началу
+и концу строки, без них он найдёт кусок посередине (разделы <a class="xref" href="#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a> и <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li><code>regexp_match</code> возвращает массив групп шаблона; строка другой формы даёт
+пустое значение, а не кусок, разрезанный не там (раздел <a class="xref" href="#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a>).</li>
+<li>Полнотекстовый поиск сравнивает основы слов: <code>to_tsvector</code> разбирает текст,
+<code>plainto_tsquery</code> — запрос, <code>@@</code> проверяет совпадение, а конфигурация языка
+решает, к какой основе сведётся слово (разделы <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> и <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li>Строку из поисковой формы отдают <code>websearch_to_tsquery</code>: она понимает минус,
+<code>or</code> и кавычки и не падает, а <code>to_tsquery</code> ждёт выражение с операторами
+и на обычной фразе отвечает <code>42601</code> (разделы <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> и <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li>Вес <code>ts_rank</code> сравнивают только между строками одного запроса, а строкам
+с равным весом нужен второй ключ сортировки (раздел <a class="xref" href="#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>).</li>
+<li>Индекс GIN строят по тому же выражению, что стоит в условии, и после него
+собирают статистику <code>ANALYZE</code>; выражение без конфигурации — другое, и индекс
+по нему сервер не построит: <code>42P17</code> (разделы <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> и <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li>Вектор под индекс хранят колонкой <code>STORED</code>: виртуальную колонку сервер
+не индексирует. Метки <code>setweight</code> нужны, когда вектор собран из нескольких
+полей (разделы <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> и <a class="xref" href="#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+</ul>
+<h2 id="что-дальше">Что дальше</h2>
+<p>Индекс GIN из раздела <a class="xref" href="#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> отвечает, где искать, а сколько поиск длится на
+деле, показывает фактический план из узла <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a>; почему его оценка расходится
+с фактом, разбирает узел <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a> части «Администрирование».
+За пределами книги остаются поиск по подстроке и с опечатками (расширение
+<code>pg_trgm</code> и его индексы по триграммам) и свои словари: синонимы, стоп-слова,
+артикулы как одно слово.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="6.3-lateral-json-table.html">← 6.3 LATERAL и JSON_TABLE</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.4.html">Решения задач</a> <a class="next" href="6.5-batch-load.html">6.5 Загрузка данных →</a></nav>
+</body>
+</html>

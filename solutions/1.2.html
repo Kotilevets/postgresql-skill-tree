@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 1.2 «Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/1-core/1.2-where.html">← Глава 1.2 Фильтры условий</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-12-фильтры-условий-where-and-or-not-between-in">Решения к узлу 1.2 «Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN»</h1>
+<p>Глава 1.2 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/1-core/1.2-where.html#1210-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">1.2.10</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: да, попадут оба: <code>DR-MSK-0003</code> и <code>DR-SPB-0002</code>; всего 5 строк.</p>
+<pre><code class="language-sql">SELECT serial_no, battery_pct
+FROM drones
+WHERE battery_pct BETWEEN 23 AND 55
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">+-------------+-------------+
+|  serial_no  | battery_pct |
++-------------+-------------+
+| DR-MSK-0003 |          23 |
+| DR-SPB-0003 |          31 |
+| DR-EKB-0002 |          42 |
+| DR-MSK-0005 |          47 |
+| DR-SPB-0002 |          55 |
++-------------+-------------+</code></pre>
+<p><code>BETWEEN 23 AND 55</code> — то же, что <code>battery_pct &gt;= 23 AND battery_pct &lt;= 55</code>:
+обе границы включаются, и дроны с зарядом ровно на границе остаются
+в выдаче. Строгие <code>&gt;</code> и <code>&lt;</code> потеряли бы обоих. Перечитать: раздел <a class="xref" href="../book/1-core/1.2-where.html#127-between-%D0%B4%D0%B8%D0%B0%D0%BF%D0%B0%D0%B7%D0%BE%D0%BD">1.2.7</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: запрос вернул 5 строк, из них дроны 9 и 15 — из других хабов; со
+скобками вокруг <code>OR</code> остаётся 3 строки.</p>
+<pre><code class="language-sql">SELECT drone_id, hub_id, status
+FROM drones
+WHERE hub_id = 1 AND status = 'idle' OR status = 'charging'
+ORDER BY drone_id;</code></pre>
+<pre><code class="language-text">+----------+--------+----------+
+| drone_id | hub_id |  status  |
++----------+--------+----------+
+|        1 |      1 | idle     |
+|        3 |      1 | charging |
+|        4 |      1 | idle     |
+|        9 |      6 | charging |
+|       15 |      4 | charging |
++----------+--------+----------+</code></pre>
+<p><code>AND</code> срабатывает раньше <code>OR</code>, и сервер прочитал условие как
+<code>(hub_id = 1 AND status = 'idle') OR status = 'charging'</code>: заряжающиеся дроны
+прошли из любого хаба. Скобки вокруг <code>OR</code> относят ограничение по хабу к обоим
+статусам:</p>
+<pre><code class="language-sql">SELECT drone_id, hub_id, status
+FROM drones
+WHERE hub_id = 1 AND (status = 'idle' OR status = 'charging')
+ORDER BY drone_id;</code></pre>
+<pre><code class="language-text">+----------+--------+----------+
+| drone_id | hub_id |  status  |
++----------+--------+----------+
+|        1 |      1 | idle     |
+|        3 |      1 | charging |
+|        4 |      1 | idle     |
++----------+--------+----------+</code></pre>
+<p>То же условие короче записывается через <code>IN</code>:
+<code>hub_id = 1 AND status IN ('idle', 'charging')</code> — в списке скобки уже
+расставлены. Перечитать: раздел <a class="xref" href="../book/1-core/1.2-where.html#125-%D0%BF%D1%80%D0%B8%D0%BE%D1%80%D0%B8%D1%82%D0%B5%D1%82-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">1.2.5</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: 2 строки — в шестом поколении всего два модуля.</p>
+<pre><code class="language-sql">SELECT article, title, price
+FROM neuromodules
+WHERE generation = 6
+ORDER BY price
+LIMIT 3;</code></pre>
+<pre><code class="language-text">+---------+--------------------+-----------+
+| article |       title        |   price   |
++---------+--------------------+-----------+
+| NM-2004 | Кортекс-6 Аналитик | 296000.00 |
+| NM-2003 | Кортекс-6 Инженер  | 312500.00 |
++---------+--------------------+-----------+</code></pre>
+<p>Сначала <code>WHERE</code> оставляет модули шестого поколения, затем <code>ORDER BY</code>
+упорядочивает их по цене, и только потом <code>LIMIT</code> отрезает не больше трёх строк
+из того, что осталось. Строк после отбора меньше трёх, а добавить строки
+<code>LIMIT</code> не может: это потолок, а не обещание (узел <a class="xref" href="../book/1-core/1.1-order-limit.html">1.1</a>). Перечитать:
+раздел <a class="xref" href="../book/1-core/1.2-where.html#121-where-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%B0%D0%B6%D0%B4%D0%BE%D0%B9-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">1.2.1</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: у <code>NM-2001</code> — «Кортекс-5 Про» и 184 900,00, у <code>NM-2002</code> — «Кортекс-5
+Ультра» и 268 000,00.</p>
+<p>Одно условие на равенство. Колонка <code>generation</code> числовая, поэтому значение
+пишется без кавычек. Сортировка по артикулу, чтобы порядок строк был
+предсказуем.</p>
+<pre><code class="language-sql">SELECT article, title, price
+FROM neuromodules
+WHERE generation = 5
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+-----------+
+| article |      title       |   price   |
++---------+------------------+-----------+
+| NM-2001 | Кортекс-5 Про    | 184900.00 |
+| NM-2002 | Кортекс-5 Ультра | 268000.00 |
++---------+------------------+-----------+</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: на складе нет только <code>NM-2003</code>, «Кортекс-6 Инженер».</p>
+<p>«Нет на складе» означает нулевой остаток: <code>stock_qty = 0</code>. Остаток не бывает
+отрицательным, так что <code>&lt;= 0</code> дало бы ту же строку, но условие на равенство
+точнее передаёт смысл. В каталоге такая позиция одна.</p>
+<pre><code class="language-sql">SELECT article, title, stock_qty
+FROM neuromodules
+WHERE stock_qty = 0
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+-------------------+-----------+
+| article |       title       | stock_qty |
++---------+-------------------+-----------+
+| NM-2003 | Кортекс-6 Инженер |         0 |
++---------+-------------------+-----------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: последняя строка — <code>NM-9001</code> и 4 700,00; вторая по цене — <code>NM-5002</code>
+«Эхо-3 Диапазон» за 41 200,00.</p>
+<p>Два условия через <code>AND</code>. Колонка <code>is_certified</code> логическая, поэтому она сама
+по себе является условием: <code>is_certified AND price &lt; 50000</code>. Запись
+<code>is_certified = true</code> работала бы так же, но она избыточна. Сортировка
+<code>ORDER BY price DESC</code>.</p>
+<pre><code class="language-sql">SELECT article, title, price, is_certified
+FROM neuromodules
+WHERE is_certified AND price &lt; 50000
+ORDER BY price DESC;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+----------+--------------+
+| article |           title           |  price   | is_certified |
++---------+---------------------------+----------+--------------+
+| NM-4001 | Оптик-2 Ночной            | 45900.00 | t            |
+| NM-5002 | Эхо-3 Диапазон            | 41200.00 | t            |
+| NM-1001 | Синапс-3 Базовый          | 38900.00 | t            |
+| NM-1003 | Синапс-4 Лайт             | 33750.00 | t            |
+| NM-5001 | Эхо-2 Шумодав             | 28700.00 | t            |
+| NM-6001 | Тактус-1 Перчатка         | 19900.00 | t            |
+| NM-7002 | Ячейка-А24 Долгая         | 15400.00 | t            |
+| NM-8001 | Преобразователь ПК-9      | 12300.00 | t            |
+| NM-7001 | Ячейка-А12                |  8900.00 | t            |
+| NM-9002 | Крепление КР-5 Височное   |  6150.00 | t            |
+| NM-9001 | Крепление КР-2 Затылочное |  4700.00 | t            |
++---------+---------------------------+----------+--------------+</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: обе выдачи совпадают построчно: шесть модулей третьего поколения, четыре
+— четвёртого и два — пятого, от <code>NM-1001</code> до <code>NM-2002</code>; <code>BETWEEN</code> включает обе
+границы, как пара <code>&gt;=</code> и <code>&lt;=</code>.</p>
+<p><code>BETWEEN</code> включает обе границы, поэтому его точный эквивалент — <code>&gt;=</code> и <code>&lt;=</code>,
+а не строгие <code>&gt;</code> и <code>&lt;</code>. Оба запроса с одинаковой сортировкой должны дать
+одинаковый результат: двенадцать строк, поколения 3, 4 и 5.</p>
+<pre><code class="language-sql">SELECT article, title, generation
+FROM neuromodules
+WHERE generation BETWEEN 3 AND 5
+ORDER BY generation, article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+------------+
+| article |       title        | generation |
++---------+--------------------+------------+
+| NM-1001 | Синапс-3 Базовый   |          3 |
+| NM-3002 | Виталис-3 Нейро    |          3 |
+| NM-4002 | Оптик-3 Спектр     |          3 |
+| NM-5002 | Эхо-3 Диапазон     |          3 |
+| NM-6003 | Тактус-3 Хирург    |          3 |
+| NM-7003 | Ячейка-А48 Экстрим |          3 |
+| NM-1002 | Синапс-4 Базовый   |          4 |
+| NM-1003 | Синапс-4 Лайт      |          4 |
+| NM-3003 | Виталис-4 Реаби    |          4 |
+| NM-4003 | Оптик-4 Телескоп   |          4 |
+| NM-2001 | Кортекс-5 Про      |          5 |
+| NM-2002 | Кортекс-5 Ультра   |          5 |
++---------+--------------------+------------+</code></pre>
+<pre><code class="language-sql">SELECT article, title, generation
+FROM neuromodules
+WHERE generation &gt;= 3 AND generation &lt;= 5
+ORDER BY generation, article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+------------+
+| article |       title        | generation |
++---------+--------------------+------------+
+| NM-1001 | Синапс-3 Базовый   |          3 |
+| NM-3002 | Виталис-3 Нейро    |          3 |
+| NM-4002 | Оптик-3 Спектр     |          3 |
+| NM-5002 | Эхо-3 Диапазон     |          3 |
+| NM-6003 | Тактус-3 Хирург    |          3 |
+| NM-7003 | Ячейка-А48 Экстрим |          3 |
+| NM-1002 | Синапс-4 Базовый   |          4 |
+| NM-1003 | Синапс-4 Лайт      |          4 |
+| NM-3003 | Виталис-4 Реаби    |          4 |
+| NM-4003 | Оптик-4 Телескоп   |          4 |
+| NM-2001 | Кортекс-5 Про      |          5 |
+| NM-2002 | Кортекс-5 Ультра   |          5 |
++---------+--------------------+------------+</code></pre>
+<p>Результаты совпадают построчно.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: оба способа дают 3 строки, от «Оптик-2 Ночной» за 45 900,00 до «Оптик-4
+Телескоп» за 89 400,00.</p>
+<p>Артикулы — строки, поэтому каждое значение в одинарных кавычках. <code>IN</code> со
+списком — это сокращённая запись цепочки <code>OR</code> по одной и той же колонке;
+результат обязан совпасть.</p>
+<pre><code class="language-sql">SELECT article, title, price
+FROM neuromodules
+WHERE article IN ('NM-4001', 'NM-4002', 'NM-4003')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+----------+
+| article |      title       |  price   |
++---------+------------------+----------+
+| NM-4001 | Оптик-2 Ночной   | 45900.00 |
+| NM-4002 | Оптик-3 Спектр   | 67800.00 |
+| NM-4003 | Оптик-4 Телескоп | 89400.00 |
++---------+------------------+----------+</code></pre>
+<pre><code class="language-sql">SELECT article, title, price
+FROM neuromodules
+WHERE article = 'NM-4001' OR article = 'NM-4002' OR article = 'NM-4003'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+----------+
+| article |      title       |  price   |
++---------+------------------+----------+
+| NM-4001 | Оптик-2 Ночной   | 45900.00 |
+| NM-4002 | Оптик-3 Спектр   | 67800.00 |
+| NM-4003 | Оптик-4 Телескоп | 89400.00 |
++---------+------------------+----------+</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: со скобками и без них — те же 6 строк: <code>AND</code> связывает сильнее <code>OR</code>; с
+ценой на обе группы скобки вокруг <code>OR</code> дают 4 строки — оба модуля шестого
+поколения дороже 150 000 ₽ и отсеялись.</p>
+<p>Первая формулировка: «все шестого поколения» плюс «несертифицированные дешевле
+150 000». Ограничение по цене относится только ко второй группе, и скобки
+ставятся вокруг неё.</p>
+<pre><code class="language-sql">SELECT article, title, generation, price, is_certified
+FROM neuromodules
+WHERE generation = 6 OR (NOT is_certified AND price &lt; 150000)
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+------------+-----------+--------------+
+| article |       title        | generation |   price   | is_certified |
++---------+--------------------+------------+-----------+--------------+
+| NM-2003 | Кортекс-6 Инженер  |          6 | 312500.00 | t            |
+| NM-2004 | Кортекс-6 Аналитик |          6 | 296000.00 | f            |
+| NM-3003 | Виталис-4 Реаби    |          4 | 121300.00 | f            |
+| NM-4003 | Оптик-4 Телескоп   |          4 |  89400.00 | f            |
+| NM-6003 | Тактус-3 Хирург    |          3 | 143700.00 | f            |
+| NM-7003 | Ячейка-А48 Экстрим |          3 |  27600.00 | f            |
++---------+--------------------+------------+-----------+--------------+</code></pre>
+<p>Убираем скобки — и здесь встречаются сразу два уровня приоритета. <code>NOT</code>
+связывает сильнее, чем <code>AND</code>, поэтому <code>NOT is_certified AND price &lt; 150000</code>
+разбирается как <code>(NOT is_certified) AND (price &lt; 150000)</code>. Прочтение
+<code>NOT (is_certified AND price &lt; 150000)</code> дало бы другой ответ: восемь строк,
+с сертифицированными <code>NM-2001</code> и <code>NM-2002</code>, цена которых выше 150 000 ₽.
+<code>AND</code> же срабатывает раньше <code>OR</code>, и эта группа целиком остаётся справа
+от <code>OR</code>. Сервер читает условие точно так же, как предыдущее, и выдача
+не меняется — те же шесть строк.</p>
+<pre><code class="language-sql">SELECT article, title, generation, price, is_certified
+FROM neuromodules
+WHERE generation = 6 OR NOT is_certified AND price &lt; 150000
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+------------+-----------+--------------+
+| article |       title        | generation |   price   | is_certified |
++---------+--------------------+------------+-----------+--------------+
+| NM-2003 | Кортекс-6 Инженер  |          6 | 312500.00 | t            |
+| NM-2004 | Кортекс-6 Аналитик |          6 | 296000.00 | f            |
+| NM-3003 | Виталис-4 Реаби    |          4 | 121300.00 | f            |
+| NM-4003 | Оптик-4 Телескоп   |          4 |  89400.00 | f            |
+| NM-6003 | Тактус-3 Хирург    |          3 | 143700.00 | f            |
+| NM-7003 | Ячейка-А48 Экстрим |          3 |  27600.00 | f            |
++---------+--------------------+------------+-----------+--------------+</code></pre>
+<p>Совпадение здесь — удача приоритета, а не доказательство, что скобки лишние.
+Вторая формулировка: ограничение по цене на обе группы. Скобки теперь вокруг
+<code>OR</code>, и это единственный способ заставить <code>AND</code> применяться к обеим группам.</p>
+<pre><code class="language-sql">SELECT article, title, generation, price, is_certified
+FROM neuromodules
+WHERE (generation = 6 OR NOT is_certified) AND price &lt; 150000
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+--------------------+------------+-----------+--------------+
+| article |       title        | generation |   price   | is_certified |
++---------+--------------------+------------+-----------+--------------+
+| NM-3003 | Виталис-4 Реаби    |          4 | 121300.00 | f            |
+| NM-4003 | Оптик-4 Телескоп   |          4 |  89400.00 | f            |
+| NM-6003 | Тактус-3 Хирург    |          3 | 143700.00 | f            |
+| NM-7003 | Ячейка-А48 Экстрим |          3 |  27600.00 | f            |
++---------+--------------------+------------+-----------+--------------+</code></pre>
+<p>Четыре строки вместо шести: оба модуля шестого поколения дороже 150 000 ₽
+и отсеялись. Если убрать скобки и здесь, получится в точности второй запрос
+задачи — <code>AND</code> снова притянет цену только к <code>NOT is_certified</code>, и шестое
+поколение вернётся в выдачу. Одно и то же условие без скобок отвечает на
+первый вопрос закупок и не отвечает на второй; поэтому в узле правило
+«<code>AND</code> и <code>OR</code> вместе — только со скобками».</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: код <code>22P02</code>; тип <code>smallint</code> сервер берёт из колонки <code>generation</code>: литерал
+<code>'шесть'</code> он пытается превратить в тип колонки — и не может.</p>
+<p>Код тот же, что в разборе ошибок главы, — <code>22P02</code>, «недопустимый текстовый
+формат для типа». Тип назван потому, что сервер берёт его из колонки:
+<code>generation</code> объявлена как <code>smallint</code>, и чтобы сравнить её с литералом <code>'шесть'</code>
+— значением, записанным прямо в запросе, — литерал нужно превратить в
+<code>smallint</code>. Превращение не удалось, и в сообщении стоит тип колонки, а не что-то
+из текста запроса. В главе по той же причине для <code>price</code> был назван <code>numeric</code>.</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE generation = 'шесть';</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type smallint: "шесть"
+LINE 3: WHERE generation = 'шесть';
+                           ^</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/1-core/1.2-where.html">← Глава 1.2 Фильтры условий</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

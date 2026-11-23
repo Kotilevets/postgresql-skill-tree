@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 1.3 «Шаблоны LIKE, строковые функции, DISTINCT и NULL» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/1-core/1.3-like-null.html">← Глава 1.3 Шаблоны LIKE, строковые функции, DISTINCT и NULL</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-13-шаблоны-like-строковые-функции-distinct-и-null">Решения к узлу 1.3 «Шаблоны LIKE, строковые функции, DISTINCT и NULL»</h1>
+<p>Глава 1.3 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/1-core/1.3-like-null.html#139-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">1.3.9</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: нет, 9 строк: кроме московских, шаблону подошли <code>DR-NSK-0001</code>,
+<code>DR-NSK-0002</code> и <code>DR-NSK-0003</code>.</p>
+<pre><code class="language-sql">SELECT serial_no, hub_id
+FROM drones
+WHERE serial_no LIKE 'DR-_SK-%'
+ORDER BY serial_no;</code></pre>
+<pre><code class="language-text">+-------------+--------+
+|  serial_no  | hub_id |
++-------------+--------+
+| DR-MSK-0001 |      1 |
+| DR-MSK-0002 |      1 |
+| DR-MSK-0003 |      1 |
+| DR-MSK-0004 |      1 |
+| DR-MSK-0005 |      5 |
+| DR-MSK-0006 |      5 |
+| DR-NSK-0001 |      4 |
+| DR-NSK-0002 |      4 |
+| DR-NSK-0003 |      9 |
++-------------+--------+</code></pre>
+<p>Подчёркивание в шаблоне — ровно один любой символ, и на месте <code>M</code> ему
+подходит и <code>N</code>: новосибирские номера начинаются на <code>DR-NSK-</code>. Если нужна
+только Москва, букву пишут в шаблоне явно: <code>'DR-MSK-%'</code>. Перечитать:
+раздел <a class="xref" href="../book/1-core/1.3-like-null.html#131-like-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D1%88%D0%B0%D0%B1%D0%BB%D0%BE%D0%BD%D1%83">1.3.1</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: 9 строк, по одной на хаб: <code>DISTINCT</code> сравнивает строку выдачи целиком;
+без <code>code</code> в списке колонок остаётся 4 строки.</p>
+<pre><code class="language-sql">SELECT DISTINCT city, code
+FROM hubs
+ORDER BY city, code;</code></pre>
+<pre><code class="language-text">+-----------------+-------------+
+|      city       |    code     |
++-----------------+-------------+
+| Екатеринбург    | EKB-URAL    |
+| Екатеринбург    | EKB-VIZ     |
+| Москва          | MSK-CENTRAL |
+| Москва          | MSK-SOUTH   |
+| Новосибирск     | NSK-ACADEM  |
+| Новосибирск     | NSK-SIBERIA |
+| Санкт-Петербург | SPB-NEVSKY  |
+| Санкт-Петербург | SPB-NORTH   |
+| Санкт-Петербург | SPB-VASILEO |
++-----------------+-------------+</code></pre>
+<p>Код у каждого хаба свой, поэтому пара «город и код» не повторяется ни разу,
+и убирать <code>DISTINCT</code> нечего, хотя города в первой колонке повторяются. Чтобы
+повторы ушли, в списке колонок оставляют только город:</p>
+<pre><code class="language-sql">SELECT DISTINCT city
+FROM hubs
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------------+
+|      city       |
++-----------------+
+| Екатеринбург    |
+| Москва          |
+| Новосибирск     |
+| Санкт-Петербург |
++-----------------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/1-core/1.3-like-null.html#134-distinct-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D0%BB%D0%B8%D1%87%D0%BD%D1%8B%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D1%8F">1.3.4</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: нет, 8 строк: креплений и аккумуляторов среди них нет.</p>
+<pre><code class="language-sql">SELECT article, title, power_draw_wt
+FROM neuromodules
+WHERE NOT (power_draw_wt &gt; 5)
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------------+---------------+
+| article |         title          | power_draw_wt |
++---------+------------------------+---------------+
+| NM-1001 | Синапс-3 Базовый       |          4.50 |
+| NM-1002 | Синапс-4 Базовый       |          4.10 |
+| NM-1003 | Синапс-4 Лайт          |          3.20 |
+| NM-5001 | Эхо-2 Шумодав          |          2.40 |
+| NM-5002 | Эхо-3 Диапазон         |          3.10 |
+| NM-6001 | Тактус-1 Перчатка      |          1.80 |
+| NM-6002 | Тактус-2 Полный контур |          4.70 |
+| NM-8001 | Преобразователь ПК-9   |          0.90 |
++---------+------------------------+---------------+</code></pre>
+<p>У креплений и аккумуляторов <code>power_draw_wt</code> пуст. Сравнение
+<code>power_draw_wt &gt; 5</code> даёт для них «неизвестно», отрицание «неизвестно» — снова
+«неизвестно», и <code>WHERE</code> такую строку отбрасывает. Правило узла <a class="xref" href="../book/1-core/1.2-where.html">1.2</a> «<code>NOT</code>
+переворачивает условие» верно для истины и лжи, а пустоту приходится
+разрешать отдельно: <code>NOT (power_draw_wt &gt; 5) OR power_draw_wt IS NULL</code>.
+Перечитать: раздел <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: «Виталис-2 Кардио», «Виталис-3 Нейро» и «Виталис-4 Реаби»; у самого
+дорогого <code>NM-3003</code> — 121 300,00.</p>
+<p>Названия линейки начинаются со слова «Виталис», и оно записано в каталоге
+с большой буквы, как есть. Значит, достаточно <code>LIKE</code> с <code>%</code> в конце —
+«начинается на Виталис». Регистр здесь известен, <code>ILIKE</code> не нужен.</p>
+<pre><code class="language-sql">SELECT article, title, price
+FROM neuromodules
+WHERE title LIKE 'Виталис%'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+-----------+
+| article |      title       |   price   |
++---------+------------------+-----------+
+| NM-3001 | Виталис-2 Кардио |  74200.00 |
+| NM-3002 | Виталис-3 Нейро  |  98600.00 |
+| NM-3003 | Виталис-4 Реаби  | 121300.00 |
++---------+------------------+-----------+</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: «Оптик-2 Ночной», «Оптик-3 Спектр» и «Оптик-4 Телескоп»: <code>ILIKE</code> находит
+их по «оптик» с маленькой буквы, а поиск с учётом регистра не нашёл бы ничего.</p>
+<p>Строку вводит человек, поэтому по правилу из раздела <a class="xref" href="../book/1-core/1.3-like-null.html#132-ilike-%D1%80%D0%B5%D0%B3%D0%B8%D1%81%D1%82%D1%80-%D0%BD%D0%B5-%D0%B2%D0%B0%D0%B6%D0%B5%D0%BD">1.3.2</a> берём <code>ILIKE</code>.
+«Подстрока» означает <code>%</code> с обеих сторон: <code>'%оптик%'</code> находит «Оптик-2 Ночной»,
+хотя в шаблоне буква маленькая, а в каталоге — большая. <code>LIKE</code> с тем же
+шаблоном вернул бы ноль строк.</p>
+<pre><code class="language-sql">SELECT article, title
+FROM neuromodules
+WHERE title ILIKE '%оптик%'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+------------------+
+| article |      title       |
++---------+------------------+
+| NM-4001 | Оптик-2 Ночной   |
+| NM-4002 | Оптик-3 Спектр   |
+| NM-4003 | Оптик-4 Телескоп |
++---------+------------------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: только «Москва»: оба неактивных клиента, 6 и 17, оттуда.</p>
+<p>Структуру <code>clients</code> показывает та же метакоманда, что и <code>neuromodules</code>
+в разделе <a class="xref" href="../book/1-core/1.0-data-model.html#103-%D1%82%D0%B8%D0%BF-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">1.0.3</a>, — <code>\d clients</code> (её разбирает задача 3 узла <a class="xref" href="../book/1-core/1.0-data-model.html">1.0</a>). Признак
+активности лежит в колонке <code>is_active</code> типа <code>boolean</code>, телефон — в <code>phone</code>,
+имя — в <code>display_name</code>.</p>
+<p><code>DISTINCT</code> из раздела <a class="xref" href="../book/1-core/1.3-like-null.html#134-distinct-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D0%BB%D0%B8%D1%87%D0%BD%D1%8B%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D1%8F">1.3.4</a> плюс фильтр по <code>is_active</code>. Колонка логическая,
+поэтому в <code>WHERE</code> её пишут без сравнения, а неактивных отбирают отрицанием —
+как <code>NOT is_certified</code> в разделе <a class="xref" href="../book/1-core/1.2-where.html#126-not-%D0%BE%D1%82%D1%80%D0%B8%D1%86%D0%B0%D0%BD%D0%B8%D0%B5">1.2.6</a>. Фильтр отрабатывает до <code>DISTINCT</code>:
+сначала отбираются строки неактивных клиентов, потом из них убираются повторы
+городов. Посмотрим на сами строки, пока без <code>DISTINCT</code>:</p>
+<pre><code class="language-sql">SELECT client_id, city
+FROM clients
+WHERE NOT is_active
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+--------+
+| client_id |  city  |
++-----------+--------+
+|         6 | Москва |
+|        17 | Москва |
++-----------+--------+</code></pre>
+<p>Неактивных клиентов двое, и оба в Москве. <code>DISTINCT</code> сворачивает две строки
+с одним городом в одну:</p>
+<pre><code class="language-sql">SELECT DISTINCT city
+FROM clients
+WHERE NOT is_active
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+--------+
+|  city  |
++--------+
+| Москва |
++--------+</code></pre>
+<p>Один город вместо четырёх из раздела <a class="xref" href="../book/1-core/1.3-like-null.html#134-distinct-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%80%D0%B0%D0%B7%D0%BB%D0%B8%D1%87%D0%BD%D1%8B%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D1%8F">1.3.4</a> — так видно, что фильтр сработал.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: 7 строк, от клиента 3 «Вера Ильина» до 34 «Инга Ларионова»; <code>phone = ''</code>
+ищет пустую строку, а у них телефона нет вовсе: сравнение с <code>NULL</code> не даёт
+истины, и такая проверка вернёт 0 строк.</p>
+<p>Отсутствующий телефон хранится как <code>NULL</code>, поэтому искать его надо
+оператором <code>IS NULL</code>: сравнение через <code>=</code> здесь не работает — почему,
+показано сразу после выдачи. Записать то же условие PostgreSQL позволяет
+и иначе — функцией COALESCE (узел <a class="xref" href="../book/2-sql/2.2-case-coalesce.html">2.2</a> части «Сложные запросы») или сравнением
+<code>IS NOT DISTINCT FROM</code> из раздела <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>, — но короче и яснее всего <code>IS NULL</code>.
+Клиентов без телефона семь; считать их пока приходится по строкам выдачи,
+<code>COUNT</code> появится в узле <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>.</p>
+<pre><code class="language-sql">SELECT client_id, display_name, phone
+FROM clients
+WHERE phone IS NULL
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+------------------+-------+
+| client_id |   display_name   | phone |
++-----------+------------------+-------+
+|         3 | Вера Ильина      |       |
+|         6 | Егор Павлов      |       |
+|        12 | Никита Седов     |       |
+|        17 | Тамара Ежова     |       |
+|        22 | Чеслав Радов     |       |
+|        28 | Белла Ноговицына |       |
+|        34 | Инга Ларионова   |       |
++-----------+------------------+-------+</code></pre>
+<p>Условие <code>phone = ''</code> не подходит по двум причинам. Во-первых, <code>''</code> — это
+пустая строка, обычное значение длиной ноль, а <code>NULL</code> — отсутствие значения;
+в базе «Меридиан» пустых строк в <code>phone</code> нет вовсе. Во-вторых, даже если бы
+сравнивать было с чем, <code>NULL = ''</code> даёт не «ложь», а «неизвестно», и <code>WHERE</code>
+такую строку отбрасывает. Проверка возвращает ноль строк:</p>
+<pre><code class="language-sql">SELECT client_id, display_name, phone
+FROM clients
+WHERE phone = '';</code></pre>
+<pre><code class="language-text">+-----------+--------------+-------+
+| client_id | display_name | phone |
++-----------+--------------+-------+
++-----------+--------------+-------+</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: условие <code>power_draw_wt &gt; 5 OR power_draw_wt IS NULL</code>; ближе всех к
+границе — «Оптик-2 Ночной» с 5,60, а пустое потребление у трёх ячеек и двух
+креплений.</p>
+<p>Два условия через <code>OR</code>: числовое <code>&gt; 5</code> и проверка пустоты <code>IS NULL</code>. Без второй
+части позиции с <code>NULL</code> выпали бы, как в тикете: для них <code>power_draw_wt &gt; 5</code> даёт
+«неизвестно». «Строго больше» исключает ровно 5 Вт, но таких позиций в каталоге
+нет.</p>
+<pre><code class="language-sql">SELECT article, title, power_draw_wt
+FROM neuromodules
+WHERE power_draw_wt &gt; 5 OR power_draw_wt IS NULL
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+---------------+
+| article |           title           | power_draw_wt |
++---------+---------------------------+---------------+
+| NM-2001 | Кортекс-5 Про             |         11.80 |
+| NM-2002 | Кортекс-5 Ультра          |         15.40 |
+| NM-2003 | Кортекс-6 Инженер         |         14.90 |
+| NM-2004 | Кортекс-6 Аналитик        |         13.60 |
+| NM-3001 | Виталис-2 Кардио          |          6.30 |
+| NM-3002 | Виталис-3 Нейро           |          7.10 |
+| NM-3003 | Виталис-4 Реаби           |          8.00 |
+| NM-4001 | Оптик-2 Ночной            |          5.60 |
+| NM-4002 | Оптик-3 Спектр            |          6.90 |
+| NM-4003 | Оптик-4 Телескоп          |          8.20 |
+| NM-6003 | Тактус-3 Хирург           |          9.50 |
+| NM-7001 | Ячейка-А12                |               |
+| NM-7002 | Ячейка-А24 Долгая         |               |
+| NM-7003 | Ячейка-А48 Экстрим        |               |
+| NM-9001 | Крепление КР-2 Затылочное |               |
+| NM-9002 | Крепление КР-5 Височное   |               |
++---------+---------------------------+---------------+</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: последняя строка — «Кортекс-6 Аналитик» и 18; между ними «Кортекс-6
+Инженер» с 17.</p>
+<p>Длину даёт <code>length</code> из раздела <a class="xref" href="../book/1-core/1.3-like-null.html#133-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%BE%D0%B2%D1%8B%D0%B5-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8">1.3.3</a>. Псевдоним колонке присвоен через <code>AS</code>,
+и по нему же идёт сортировка — <code>ORDER BY</code> видит псевдонимы из <code>SELECT</code>.
+Второй ключ сортировки, <code>title</code>, добавлен на случай одинаковой длины, чтобы
+порядок был определён.</p>
+<pre><code class="language-sql">SELECT title, length(title) AS "Длина"
+FROM neuromodules
+WHERE price &gt; 200000
+ORDER BY "Длина", title;</code></pre>
+<pre><code class="language-text">+--------------------+-------+
+|       title        | Длина |
++--------------------+-------+
+| Кортекс-5 Ультра   |    16 |
+| Кортекс-6 Инженер  |    17 |
+| Кортекс-6 Аналитик |    18 |
++--------------------+-------+</code></pre>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: у креплений потребление пусто, а сравнение с пустотой не истинно — запрос
+возвращает 0 строк; <code>OR power_draw_wt IS NULL</code> в скобках или
+<code>IS DISTINCT FROM 4.50</code> возвращают оба: <code>NM-9001</code> и <code>NM-9002</code>.</p>
+<p>У креплений <code>power_draw_wt</code> пуст. Сравнение <code>NULL &lt;&gt; 4.50</code> даёт не «истину»,
+а «неизвестно», и <code>WHERE</code> такую строку не пропускает — точно так же, как
+<code>= NULL</code> в разделе <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>. Человек читает «не равно 4.50» как «всё, кроме 4.50»,
+а сервер — как «известно, что не равно 4.50», и для пустого значения это
+не выполняется. Проверка на одних креплениях:</p>
+<pre><code class="language-sql">SELECT article, title, power_draw_wt
+FROM neuromodules
+WHERE power_draw_wt &lt;&gt; 4.50 AND title LIKE 'Крепление%'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+-------+---------------+
+| article | title | power_draw_wt |
++---------+-------+---------------+
++---------+-------+---------------+</code></pre>
+<p>Чтобы крепления попали в выдачу, пустоту надо разрешить явно: добавить
+<code>OR power_draw_wt IS NULL</code>. Скобки обязательны — без них <code>AND</code> связался бы
+раньше <code>OR</code>, и условие изменило бы смысл.</p>
+<pre><code class="language-sql">SELECT article, title, power_draw_wt
+FROM neuromodules
+WHERE (power_draw_wt &lt;&gt; 4.50 OR power_draw_wt IS NULL)
+  AND title LIKE 'Крепление%'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+---------------+
+| article |           title           | power_draw_wt |
++---------+---------------------------+---------------+
+| NM-9001 | Крепление КР-2 Затылочное |               |
+| NM-9002 | Крепление КР-5 Височное   |               |
++---------+---------------------------+---------------+</code></pre>
+<p>Второй правильный ответ — сравнение из раздела <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>, для которого пустота —
+обычное значение: <code>IS DISTINCT FROM 4.50</code> истинно и там, где потребления нет.
+Скобки и <code>OR</code> тогда не нужны:</p>
+<pre><code class="language-sql">SELECT article, title, power_draw_wt
+FROM neuromodules
+WHERE power_draw_wt IS DISTINCT FROM 4.50
+  AND title LIKE 'Крепление%'
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+---------------+
+| article |           title           | power_draw_wt |
++---------+---------------------------+---------------+
+| NM-9001 | Крепление КР-2 Затылочное |               |
+| NM-9002 | Крепление КР-5 Височное   |               |
++---------+---------------------------+---------------+</code></pre>
+<p>Без ограничения по названию оба исправленных условия возвращают 23 позиции
+из 24: все, кроме «Синапс-3 Базовый», у которого потребление ровно 4.50 Вт.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/1-core/1.3-like-null.html">← Глава 1.3 Шаблоны LIKE, строковые функции, DISTINCT и NULL</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>
