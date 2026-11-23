@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.5 Память и планировщик: work_mem, shared_buffers, стоимости — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="8.4-replication-backup.html">← 8.4 Репликация и резервное копирование</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.5.html">Решения задач</a> <a class="next" href="8.6-deadlocks-connections.html">8.6 Взаимоблокировки, соединения и пул →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2270">Тикет MER-2270</a></li>
+<li><a href="#851-%D0%BF%D1%8F%D1%82%D1%8C-%D0%BD%D0%B0%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BA-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.1 Пять настроек памяти</a></li>
+<li><a href="#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2 work_mem: сортировка на диске и в памяти</a></li>
+<li><a href="#853-%D1%85%D0%B5%D1%88-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-batches">8.5.3 Хеш-соединение: Batches</a></li>
+<li><a href="#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4 Почему work_mem — не «чем больше, тем лучше»</a></li>
+<li><a href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5 shared_buffers: кэш страниц</a></li>
+<li><a href="#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6 Подсказки планировщику: random_page_cost и effective_cache_size</a></li>
+<li><a href="#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7 Кэш не отменяет очистку</a></li>
+<li><a href="#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8 Контрольная точка: изменённое в кэше уходит на диск</a></li>
+<li><a href="#859-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.5.9 Разбор ошибок</a></li>
+<li><a href="#8510-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">8.5.10 Уборка</a></li>
+<li><a href="#8511-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.5.11 Проверьте себя</a></li>
+<li><a href="#8512-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">8.5.12 Задачи</a></li>
+<li><a href="#8513-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">8.5.13 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="85-память-и-планировщик-work_mem-shared_buffers-стоимости">8.5 Память и планировщик: work_mem, shared_buffers, стоимости</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 8 · Администрирование → <strong>8.5</strong><br>
+<strong>Требует:</strong> <a href="8.3-diagnostics.html">8.3</a><br>
+<strong>Открывает:</strong> <a href="8.6-deadlocks-connections.html">8.6</a> Взаимоблокировки, соединения и пул<br>
+<strong>Навыки узла:</strong> <code>work_mem</code> и сортировки на диске · хеш-соединение
+и <code>hash_mem_multiplier</code> · <code>SET LOCAL</code> и <code>ALTER SYSTEM</code> · <code>shared_buffers</code>
+и кэш страниц · <code>pg_buffercache</code> · подсказки планировщику:
+<code>random_page_cost</code> и <code>effective_cache_size</code> · контрольная точка
+и <code>pg_stat_checkpointer</code></p>
+</blockquote>
+<hr>
+<blockquote>
+<p><strong>Свежая база.</strong> Узел рассчитан на базу, пересозданную из шаблона (см.
+предисловие, раздел «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C-%D0%B1%D0%B0%D0%B7%D1%83-%D0%BA-%D0%B8%D1%81%D1%85%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%83%D0%B7%D0%BB%D1%8B-31-32-71-81-85">Как вернуть базу к исходной</a>»). Предыдущие узлы за собой
+убирают, но узел заглядывает в кэш буферов и читает счётчики статистики — а
+они копятся за всю жизнь базы, и уборкой их не вернуть.</p>
+</blockquote>
+<h2 id="тикет-mer-2270">Тикет MER-2270</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2270
+ОТ:         Технический директор
+КОМУ:       Администратор баз данных
+ПРИОРИТЕТ:  высокий
+
+Сервер под присмотром: очистка идёт, зависшие сессии
+видны сразу. Теперь он должен ещё и работать
+быстро. Четыре жалобы за неделю — про скорость:
+
+1. Ночные отчёты стали задевать диск: в планах появилась
+   строка про external merge. Днём того же не видно.
+2. Первый отчёт утром идёт заметно дольше, чем тот же отчёт
+   через минуту. Данные те же, запрос тот же.
+3. Сервер переехал на SSD, а планы остались прежними:
+   индекс есть, а сервер сортирует таблицу целиком.
+4. Раз в несколько минут запись проседает, а в журнале
+   сервера — checkpoints are occurring too frequently.
+
+Все четыре — про память и про то, что сервер думает о железе.
+Разберитесь, где у нас пределы и как ими управлять.</code></pre>
+<p>Первый из двух узлов администратора о пределах сервера. Новых языковых
+конструкций здесь нет — есть настройки сервера и умение читать их последствия
+в планах. Первые три жалобы тикета — три слоя памяти: рабочая память операций
+(<a class="xref" href="#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>–<a class="xref" href="#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>), общий кэш страниц (<a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>) и мнение планировщика о железе
+(<a class="xref" href="#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>); четвёртая — о том, как изменённое в кэше уходит на диск (<a class="xref" href="#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>).
+Взаимные блокировки и соединения — предмет следующего узла.</p>
+<h2 id="851-пять-настроек-памяти">8.5.1 Пять настроек памяти</h2>
+<p>Начнём с того, что есть:</p>
+<pre><code class="language-sql">SELECT name, setting, unit
+FROM pg_settings
+WHERE name IN ('work_mem', 'shared_buffers', 'maintenance_work_mem',
+               'effective_cache_size', 'random_page_cost')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+----------------------+---------+------+
+|         name         | setting | unit |
++----------------------+---------+------+
+| effective_cache_size | 524288  | 8kB  |
+| maintenance_work_mem | 65536   | kB   |
+| random_page_cost     | 4       |      |
+| shared_buffers       | 16384   | 8kB  |
+| work_mem             | 4096    | kB   |
++----------------------+---------+------+</code></pre>
+<p>Числа даются в единицах из колонки <code>unit</code>, и пересчитать их стоит один раз
+внимательно: <code>shared_buffers</code> = 16384 × 8 кБ = <strong>128 МБ</strong>,
+<code>effective_cache_size</code> = 524288 × 8 кБ = <strong>4 ГБ</strong>, <code>work_mem</code> = <strong>4 МБ</strong>,
+<code>maintenance_work_mem</code> = <strong>64 МБ</strong>. <code>random_page_cost</code> безразмерен — это
+отношение цены случайного чтения к последовательному.</p>
+<p>Роли у пятёрки разные, и вся глава — про то, чтобы их не путать: <code>work_mem</code> —
+рабочая память <strong>одной операции одного запроса</strong>; <code>shared_buffers</code> — общий кэш
+страниц всего сервера; <code>maintenance_work_mem</code> — отдельный кошелёк для
+обслуживания; последние два вообще не память, а подсказки планировщику.</p>
+<h2 id="852-work_mem-сортировка-на-диске-и-в-памяти">8.5.2 work_mem: сортировка на диске и в памяти</h2>
+<p>Первая жалоба тикета — «external merge». Воспроизведём её. Соберём журнал
+побольше приёмом из узла <a class="xref" href="8.2-vacuum-bloat.html">8.2</a> — берём последние сутки, 400 замеров 18 августа,
+и множим каждый на пятьдесят соединением с <code>generate_series(1, 50)</code>;
+<code>ORDER BY</code> кладёт копии каждого замера подряд, как в исходной таблице:</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_flood AS
+SELECT t.*
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id;
+
+ANALYZE telemetry_flood;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS readings, pg_relation_size('telemetry_flood') AS bytes
+FROM telemetry_flood;</code></pre>
+<pre><code class="language-text">+----------+---------+
+| readings |  bytes  |
++----------+---------+
+|    20000 | 4194304 |
++----------+---------+</code></pre>
+<p>Двадцать тысяч строк, ровно 4 МБ на диске — таблица размером с <code>work_mem</code>.
+Отсортируем её целиком:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM telemetry_flood
+ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=2140.77..2190.77 rows=20000 width=170) (actual time=5.537..6.536 rows=20000.00 loops=1)
+  Sort Key: battery_pct, telemetry_id
+  Sort Method: external merge  Disk: 3640kB
+  -&gt;  Seq Scan on telemetry_flood  (cost=0.00..712.00 rows=20000 width=170) (actual time=0.003..0.971 rows=20000.00 loops=1)
+Planning Time: 0.073 ms
+Execution Time: 7.218 ms</code></pre>
+<p>Вот она: <code>Sort Method: external merge  Disk: 3640kB</code>. Сортировке не хватило
+4 МБ, и она ушла на диск — во временные файлы, которые пишутся, сливаются
+и читаются обратно. Это работает, но заметно медленнее памяти.</p>
+<p>Дадим ей памяти:</p>
+<pre><code class="language-sql">SET work_mem = '64MB';
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM telemetry_flood
+ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=2140.77..2190.77 rows=20000 width=170) (actual time=2.612..3.153 rows=20000.00 loops=1)
+  Sort Key: battery_pct, telemetry_id
+  Sort Method: quicksort  Memory: 4519kB
+  -&gt;  Seq Scan on telemetry_flood  (cost=0.00..712.00 rows=20000 width=170) (actual time=0.004..0.800 rows=20000.00 loops=1)
+Planning Time: 0.026 ms
+Execution Time: 3.499 ms</code></pre>
+<pre><code class="language-sql">RESET work_mem;</code></pre>
+<p><code>quicksort  Memory: 4519kB</code> — та же сортировка, в памяти и в разы быстрее
+(точные времена меняются от запуска к запуску, соотношение — нет).</p>
+<p>Обратите внимание на само число: при щедром лимите сортировка заняла
+<strong>4519 кБ</strong>, хотя таблица на диске занимает ровно 4096. Строка в памяти толще,
+чем на диске, — поэтому сортировка и не влезла в <code>work_mem</code>, равный размеру
+таблицы. Правило оценки «таблица меньше work_mem — влезет» не работает;
+работает только план. Сколько памяти сортировке нужно на самом деле,
+подбирается в задаче 1.</p>
+<p>И ответ на «ночью — диск, днём — нет»: ночные отчёты сортируют месяцы,
+дневные запросы — дни. Лимит один и тот же, объёмы разные.</p>
+<h2 id="853-хеш-соединение-batches">8.5.3 Хеш-соединение: Batches</h2>
+<p>Второй потребитель <code>work_mem</code> — хеш-таблицы соединений. У них лимит
+с поправкой:</p>
+<pre><code class="language-sql">SHOW hash_mem_multiplier;</code></pre>
+<pre><code class="language-text">+---------------------+
+| hash_mem_multiplier |
++---------------------+
+| 2                   |
++---------------------+</code></pre>
+<p>Хешу выдаётся <code>work_mem × hash_mem_multiplier</code>, то есть по умолчанию вдвое
+больше, чем сортировке: при <code>work_mem = '4MB'</code> — 8 МБ. Соединим журнал
+сам с собой:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS pairs
+FROM telemetry_flood AS a
+JOIN telemetry_flood AS b ON b.telemetry_id = a.telemetry_id;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=15474.00..15474.01 rows=1 width=8) (actual time=62.297..62.299 rows=1.00 loops=1)
+  -&gt;  Hash Join  (cost=962.00..12974.00 rows=1000000 width=0) (actual time=1.914..38.914 rows=1000000.00 loops=1)
+        Hash Cond: (a.telemetry_id = b.telemetry_id)
+        -&gt;  Seq Scan on telemetry_flood a  (cost=0.00..712.00 rows=20000 width=8) (actual time=0.003..1.009 rows=20000.00 loops=1)
+        -&gt;  Hash  (cost=712.00..712.00 rows=20000 width=8) (actual time=1.903..1.904 rows=20000.00 loops=1)
+              Buckets: 32768  Batches: 1  Memory Usage: 1038kB
+              -&gt;  Seq Scan on telemetry_flood b  (cost=0.00..712.00 rows=20000 width=8) (actual time=0.002..0.891 rows=20000.00 loops=1)
+Planning Time: 0.074 ms
+Execution Time: 62.321 ms</code></pre>
+<p><code>Batches: 1  Memory Usage: 1038kB</code> — хеш-таблица собралась целиком в памяти
+за один заход. Теперь зажмём лимит до минимума. Кстати, каков минимум:</p>
+<pre><code class="language-sql">SELECT name, min_val, unit FROM pg_settings WHERE name = 'work_mem' ORDER BY name;</code></pre>
+<pre><code class="language-text">+----------+---------+------+
+|   name   | min_val | unit |
++----------+---------+------+
+| work_mem | 64      | kB   |
++----------+---------+------+</code></pre>
+<pre><code class="language-sql">SET work_mem = '64kB';
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) AS pairs
+FROM telemetry_flood AS a
+JOIN telemetry_flood AS b ON b.telemetry_id = a.telemetry_id;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=15790.00..15790.01 rows=1 width=8) (actual time=64.190..64.192 rows=1.00 loops=1)
+  -&gt;  Hash Join  (cost=1041.00..13290.00 rows=1000000 width=0) (actual time=2.497..40.980 rows=1000000.00 loops=1)
+        Hash Cond: (a.telemetry_id = b.telemetry_id)
+        -&gt;  Seq Scan on telemetry_flood a  (cost=0.00..712.00 rows=20000 width=8) (actual time=0.006..1.062 rows=20000.00 loops=1)
+        -&gt;  Hash  (cost=712.00..712.00 rows=20000 width=8) (actual time=2.461..2.462 rows=20000.00 loops=1)
+              Buckets: 8192  Batches: 8  Memory Usage: 162kB
+              -&gt;  Seq Scan on telemetry_flood b  (cost=0.00..712.00 rows=20000 width=8) (actual time=0.007..1.086 rows=20000.00 loops=1)
+Planning Time: 0.064 ms
+Execution Time: 64.209 ms</code></pre>
+<pre><code class="language-sql">RESET work_mem;</code></pre>
+<p><code>Batches: 8</code> — хеш-таблица не влезла и была разрезана на восемь частей:
+каждая строится в памяти по очереди, остальные ждут во временных файлах.
+Тот же диск, что у сортировки, только в профиль. Заметьте и другое:
+<code>Memory Usage: 162kB</code> при лимите 128 кБ (64 кБ <code>work_mem</code> с множителем 2).
+Сервер выходит за лимит сознательно: каждая лишняя часть — это ещё временные
+файлы со своими буферами в памяти, и дробить хеш дальше обошлось бы дороже,
+чем превысить лимит. Тот же план — восемь частей и 162 кБ — сервер выбирает
+и с множителем 1, при лимите 64 кБ. Лимит хеша — ориентир, а не жёсткий
+потолок.</p>
+<h2 id="854-почему-work_mem--не-чем-больше-тем-лучше">8.5.4 Почему work_mem — не «чем больше, тем лучше»</h2>
+<p>Соблазн после увиденного очевиден: поставить <code>work_mem = '1GB'</code> глобально
+и забыть. Вот почему так не делают:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT f.*, d.model,
+       row_number() OVER (PARTITION BY f.drone_id
+                          ORDER BY f.recorded_at, f.telemetry_id) AS reading_no
+FROM telemetry_flood AS f
+JOIN drones AS d ON d.drone_id = f.drone_id
+ORDER BY f.battery_pct, f.telemetry_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=5935.31..5985.31 rows=20000 width=191) (actual time=20.341..21.432 rows=20000.00 loops=1)
+  Sort Key: f.battery_pct, f.telemetry_id
+  Sort Method: external merge  Disk: 4112kB
+  -&gt;  WindowAgg  (cost=2208.56..2658.54 rows=20000 width=191) (actual time=7.614..12.284 rows=20000.00 loops=1)
+        Window: w1 AS (PARTITION BY f.drone_id ORDER BY f.recorded_at, f.telemetry_id ROWS UNBOUNDED PRECEDING)
+        Storage: Memory  Maximum Storage: 17kB
+        -&gt;  Sort  (cost=2208.54..2258.54 rows=20000 width=183) (actual time=7.609..9.076 rows=20000.00 loops=1)
+              Sort Key: f.drone_id, f.recorded_at, f.telemetry_id
+              Sort Method: external merge  Disk: 3896kB
+              -&gt;  Hash Join  (cost=1.36..779.77 rows=20000 width=183) (actual time=0.012..2.704 rows=20000.00 loops=1)
+                    Hash Cond: (f.drone_id = d.drone_id)
+                    -&gt;  Seq Scan on telemetry_flood f  (cost=0.00..712.00 rows=20000 width=170) (actual time=0.004..1.029 rows=20000.00 loops=1)
+                    -&gt;  Hash  (cost=1.16..1.16 rows=16 width=17) (actual time=0.005..0.006 rows=16.00 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          -&gt;  Seq Scan on drones d  (cost=0.00..1.16 rows=16 width=17) (actual time=0.002..0.003 rows=16.00 loops=1)</code></pre>
+<p>В одном запросе — <strong>две</strong> сортировки, хранилище строк оконной функции
+(строка <code>Storage</code> под <code>WindowAgg</code>) и хеш, и каждая из этих операций получает
+<code>work_mem</code> <strong>отдельно</strong>. Хешу положено больше: его лимит — <code>work_mem</code>,
+умноженный на <code>hash_mem_multiplier</code>, а он по умолчанию равен двум. Лимит
+выдаётся не на запрос и не на сессию, а на операцию. Худший случай считается
+так: две сортировки, окно и хеш за два — пять лимитов на один запрос; сто
+соединений с таким запросом — пятьсот лимитов разом. При <code>work_mem = '1GB'</code>
+это заявка на пятьсот гигабайт, которых у сервера нет.</p>
+<p>Отсюда практика: глобально — скромное значение, а много памяти выдаётся
+точечно, тому, кто просит. Чаще всего пользуются тремя уровнями:</p>
+<pre><code class="language-sql">BEGIN;
+SET LOCAL work_mem = '64MB';</code></pre>
+<pre><code class="language-sql">SHOW work_mem;</code></pre>
+<pre><code class="language-text">+----------+
+| work_mem |
++----------+
+| 64MB     |
++----------+</code></pre>
+<pre><code class="language-sql">COMMIT;</code></pre>
+<pre><code class="language-sql">SHOW work_mem;</code></pre>
+<pre><code class="language-text">+----------+
+| work_mem |
++----------+
+| 4MB      |
++----------+</code></pre>
+<p><code>SET LOCAL</code> живёт до конца транзакции и откатывается сам — идеально для
+одного тяжёлого отчёта. <code>SET</code> без <code>LOCAL</code> живёт до конца сессии — им
+пользовались разделы выше, каждый раз аккуратно возвращая назад. Третий
+уровень — весь сервер:</p>
+<pre><code class="language-sql">ALTER SYSTEM SET maintenance_work_mem = '256MB';
+SELECT pg_reload_conf();</code></pre>
+<pre><code class="language-text">+----------------+
+| pg_reload_conf |
++----------------+
+| t              |
++----------------+</code></pre>
+<pre><code class="language-sql">SELECT name, setting FROM pg_file_settings WHERE name = 'maintenance_work_mem' ORDER BY name;</code></pre>
+<pre><code class="language-text">+----------------------+---------+
+|         name         | setting |
++----------------------+---------+
+| maintenance_work_mem | 256MB   |
++----------------------+---------+</code></pre>
+<pre><code class="language-sql">ALTER SYSTEM RESET maintenance_work_mem;
+SELECT pg_reload_conf();</code></pre>
+<pre><code class="language-text">+----------------+
+| pg_reload_conf |
++----------------+
+| t              |
++----------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS overrides FROM pg_file_settings WHERE name = 'maintenance_work_mem';</code></pre>
+<pre><code class="language-text">+-----------+
+| overrides |
++-----------+
+|         0 |
++-----------+</code></pre>
+<p>Обратите внимание: <code>pg_reload_conf()</code> вызывается и после <code>RESET</code>. Убрать
+строку из конфигурации — полдела; пока конфигурация не перечитана, сервер
+продолжает работать со старым значением. Забытая перезагрузка после отката —
+классический способ оставить сервер в состоянии, которого нет ни в одном
+конфиге.</p>
+<p><code>ALTER SYSTEM</code> записывает настройку в конфигурацию сервера — она переживёт
+перезапуск и коснётся всех. Мы демонстрируем его на <code>maintenance_work_mem</code> —
+кошельке <code>VACUUM</code> и построения индексов — и немедленно возвращаем как было:
+правка уровня сервера — решение администратора, а не побочный эффект сессии.
+<code>pg_reload_conf()</code> применяет конфигурацию без перезапуска; последний запрос
+подтверждает, что переопределений не осталось.</p>
+<p>Есть и промежуточный уровень между сессией и сервером — значение
+по умолчанию для роли: команда ALTER ROLE с предложением SET задаёт роли
+свой <code>work_mem</code>. Так отчётной роли выдают память, не трогая ни код отчёта,
+ни остальных. Как заводят роли, показывает узел <a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность».</p>
+<h2 id="855-shared_buffers-кэш-страниц">8.5.5 shared_buffers: кэш страниц</h2>
+<p>Вторая половина памяти. Контраст с <code>work_mem</code> виден прямо в каталоге:</p>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name IN ('shared_buffers', 'work_mem')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+----------------+---------+------+------------+
+|      name      | setting | unit |  context   |
++----------------+---------+------+------------+
+| shared_buffers | 16384   | 8kB  | postmaster |
+| work_mem       | 4096    | kB   | user       |
++----------------+---------+------+------------+</code></pre>
+<p>Колонка <code>context</code>: <code>user</code> у <code>work_mem</code> — можно менять из сессии, как мы
+и делали; <code>postmaster</code> у <code>shared_buffers</code> — только конфигурация и перезапуск.
+Никакого <code>SET shared_buffers</code> не существует: кэш — общий для всех, его размер
+фиксируется при старте.</p>
+<p>Что в кэше лежит, можно посмотреть. Сначала уберём отработавший журнал
+из прошлых разделов — его страницы уйдут из кэша вместе с ним:</p>
+<pre><code class="language-sql">DROP TABLE telemetry_flood;</code></pre>
+<p>Теперь соберём архив — берём последние сутки, 400 замеров 18 августа, и множим
+каждый на шестьдесят, — и сразу выключим для него автоочистку. Двадцать четыре
+тысячи только что вставленных строк — повод для автоочистки по вставкам (узел
+<a class="xref" href="8.2-vacuum-bloat.html">8.2</a>), и она обновила бы статистику в каталоге в случайный момент: через
+полминуты или через две, при каждом повторе опыта по-разному. А нам нужен кадр
+кэша до очистки — вместе с пустым хвостом файла, о котором ниже, — и отрезать
+этот хвост должна наша очистка, а не фоновая.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_archive AS
+SELECT row_number() OVER (ORDER BY t.telemetry_id, g.n) AS reading_id,
+       t.drone_id, t.recorded_at, t.battery_pct, t.altitude_m, t.metrics
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 60) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';
+ALTER TABLE telemetry_archive SET (autovacuum_enabled = off);</code></pre>
+<p>— и, не прочитав из него ни строки, заглянем в кэш:</p>
+<pre><code class="language-sql">CREATE EXTENSION pg_buffercache;
+
+SELECT c.relname AS relation_name,
+       count(*) AS buffers,
+       pg_size_pretty(count(*) * 8192) AS cached
+FROM pg_buffercache AS b
+JOIN pg_class AS c ON b.relfilenode = pg_relation_filenode(c.oid)
+WHERE b.reldatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND b.relforknumber = 0
+  AND c.relkind = 'r'
+  AND c.relnamespace = 'public'::regnamespace
+GROUP BY c.relname
+ORDER BY buffers DESC, c.relname
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+-------------------+---------+---------+
+|   relation_name   | buffers | cached  |
++-------------------+---------+---------+
+| telemetry_archive |     640 | 5120 kB |
+| drone_telemetry   |     300 | 2400 kB |
+| events            |      40 | 320 kB  |
+| clients           |       6 | 48 kB   |
+| order_items       |       5 | 40 kB   |
++-------------------+---------+---------+</code></pre>
+<p>Условия запроса стоит прочитать по одному. Буфер помнит не имя таблицы,
+а номер её файла — <code>relfilenode</code>; функция <code>pg_relation_filenode</code> даёт этот
+номер по таблице, по нему и соединяем с <code>pg_class</code>. Кэш один на все базы
+сервера, поэтому <code>reldatabase</code> оставляет только нашу. Файл у таблицы
+не один: кроме самих данных (слой 0, <code>relforknumber = 0</code>) у неё есть
+служебные слои — карта свободного места (слой 1: по ней сервер ищет
+страницу, куда поместится новая строка) и знакомая по узлу <a class="xref" href="8.2-vacuum-bloat.html">8.2</a> карта
+видимости (слой 2); здесь считаем только данные. <code>relkind = 'r'</code> оставляет
+обычные таблицы, без индексов, а <code>'public'::regnamespace</code> — таблицы нашей
+схемы, без системного каталога. Это то же приведение, что <code>::regclass</code>
+из узла <a class="xref" href="../6-data/6.6-partitioning.html">6.6</a>, только в обратную сторону и для схемы: имя схемы превращается
+в её идентификатор.</p>
+<p>Все 640 страниц архива уже в кэше — хотя таблицу никто ни разу <strong>не читал</strong>.
+<code>CREATE TABLE AS</code> писал её через кэш: через <code>shared_buffers</code> идёт не только
+чтение, но и запись. Целиком архив лёг в кэш потому, что он маленький: большую
+загрузку сервер ведёт через небольшое кольцо буферов, чтобы она не вытеснила
+чужие страницы; такое же кольцо у чтения большой таблицы — о нём в узле <a class="xref" href="8.7-dba-monitoring.html">8.7</a>
+(раздел <a class="xref" href="8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a>, подраздел «Для любопытных»).</p>
+<p>И кэш общий: рядом лежат страницы других таблиц, среди них все 300 страниц
+<code>drone_telemetry</code> — архив нумеруется по <code>telemetry_id</code>, и сервер обошёл
+таблицу по первичному ключу целиком, хотя взял из неё одни сутки. Квот
+никаких нет — страницы конкурируют за место на общих основаниях.</p>
+<p>После массовой загрузки положена очистка со сбором статистики — узел <a class="xref" href="8.2-vacuum-bloat.html">8.2</a>:</p>
+<pre><code class="language-sql">VACUUM (ANALYZE) telemetry_archive;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS readings,
+       pg_relation_size('telemetry_archive') / 8192 AS pages,
+       pg_size_pretty(pg_relation_size('telemetry_archive')) AS heap_size
+FROM telemetry_archive;</code></pre>
+<pre><code class="language-text">+----------+-------+-----------+
+| readings | pages | heap_size |
++----------+-------+-----------+
+|    24000 |   600 | 4800 kB   |
++----------+-------+-----------+</code></pre>
+<p>Страниц стало 600, а не 640: очистка отрезала пустой хвост, который
+<code>CREATE TABLE AS</code> нарастил с запасом, и страницы хвоста ушли из кэша вместе
+с ним.</p>
+<p>Теперь управляемый эксперимент вместо охоты на «первый запрос утром».
+В <code>pg_buffercache</code> версии 1.6 есть функция вытеснения — выгоним архив
+из кэша и прочитаем его дважды:</p>
+<pre><code class="language-sql">SELECT buffers_evicted, buffers_skipped
+FROM pg_buffercache_evict_relation('telemetry_archive');</code></pre>
+<pre><code class="language-text">+-----------------+-----------------+
+| buffers_evicted | buffers_skipped |
++-----------------+-----------------+
+|             604 |               0 |
++-----------------+-----------------+</code></pre>
+<p>Вытеснено 604 страницы, а не 600: вместе с данными ушли служебные слои —
+карта свободного места и карта видимости, которые запрос к кэшу выше
+отсекал условием <code>relforknumber = 0</code>.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS readings FROM telemetry_archive;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=900.00..900.01 rows=1 width=8) (actual rows=1.00 loops=1)
+  Buffers: shared read=600
+  -&gt;  Seq Scan on telemetry_archive  (cost=0.00..840.00 rows=24000 width=0) (actual rows=24000.00 loops=1)
+        Buffers: shared read=600</code></pre>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS readings FROM telemetry_archive;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=900.00..900.01 rows=1 width=8) (actual rows=1.00 loops=1)
+  Buffers: shared hit=600
+  -&gt;  Seq Scan on telemetry_archive  (cost=0.00..840.00 rows=24000 width=0) (actual rows=24000.00 loops=1)
+        Buffers: shared hit=600</code></pre>
+<p>Первый запуск — <code>shared read=600</code>: все страницы с диска. Второй —
+<code>shared hit=600</code>: все из кэша. Слова <code>hit</code> и <code>read</code> знакомы по узлу <a class="xref" href="8.1-explain-analyze.html">8.1</a>;
+здесь они впервые показаны в управляемом опыте, а не пойманы случайно.
+Вторая жалоба тикета — «первый отчёт утром медленный» — это одна строка
+разницы в плане.</p>
+<p>Функция вытеснения — инструмент опыта: на рабочем сервере ей делать нечего.</p>
+<p>Про размер кэша — словами, потому что проверить это числом на учебном
+контейнере нельзя. Отправная точка сайзинга: <code>shared_buffers</code> = 25 % памяти
+машины. Почему не больше: PostgreSQL читает файлы через операционную систему,
+у которой свой файловый кэш, и страница из <code>shared_buffers</code> почти наверняка
+лежит и там. Отдав кэшу сервера большую часть памяти, вы не увеличите долю
+данных в памяти — вы уменьшите кэш системы и будете хранить страницы дважды.
+Четверть — компромисс, а не закон: попадание проверяется на живой нагрузке,
+и как именно — тема узла <a class="xref" href="8.7-dba-monitoring.html">8.7</a>.</p>
+<h2 id="856-подсказки-планировщику-random_page_cost-и-effective_cache_size">8.5.6 Подсказки планировщику: random_page_cost и effective_cache_size</h2>
+<p>Последняя пара из пятёрки — вообще не память. Это <strong>мнение планировщика
+о вашем железе</strong>, и когда оно неверно, сервер выбирает не те планы.</p>
+<pre><code class="language-sql">CREATE INDEX telemetry_archive_battery_idx
+    ON telemetry_archive (battery_pct);
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM telemetry_archive
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Sort  (cost=2586.09..2646.09 rows=24000 width=10)
+  Sort Key: battery_pct
+  -&gt;  Seq Scan on telemetry_archive  (cost=0.00..840.00 rows=24000 width=10)</code></pre>
+<p>Индекс по <code>battery_pct</code> есть, порядок он выдал бы готовым — а сервер
+сортирует. Он не ошибается: при <code>random_page_cost = 4</code> обход индекса
+стоил бы дороже 2646 — полной стоимости сортировки, второго числа в её
+скобках. Первое, 2586.09, — стоимость запуска: столько сортировка стоит
+до выдачи первой строки, а планы сравнивают прежде всего по полной
+стоимости. Четвёрка — умолчание с поправкой на кэш: на <strong>вращающемся диске</strong>
+случайное чтение дороже последовательного куда больше чем вчетверо, но
+планировщик по умолчанию считает, что большинство случайных чтений,
+например по индексу, попадёт в кэш. На SSD случайное чтение и без кэша
+почти не дороже последовательного:</p>
+<pre><code class="language-sql">SET random_page_cost = 1.1;
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM telemetry_archive
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Index Scan using telemetry_archive_battery_idx on telemetry_archive  (cost=0.29..1045.17 rows=24000 width=10)</code></pre>
+<p>План перевернулся: случайное чтение подешевело, и индекс выиграл.
+Третья жалоба тикета — «сервер на SSD упорно игнорирует индексы», и первым
+подозреваемым в ней всегда идёт <code>random_page_cost</code>.</p>
+<p>Теперь <code>effective_cache_size</code>. Докажем, что это подсказка, а не выделение
+памяти, — скажем серверу, что кэша у него больше, чем существует:</p>
+<pre><code class="language-sql">SET effective_cache_size = '512GB';
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM telemetry_archive
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Index Scan using telemetry_archive_battery_idx on telemetry_archive  (cost=0.29..1045.17 rows=24000 width=10)</code></pre>
+<p>Сервер принял «512 ГБ», не проверив, есть ли столько памяти на машине, —
+и не изменилось <strong>ничего</strong>, до сотых в стоимости. Это просто число в формуле.
+А теперь скажем, что кэша почти нет:</p>
+<pre><code class="language-sql">SET effective_cache_size = '2MB';
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM telemetry_archive
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Sort  (cost=2586.09..2646.09 rows=24000 width=10)
+  Sort Key: battery_pct
+  -&gt;  Seq Scan on telemetry_archive  (cost=0.00..840.00 rows=24000 width=10)</code></pre>
+<pre><code class="language-sql">RESET random_page_cost;
+RESET effective_cache_size;</code></pre>
+<p>План вернулся к сортировке — при всё ещё дешёвом случайном чтении. Логика
+планировщика здесь верна: обход индекса обратится к 600 страницам примерно
+24 000 раз — каждая страница нужна в среднем сорок раз, и выгоден он только
+если повторные визиты попадают в кэш. При «кэше» в 2 МБ — не попадут.
+Заниженный <code>effective_cache_size</code> душит индексы так же надёжно,
+как завышенный <code>random_page_cost</code>. Ставят его в 50–75 % памяти машины:
+это оценка суммы кэша сервера и файлового кэша системы.</p>
+<h2 id="857-кэш-не-отменяет-очистку">8.5.7 Кэш не отменяет очистку</h2>
+<p>Связка с узлом <a class="xref" href="8.2-vacuum-bloat.html">8.2</a>, которую администраторы пропускают чаще всего. Запрос
+по индексу на вычищенном архиве:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS low_battery
+FROM telemetry_archive
+WHERE battery_pct &lt; 20;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=118.09..118.10 rows=1 width=8) (actual rows=1.00 loops=1)
+  Buffers: shared read=7
+  -&gt;  Index Only Scan using telemetry_archive_battery_idx on telemetry_archive  (cost=0.29..105.86 rows=4890 width=0) (actual rows=4800.00 loops=1)
+        Index Cond: (battery_pct &lt; 20)
+        Heap Fetches: 0
+        Index Searches: 1
+        Buffers: shared read=7
+Planning:
+  Buffers: shared hit=3</code></pre>
+<p><code>Heap Fetches: 0</code> — идеал: в таблицу ни одного похода, видимость строк
+подтвердила карта видимости. Из семи страниц шесть принадлежат индексу,
+седьмая — этой карте, и все семь — <code>read</code>, с диска, хотя сам архив прогрет
+двумя запусками <code>count(*)</code> в <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>. Карту видимости выгнало из кэша ещё
+вытеснение в <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>, а полный проход таблицы её не читает. Шесть страниц
+индекса в кэше не бывали вовсе, и причина — в том, как строился индекс:
+<code>CREATE INDEX</code>, в отличие от <code>CREATE TABLE AS</code>, собирает готовое дерево
+и пишет его прямо в файл, мимо <code>shared_buffers</code>, поэтому первый запрос
+читает его страницы с диска. Это исключение из правила <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>, которое
+стоит знать. Теперь дрону 7 откалибровали барометр и пересчитали высоты:</p>
+<pre><code class="language-sql">UPDATE telemetry_archive
+SET altitude_m = altitude_m + 1
+WHERE drone_id = 7;</code></pre>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)
+SELECT count(*) AS low_battery
+FROM telemetry_archive
+WHERE battery_pct &lt; 20;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=279.31..279.32 rows=1 width=8) (actual rows=1.00 loops=1)
+  Buffers: shared hit=32
+  -&gt;  Index Only Scan using telemetry_archive_battery_idx on telemetry_archive  (cost=0.29..266.31 rows=5200 width=0) (actual rows=4800.00 loops=1)
+        Index Cond: (battery_pct &lt; 20)
+        Heap Fetches: 700
+        Index Searches: 1
+        Buffers: shared hit=32</code></pre>
+<p>Смотрите внимательно на пару чисел. <code>Buffers: shared hit=32</code> — <strong>ни одного
+дискового чтения</strong>, всё из кэша. И при этом <code>Heap Fetches: 700</code> — семьсот
+походов в таблицу за проверкой видимости версий, которых до обновления
+не было вовсе. Кэш убрал диск, но не лишнюю работу: обновление испортило
+карту видимости, и индексу снова приходится перепроверять строки.
+Лечение известно из узла <a class="xref" href="8.2-vacuum-bloat.html">8.2</a> — очистка, и <code>Heap Fetches</code> вернётся к нулю.</p>
+<p>Память и обслуживание — не конкуренты, а два слоя одной работы.</p>
+<h2 id="858-контрольная-точка-изменённое-в-кэше-уходит-на-диск">8.5.8 Контрольная точка: изменённое в кэше уходит на диск</h2>
+<p>Четвёртая жалоба тикета — о записи, и она тоже про кэш. Изменённую страницу
+сервер держит в <code>shared_buffers</code>, а само изменение сразу пишет в журнал
+предзаписи (см. узел <a class="xref" href="8.4-replication-backup.html">8.4</a>). В файл таблицы страницу запишет <strong>контрольная
+точка</strong>: процесс <code>checkpointer</code> (узел <a class="xref" href="8.3-diagnostics.html">8.3</a>) сбрасывает на диск все изменённые
+страницы кэша и отмечает в журнале место, с которого начнётся восстановление
+после аварии, — журнал до этого места серверу больше не нужен. Как часто это
+бывает, решают три настройки:</p>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name IN ('checkpoint_timeout', 'max_wal_size',
+               'checkpoint_completion_target')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+------------------------------+---------+------+---------+
+|             name             | setting | unit | context |
++------------------------------+---------+------+---------+
+| checkpoint_completion_target | 0.9     |      | sighup  |
+| checkpoint_timeout           | 300     | s    | sighup  |
+| max_wal_size                 | 1024    | MB   | sighup  |
++------------------------------+---------+------+---------+</code></pre>
+<p>Поводов у точки два: время (<code>checkpoint_timeout</code>, пять минут) и объём журнала с
+прошлой точки (около половины <code>max_wal_size</code>; предел мягкий). Запись сервер
+растягивает на девять десятых интервала (<code>checkpoint_completion_target</code>), и
+именно это растягивание отменяет ключ <code>-c fast</code> у pg_basebackup (см. раздел
+<a class="xref" href="8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>). Журнал растёт и во время растянутой записи, поэтому точку по объёму
+сервер начинает заранее: к концу точки весь хранимый журнал должен уложиться в
+<code>max_wal_size</code>. Когда точки по объёму идут слишком часто, в журнале сервера
+появляется строка из тикета, <code>checkpoints are occurring too frequently</code>, а при
+<code>log_checkpoints = on</code> каждая точка пишет туда <code>checkpoint starting:</code>
+с поводом — <code>time</code> или <code>wal</code>.</p>
+<p>Чем плоха частая точка, покажет опыт. Функция <code>pg_stat_get_backend_wal</code> отдаёт,
+сколько записей журнала, полных страниц и байт записал сеанс с номером
+<code>pg_backend_pid()</code>; отметки копим во временной таблице — её строки журнал
+не пишет. Таблица опыта — двести строк на одной странице, вычищенной заранее.
+Первая отметка — разогрев: первое обращение к новой таблице само пишет в журнал
+служебные записи, и пусть они лягут до опыта. Затем <code>CHECKPOINT</code> — точка
+немедленно (нужны права суперпользователя или роли <code>pg_checkpoint</code>) — и два
+одинаковых изменения одной страницы; после каждой команды — отправка счётчиков,
+как в узле <a class="xref" href="8.2-vacuum-bloat.html">8.2</a>, и отметка:</p>
+<pre><code class="language-sql">CREATE TABLE wal_demo (id integer, hits integer);
+INSERT INTO wal_demo SELECT g, 0 FROM generate_series(1, 200) AS g;
+VACUUM wal_demo;
+
+CREATE TEMP TABLE wal_marks (n integer, step text,
+                             records bigint, fpi bigint, bytes numeric);
+INSERT INTO wal_marks
+SELECT 0, 'разогрев', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());
+
+CHECKPOINT;
+SELECT pg_stat_force_next_flush();
+INSERT INTO wal_marks
+SELECT 1, 'контрольная точка', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());
+UPDATE wal_demo SET hits = hits + 1 WHERE id = 1;
+SELECT pg_stat_force_next_flush();
+INSERT INTO wal_marks
+SELECT 2, 'первое изменение', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());
+UPDATE wal_demo SET hits = hits + 1 WHERE id = 2;
+SELECT pg_stat_force_next_flush();
+INSERT INTO wal_marks
+SELECT 3, 'второе изменение', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());</code></pre>
+<p>Разности соседних отметок считает <code>lag()</code>:</p>
+<pre><code class="language-sql">SELECT step, records, fpi, bytes
+FROM (SELECT n, step,
+             records - lag(records) OVER (ORDER BY n) AS records,
+             fpi - lag(fpi) OVER (ORDER BY n) AS fpi,
+             bytes - lag(bytes) OVER (ORDER BY n) AS bytes
+      FROM wal_marks) AS d
+WHERE n &gt;= 2
+ORDER BY n;</code></pre>
+<pre><code class="language-text">+------------------+---------+-----+-------+
+|       step       | records | fpi | bytes |
++------------------+---------+-----+-------+
+| первое изменение |       3 |   2 | 15598 |
+| второе изменение |       3 |   0 |   139 |
++------------------+---------+-----+-------+</code></pre>
+<p>Записей у изменений поровну — само изменение и две фиксации, его и предыдущей
+отметки, а журнала первое записало в сто с лишним раз больше: две полные
+страницы (<code>fpi</code>) — саму страницу и страницу карты видимости, где очистка
+пометила её «всё видно», а изменение пометку сняло. Первое изменение страницы
+после точки кладёт в журнал её образ целиком: на диск страница пишется кусками,
+и авария посреди записи оставит в файле полустраницу, поверх которой изменение
+не проиграть, — восстановление начнёт с образа (<code>full_page_writes</code>, по умолчанию
+<code>on</code>). Второе изменение пишет только себя. Чем чаще точки, тем чаще страницы
+идут в журнал целиком и тем больше журнала, — поэтому от четвёртой жалобы лечат
+подъёмом <code>max_wal_size</code>, при нужде и <code>checkpoint_timeout</code>, а защиту полными
+страницами не выключают.</p>
+<p>Сколько точек было и по какому поводу, сервер считает в <code>pg_stat_checkpointer</code>:</p>
+<pre><code class="language-sql">SELECT num_timed, num_requested, num_done, restartpoints_done, buffers_written
+FROM pg_stat_checkpointer;</code></pre>
+<pre><code class="language-text">+-----------+---------------+----------+--------------------+-----------------+
+| num_timed | num_requested | num_done | restartpoints_done | buffers_written |
++-----------+---------------+----------+--------------------+-----------------+
+|        32 |          6219 |     6228 |                  0 |           68165 |
++-----------+---------------+----------+--------------------+-----------------+</code></pre>
+<p>Счётчики копятся с запуска сервера, и у вас будут свои. <code>num_timed</code> — точки по
+времени, <code>num_requested</code> — по требованию: по объёму журнала, командой
+<code>CHECKPOINT</code> и по служебным поводам (точку просит, например, удаление базы,
+поэтому там, где базы часто пересоздают, счётчик раздут, и причину ищут в
+журнале сервера). <code>num_done</code> — завершённые точки, <code>buffers_written</code> — записанные
+ими страницы, <code>restartpoints_done</code> — ноль: так считают точки реплики.</p>
+<p>Редкие точки тоже не бесплатны: после аварии сервер проигрывает весь журнал
+от последней точки, и чем она дальше, тем дольше запуск. Все три настройки
+меняются без перезапуска (<code>context</code> — <code>sighup</code>) — <code>ALTER SYSTEM</code>
+и <code>pg_reload_conf()</code> из раздела <a class="xref" href="#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>; <code>SET</code> в сеансе им отвечает отказом
+(раздел <a class="xref" href="#859-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.5.9</a>).</p>
+<h2 id="859-разбор-ошибок">8.5.9 Разбор ошибок</h2>
+<p><strong>Значение вне допустимого диапазона.</strong></p>
+<pre><code class="language-sql">SET work_mem = '32kB';</code></pre>
+<pre><code class="language-text">ERROR:  22023: 32 kB is outside the valid range for parameter "work_mem" (64 kB .. 2147483647 kB)</code></pre>
+<p>Сервер называет допустимый диапазон прямо в тексте: минимум 64 кБ. Ошибка чаще
+всего приходит из скриптов, где значение собирается из переменных и после
+какой-нибудь арифметики становится нулём.</p>
+<p><strong>Кэш не меняется из сессии.</strong></p>
+<pre><code class="language-sql">SET shared_buffers = '256MB';</code></pre>
+<pre><code class="language-text">ERROR:  55P02: parameter "shared_buffers" cannot be changed without restarting the server</code></pre>
+<p>Это та самая колонка <code>context</code> из <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>, только словами сервера: у
+<code>shared_buffers</code> она <code>postmaster</code>, кэш размечается один раз при старте, и ни
+<code>SET</code>, ни <code>pg_reload_conf()</code> его размер не тронут. <code>ALTER SYSTEM</code> запишет новое
+значение в конфигурацию, но применится оно лишь после перезапуска. Ошибается
+здесь обычно тот, кто переносит привычку из <a class="xref" href="#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>: <code>work_mem</code> меняется на ходу,
+и кажется, что так можно с любой настройкой памяти.</p>
+<p><strong>Настройка точки — тоже не из сессии.</strong></p>
+<pre><code class="language-sql">SET max_wal_size = '2GB';</code></pre>
+<pre><code class="language-text">ERROR:  55P02: parameter "max_wal_size" cannot be changed now</code></pre>
+<p>Код тот же, слова другие: «cannot be changed now» вместо «without restarting
+the server». Перезапуск <code>max_wal_size</code> не нужен — её <code>context</code> в <a class="xref" href="#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>
+<code>sighup</code>, — но и сеанс её не меняет: только конфигурация сервера
+и <code>pg_reload_conf()</code>.</p>
+<h2 id="8510-уборка">8.5.10 Уборка</h2>
+<p>Журнал <code>telemetry_flood</code> глава удалила сама ещё в <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>. Таблицу опыта
+<code>wal_demo</code>, временную <code>wal_marks</code> из <a class="xref" href="#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a> и расширение
+<code>pg_buffercache</code> задачам не нужны — их убираем здесь. Архив <code>telemetry_archive</code>
+с индексом по <code>battery_pct</code> остаётся: на него опираются вопросы раздела <a class="xref" href="#8511-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.5.11</a> и
+задача 4 — она начинает с каталожной статистики архива. Его вместе с таблицами
+задач убирает раздел «Уборка» в конце решений; если задачи вы не решаете,
+выполните его сразу после главы.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS wal_marks;
+DROP TABLE IF EXISTS wal_demo;
+DROP EXTENSION IF EXISTS pg_buffercache;</code></pre>
+<h2 id="8511-проверьте-себя">8.5.11 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/8.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> В разделе <a class="xref" href="#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a> лимит <code>work_mem</code> получала каждая операция
+запроса, а хеш соединения — с множителем. Сколько лимитов вправе занять
+запрос ниже и какой из его операций положен множитель <code>hash_mem_multiplier</code>,
+хотя соединения в запросе нет?</p>
+<pre><code class="language-sql">EXPLAIN SELECT drone_id, count(*) AS readings
+FROM telemetry_archive
+GROUP BY drone_id
+ORDER BY readings DESC;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Администратор переводит настройки памяти в мегабайты одной
+формулой — делит <code>setting</code> на 1024. Для одной из двух строк ответ верен,
+для другой — нет. Для какой и в чём ошибка?</p>
+<pre><code class="language-sql">SELECT name, setting, unit, setting::int / 1024 AS mb
+FROM pg_settings
+WHERE name IN ('work_mem', 'shared_buffers')
+ORDER BY name;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a> при умолчаниях сервер сортировал архив целиком,
+хотя индекс по <code>battery_pct</code> есть. Что он выберет, если нужны только первые
+10 строк того же порядка? Какая из двух стоимостей в скобках плана теперь
+решает?</p>
+<pre><code class="language-sql">EXPLAIN SELECT reading_id, battery_pct
+FROM telemetry_archive
+ORDER BY battery_pct
+LIMIT 10;</code></pre>
+<p><a href="../../solutions/8.5.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="8512-задачи">8.5.12 Задачи</h2>
+<ol>
+<li>Пересоздайте <code>telemetry_flood</code> командами из <a class="xref" href="#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a> (в <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a> она удалена)
+и найдите порог: каким должен быть <code>work_mem</code>, чтобы её сортировка прошла
+в памяти? Подбирайте, глядя на <code>Sort Method</code>. Контроль: в журнале 20 000
+замеров, 4 194 304 байта.</li>
+<li>На журнале <code>telemetry_flood</code> из задачи 1 постройте запрос с тремя
+операциями, требующими памяти, и посчитайте его худшую заявку при
+<code>work_mem = '256MB'</code> и ста соединениях. Хеш считайте с множителем
+<code>hash_mem_multiplier</code>. Контроль: на одно соединение — 1280 МБ.</li>
+<li>Перенесите опыт <a class="xref" href="#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a> на таблицу в несколько страниц: <code>wal_wide</code>
+по образцу <code>wal_demo</code>, но на 1000 строк и с запасом <code>fillfactor = 30</code>;
+все её строки обновляются одной командой — сразу после <code>CHECKPOINT</code> и ещё
+раз. Сколько полных страниц легло в журнал при каждом обновлении и как
+первое число связано с числом страниц таблицы? Контроль: в таблице
+15 страниц.</li>
+<li>Проверьте, на каком значении <code>random_page_cost</code> план из <a class="xref" href="#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>
+переворачивается обратно к сортировке. Двигайтесь от 1.1 вверх.
+Контроль: сортировка стоит 2 646,09.</li>
+<li>Ответьте техническому директору из тикета по каждой из четырёх жалоб:
+какая настройка отвечает, что показать в доказательство и что поменять.</li>
+</ol>
+<h2 id="8513-коротко">8.5.13 Коротко</h2>
+<ul>
+<li><code>work_mem</code> — память одной операции: сортировка, которой её не хватило,
+уходит на диск (<code>Sort Method: external merge</code>), и влезет ли она, говорит
+план, а не размер таблицы (раздел <a class="xref" href="#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>).</li>
+<li>Хеш получает <code>work_mem</code>, умноженный на <code>hash_mem_multiplier</code>, а хеш-таблица,
+которая не влезла, режется на части — <code>Batches</code> в плане (раздел <a class="xref" href="#853-%D1%85%D0%B5%D1%88-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-batches">8.5.3</a>).</li>
+<li>Лимит выдаётся каждой операции отдельно: глобально — скромное значение,
+много памяти — одной транзакции через <code>SET LOCAL</code>, а <code>ALTER SYSTEM</code> пишет
+настройку всему серверу и применяется <code>pg_reload_conf()</code> (раздел <a class="xref" href="#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>).</li>
+<li>Колонка <code>context</code> говорит, где меняют настройку: <code>shared_buffers</code> — только
+с перезапуском, и <code>SET</code> ей отвечает отказом (разделы <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a> и <a class="xref" href="#859-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.5.9</a>).</li>
+<li>Через <code>shared_buffers</code> идут и чтение, и запись: холодный запуск читает
+с диска (<code>shared read</code>), повторный — из кэша (<code>shared hit</code>) (раздел <a class="xref" href="#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>).</li>
+<li><code>random_page_cost</code> и <code>effective_cache_size</code> память не выделяют, а двигают
+выбор между индексом и сортировкой (раздел <a class="xref" href="#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>); кэш не заменяет очистку:
+после обновления индекс снова ходит в таблицу (раздел <a class="xref" href="#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a>).</li>
+<li>Контрольная точка пишет изменённые в кэше страницы на диск, и первое
+изменение страницы после неё ложится в журнал целиком (раздел <a class="xref" href="#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Следующий узел — <strong>8.6 Взаимоблокировки, соединения и пул</strong> — о других
+ресурсах, которые сессии делят между собой: о строках, за которые они борются,
+и о самих местах для подключения, которые бережёт пул соединений. Там
+закрываются две оставшиеся жалобы той же недели — «deadlock detected» и
+исчерпанные слоты.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="8.4-replication-backup.html">← 8.4 Репликация и резервное копирование</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.5.html">Решения задач</a> <a class="next" href="8.6-deadlocks-connections.html">8.6 Взаимоблокировки, соединения и пул →</a></nav>
+</body>
+</html>

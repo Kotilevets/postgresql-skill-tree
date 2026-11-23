@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.6 «Драйвер: подключение, параметры, транзакции, ошибки и повторы» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.6-app-sql.html">← Глава 7.6 Драйвер</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-76-драйвер-подключение-параметры-транзакции-ошибки-и-повторы">Решения к узлу 7.6 «Драйвер: подключение, параметры, транзакции, ошибки и повторы»</h1>
+<p>Каждое решение — законченная программа, как в главе: сохраните её в файл и
+запустите интерпретатором окружения с драйвером (предисловие, раздел «<a class="xref doc" href="../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%BE%D0%B4-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%83%D0%B7%D0%BB%D1%8B-76-%D0%B8-77">Код
+приложения (узлы 7.6 и 7.7)</a>»). Под программой — то, что она выводит. Программы
+решений, как и программы главы, возвращают базу такой, какой нашли: то, что
+вставляют или меняют, они убирают сами, поэтому раздела «Уборка» здесь нет.
+Задачи не опираются друг на друга, их можно решать в любом порядке.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.6-app-sql.html#769-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.6.9</a>. Вопросы — запросы для psql, а не программы:
+запрос каждого повторён здесь вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: «active» — соединение застаёт себя за выполнением той самой команды,
+которая читает представление.</p>
+<pre><code class="language-sql">SELECT state
+FROM pg_stat_activity
+WHERE pid = pg_backend_pid();</code></pre>
+<pre><code class="language-text">+--------+
+| state  |
++--------+
+| active |
++--------+</code></pre>
+<p><code>state</code> описывает соединение в момент чтения, а в этот момент оно выполняет
+свой же <code>SELECT</code>. Монитор раздела <a class="xref" href="../book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a> смотрел на соединение сервиса между
+его командами: сервис уже получил ответ и ничего не выполнял, поэтому был
+<code>idle</code> или <code>idle in transaction</code>. <code>active</code> у чужого соединения монитор увидел
+бы, только застав его посреди долгой команды. Перечитать: раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>no_promo</code> = 0, а с проверкой на пустоту запрос находит 383 заказа.</p>
+<pre><code class="language-sql">SELECT count(*) AS no_promo
+FROM orders
+WHERE promo_code = NULL;</code></pre>
+<pre><code class="language-text">+----------+
+| no_promo |
++----------+
+|        0 |
++----------+</code></pre>
+<p>Сравнение с пустотой даёт не истину, а <code>NULL</code> (узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>), и <code>WHERE</code>
+не пропускает ни одной строки — даже тех, где промокода нет. Параметр
+со значением <code>NULL</code> попадает в ту же ловушку: <code>promo_code = $1</code> с пустым
+значением — то же сравнение. Пустоту ищут через <code>IS NULL</code>; если поле формы
+может прийти пустым, код выбирает один из двух запросов, а не передаёт
+пустоту в <code>=</code>.</p>
+<pre><code class="language-sql">SELECT count(*) AS no_promo
+FROM orders
+WHERE promo_code IS NULL;</code></pre>
+<pre><code class="language-text">+----------+
+| no_promo |
++----------+
+|      383 |
++----------+</code></pre>
+<p>Перечитать: узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>, раздел <a class="xref" href="../book/1-core/1.3-like-null.html#136-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%80%D0%B0%D0%B2%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81-null">1.3.6</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: «read committed»; ошибки сериализации на нём не было бы, а товар
+проверялся бы по остатку, прочитанному до списания соперника.</p>
+<pre><code class="language-sql">SHOW transaction_isolation;</code></pre>
+<pre><code class="language-text">+-----------------------+
+| transaction_isolation |
++-----------------------+
+| read committed        |
++-----------------------+</code></pre>
+<p>На этом уровне каждая команда видит то, что зафиксировано к её началу
+(узел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>). Соперник зафиксировал списание между чтением и записью, и <code>UPDATE</code>
+первой попытки взял бы уже изменённую строку: разность <code>stock_qty - %s</code>
+считает сервер, и остаток вышел бы верным. Но решение «хватает ли товара»
+принято по остатку, прочитанному раньше: при остатке впритык программа пошла
+бы списывать то, чего уже нет, и упёрлась бы в ограничение склада вместо
+понятного отказа. <code>SERIALIZABLE</code> превращает такую гонку в <code>40001</code>, а повтор
+перечитывает остаток (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#765-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BA%D0%BE%D0%B4%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8">7.6.5</a>). Перечитать: узел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html">4.2</a>, раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: на вводе из тикета функция не находит никого — 0 клиентов; для «Москва»
+и <code>premium</code> — 13.</p>
+<p>Функция поиска получает оба значения параметрами — и город, и уровень.
+Третий вызов — уровень, которого в перечислении <code>client_tier</code> нет: так
+бывает, когда форма шлёт что попало.</p>
+<pre><code class="language-python">import psycopg
+from psycopg import errors
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=operator-card"
+
+FIND = "SELECT count(*) FROM clients WHERE city = %s AND tier = %s"
+
+
+def find_clients(conn, city, tier):
+    return conn.execute(FIND, (city, tier)).fetchone()[0]
+
+
+with psycopg.connect(DSN, autocommit=True) as conn:
+    print("Москва, premium:", find_clients(conn, "Москва", "premium"))
+    print("ввод из тикета, premium:", find_clients(conn, "Москва' OR '1'='1", "premium"))
+    try:
+        find_clients(conn, "Москва", "gold")
+    except errors.InvalidTextRepresentation as e:
+        print(type(e).__name__, e.sqlstate, e.diag.message_primary)</code></pre>
+<pre><code class="language-text">Москва, premium: 13
+ввод из тикета, premium: 0
+InvalidTextRepresentation 22P02 invalid input value for enum client_tier: "gold"</code></pre>
+<p>Премиальных клиентов в Москве 13. Ввод из тикета не нашёл никого: клиента
+из города <code>Москва' OR '1'='1</code> нет, и значение осталось значением, хотя рядом
+стоит второе условие. Третий вызов показывает, что параметр не отменяет
+проверки типа: значения <code>gold</code> в перечислении нет, и сервер ответил <code>22P02</code>.
+Это ошибка во входных данных — по таблице раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#746-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%82%D1%8C-%D0%B0-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5%D1%82">7.4.6</a> её не повторяют,
+а возвращают форме. Соединение открыто с <code>autocommit=True</code>: поиск только
+читает, и каждая команда фиксируется сама (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>).</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: первая попытка сразу получает отказ: <code>NOWAIT</code> не ждёт; вторая, после
+отката второго обработчика, берёт заказ в статусе <code>created</code>.</p>
+<p>Взятие заказа — функция с одной транзакцией. Второе соединение играет
+второго обработчика: держит строку и отпускает её после первой неудачи.</p>
+<pre><code class="language-python">import time
+
+import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=delivery-worker-1"
+
+TAKE = "SELECT order_id, status FROM orders WHERE order_id = %s FOR UPDATE NOWAIT"
+HOLD = "SELECT status FROM orders WHERE order_id = %s FOR UPDATE"
+RETRY = {"40001", "40P01", "55P03"}
+ATTEMPTS = 4
+
+
+def take_order(conn, order_id):
+    with conn.transaction():
+        return conn.execute(TAKE, (order_id,)).fetchone()
+
+
+with psycopg.connect(DSN) as conn, \
+        psycopg.connect(DSN, application_name="delivery-worker-2") as other:
+    print("второй обработчик держит заказ 19:", other.execute(HOLD, (19,)).fetchone()[0])
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            row = take_order(conn, 19)
+        except psycopg.Error as e:
+            print("попытка %d: %s %s" % (attempt, type(e).__name__, e.sqlstate))
+            if e.sqlstate not in RETRY or attempt == ATTEMPTS:
+                raise
+            if attempt == 1:
+                other.rollback()
+                print("второй обработчик отпустил заказ")
+            time.sleep(0.05 * 2 ** attempt)
+        else:
+            print("попытка %d: взят заказ %d, статус %s" % (attempt, row[0], row[1]))
+            break</code></pre>
+<pre><code class="language-text">второй обработчик держит заказ 19: created
+попытка 1: LockNotAvailable 55P03
+второй обработчик отпустил заказ
+попытка 2: взят заказ 19, статус created</code></pre>
+<p>Цикл — тот же, что в разделе <a class="xref" href="../book/7-dev/7.6-app-sql.html#765-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BA%D0%BE%D0%B4%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8">7.6.5</a>: одна попытка — одна транзакция
+взятия заказа, повторяются только коды из <code>RETRY</code>, пауза растёт. Первая
+попытка получила <code>55P03</code> сразу — <code>NOWAIT</code> не ждёт. Между попытками второй
+обработчик отпустил строку (в жизни — закончил свою транзакцию), и вторая
+попытка взяла заказ. Если строку держат дольше, чем длятся четыре попытки,
+последняя кончится <code>raise</code>, и ошибка уйдёт выше: предел попыток для того
+и нужен. Транзакция взятия только заблокировала заказ и ничего
+не изменила; в настоящем обработчике в ней же стоит перевод статуса
+(раздел <a class="xref" href="../book/7-dev/7.4-robust-crud.html#744-%D0%BE%D1%87%D0%B5%D1%80%D0%B5%D0%B4%D1%8C-%D0%B7%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-skip-locked">7.4.4</a>).</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: код <code>25006</code> дают <code>conn.read_only</code> без автофиксации и параметр в <code>options</code>
+с ней, а <code>conn.read_only</code> при ней — нет.</p>
+<p>Три соединения: с <code>conn.read_only</code>, с ним же в режиме автофиксации
+и с параметром сеанса в <code>options</code>. <code>UPDATE</code> во второй и третьей части пишет
+в статус то же значение — на случай, если запрет не сработает.</p>
+<pre><code class="language-python">import psycopg
+from psycopg import errors
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-reports"
+
+COUNT = "SELECT count(*) FROM orders"
+CANCEL = "UPDATE orders SET status = %s WHERE order_id = %s"
+TOUCH = "UPDATE orders SET status = status WHERE order_id = %s"
+
+with psycopg.connect(DSN) as conn:
+    conn.read_only = True
+    print("read_only:", conn.execute(COUNT).fetchone()[0], "заказов")
+    try:
+        conn.execute(CANCEL, ("cancelled", 19))
+    except errors.ReadOnlySqlTransaction as e:
+        print(type(e).__name__, e.sqlstate, e.diag.message_primary)
+    conn.rollback()
+
+with psycopg.connect(DSN, autocommit=True) as conn:
+    conn.read_only = True
+    n = conn.execute(TOUCH, (19,)).rowcount
+    print("read_only и autocommit: UPDATE изменил строк", n)
+
+with psycopg.connect(DSN, autocommit=True,
+                     options="-c default_transaction_read_only=on") as conn:
+    try:
+        conn.execute(TOUCH, (19,))
+    except errors.ReadOnlySqlTransaction as e:
+        print("options и autocommit:", type(e).__name__, e.sqlstate)</code></pre>
+<pre><code class="language-text">read_only: 439 заказов
+ReadOnlySqlTransaction 25006 cannot execute UPDATE in a read-only transaction
+read_only и autocommit: UPDATE изменил строк 1
+options и autocommit: ReadOnlySqlTransaction 25006</code></pre>
+<p><code>conn.read_only = True</code> велит драйверу открывать транзакции только для
+чтения, и <code>UPDATE</code> получает <code>25006</code>, как в сеансе раздела <a class="xref" href="../book/7-dev/7.6-app-sql.html#768-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.6.8</a>. Вторая часть
+программы — ловушка: в режиме автофиксации драйвер транзакций не открывает,
+и <code>conn.read_only</code> не действует — <code>UPDATE</code> прошёл. Он записал в статус то же
+значение, поэтому данных не изменил, но запрета не было. Надёжнее задать
+запрет самому сеансу: параметр <code>-c default_transaction_read_only=on</code> в <code>options</code>
+делает только читающей каждую транзакцию сеанса, и неявную тоже, — третья
+часть.</p>
+<p>Лучше договорённости это тем, что запрет проверяет сервер. Случайный
+<code>UPDATE</code> в коде отчёта, в библиотеке, которую отчёт позвал, или в запросе,
+собранном с ошибкой, получит отказ, а не изменит данные. Но и это — защита
+от ошибки, а не от злого умысла: свой параметр сеанс может переставить
+командой <code>SET</code>. Запрет, который код не снимет, — роль с правом только
+читать; её заводит узел <a class="xref" href="../book/9-sec/9.1-dcl.html">9.1</a> части «Безопасность».</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: зарегистрированы 2 клиента, первый и третий; соединение осталось <code>IDLE</code>.</p>
+<p>Соединение — в режиме автофиксации, каждый клиент — свой блок
+<code>with conn.transaction()</code>. Занятая почта — та же, что в разделе <a class="xref" href="../book/7-dev/7.6-app-sql.html#764-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">7.6.4</a>: у первого
+клиента базы.</p>
+<pre><code class="language-python">import psycopg
+from psycopg import errors
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=partner-signup"
+
+ADD_CLIENT = ("INSERT INTO clients (external_ref, display_name, email, city, registered_at) "
+              "VALUES (%s, %s, %s, %s, %s)")
+TAKEN = "SELECT email FROM clients ORDER BY client_id LIMIT 1"
+MINE = "SELECT count(*) FROM clients WHERE external_ref LIKE %s"
+DROP_MINE = "DELETE FROM clients WHERE external_ref LIKE %s"
+SEQ = "SELECT last_value FROM pg_sequences WHERE sequencename = 'clients_client_id_seq'"
+FIX = ("SELECT setval(pg_get_serial_sequence('clients', 'client_id'), max(client_id)) "
+       "FROM clients")
+AT = "2026-08-25 12:00:00+00"
+
+with psycopg.connect(DSN, autocommit=True) as conn:
+    taken = conn.execute(TAKEN).fetchone()[0]
+    batch = [("PRT-SIGNUP-1", "Клиент партнёра 1", "prt-signup-1@example.test"),
+             ("PRT-SIGNUP-2", "Клиент партнёра 2", taken),
+             ("PRT-SIGNUP-3", "Клиент партнёра 3", "prt-signup-3@example.test")]
+    print("счётчик до:", conn.execute(SEQ).fetchone()[0])
+    for ref, name, email in batch:
+        try:
+            with conn.transaction():
+                conn.execute(ADD_CLIENT, (ref, name, email, "Казань", AT))
+        except errors.UniqueViolation as e:
+            print("%s: отказ, %s %s" % (ref, e.sqlstate, e.diag.constraint_name))
+        else:
+            print("%s: зарегистрирован" % ref)
+    print("зарегистрировано:", conn.execute(MINE, ("PRT-SIGNUP-%",)).fetchone()[0],
+          "| транзакция:", conn.info.transaction_status.name)
+    print("счётчик после:", conn.execute(SEQ).fetchone()[0])
+    conn.execute(DROP_MINE, ("PRT-SIGNUP-%",))
+    conn.execute(FIX)
+    print("клиенты убраны, счётчик:", conn.execute(SEQ).fetchone()[0])</code></pre>
+<pre><code class="language-text">счётчик до: 300
+PRT-SIGNUP-1: зарегистрирован
+PRT-SIGNUP-2: отказ, 23505 clients_email_key
+PRT-SIGNUP-3: зарегистрирован
+зарегистрировано: 2 | транзакция: IDLE
+счётчик после: 303
+клиенты убраны, счётчик: 300</code></pre>
+<p>В режиме автофиксации каждый блок <code>with conn.transaction()</code> — своя транзакция:
+блок её открывает и закрывает (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>). Отказ второго клиента откатил
+только его транзакцию; третий зарегистрирован, а соединение после цикла —
+<code>IDLE</code>, а не <code>INERROR</code>: прерванной транзакции, которая роняла бы следующие
+команды с <code>25P02</code>, не осталось. Отказ записан одной строкой — код и имя
+ограничения (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#764-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">7.6.4</a>) — и не повторяется: <code>23505</code> нет среди кодов <code>RETRY</code>
+раздела <a class="xref" href="../book/7-dev/7.6-app-sql.html#765-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BA%D0%BE%D0%B4%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8">7.6.5</a>, дубль через секунду останется дублем. Зарегистрированы двое.</p>
+<p>Счётчик ушёл на 303: номер взяла и неудачная вставка. В конце программа удаляет
+своих клиентов по внешнему номеру — шаблон <code>LIKE</code> передан параметром целиком —
+и ставит счётчик на наибольший номер в таблице, как в разделе <a class="xref" href="../book/7-dev/7.6-app-sql.html#764-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">7.6.4</a>.</p>
+<p>Без <code>autocommit=True</code> первое же чтение открыло бы неявную транзакцию, и блоки
+стали бы точками сохранения внутри неё: отказ так же откатил бы одного клиента,
+но регистрации зафиксировал бы только <code>commit()</code> в конце.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: код <code>55P03</code> после ожидания в 100 мс; в отличие от <code>NOWAIT</code> оплата
+переждёт короткую занятость строки без ошибки, а долгую не станет ждать вечно.</p>
+<p>Предел — в <code>options</code>, как <code>statement_timeout</code> в разделе <a class="xref" href="../book/7-dev/7.6-app-sql.html#766-%D1%82%D0%B0%D0%B9%D0%BC-%D0%B0%D1%83%D1%82%D1%8B-%D0%B8%D0%B7-%D0%BA%D0%BE%D0%B4%D0%B0">7.6.6</a>. Держатель —
+второе соединение той же программы, как в программе с <code>NOWAIT</code> того же раздела.</p>
+<pre><code class="language-python">import time
+
+import psycopg
+from psycopg import errors
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=payments"
+
+LOCK = "SELECT status FROM orders WHERE order_id = %s FOR UPDATE"
+
+with psycopg.connect(DSN, application_name="orders-service") as holder, \
+        psycopg.connect(DSN, options="-c lock_timeout=100") as conn:
+    print("lock_timeout:", conn.execute("SHOW lock_timeout").fetchone()[0])
+    conn.commit()
+    print("держатель:", holder.execute(LOCK, (19,)).fetchone()[0])
+    start = time.perf_counter()
+    try:
+        conn.execute(LOCK, (19,))
+    except errors.LockNotAvailable as e:
+        waited = time.perf_counter() - start
+        print(type(e).__name__, e.sqlstate, e.diag.message_primary)
+        print("ждала не меньше 0,1 с:", waited &gt;= 0.1)
+        conn.rollback()
+    holder.rollback()
+    print("после отката держателя:", conn.execute(LOCK, (19,)).fetchone()[0])
+    conn.rollback()</code></pre>
+<pre><code class="language-text">lock_timeout: 100ms
+держатель: created
+LockNotAvailable 55P03 canceling statement due to lock timeout
+ждала не меньше 0,1 с: True
+после отката держателя: created</code></pre>
+<p><code>lock_timeout</code> — предел ожидания чужой блокировки из раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#745-%D0%BD%D0%B5-%D0%B6%D0%B4%D0%B0%D1%82%D1%8C-%D0%B2%D0%B5%D1%87%D0%BD%D0%BE">7.4.5</a>, заданный
+соединению при подключении. Взятие заказа ждало занятую строку и через 100 мс
+было снято — с тем же кодом <code>55P03</code>, что у <code>NOWAIT</code> в разделе <a class="xref" href="../book/7-dev/7.6-app-sql.html#766-%D1%82%D0%B0%D0%B9%D0%BC-%D0%B0%D1%83%D1%82%D1%8B-%D0%B8%D0%B7-%D0%BA%D0%BE%D0%B4%D0%B0">7.6.6</a>, но с другим
+текстом: «canceling statement due to lock timeout». Поэтому цикл повтора раздела
+<a class="xref" href="../book/7-dev/7.6-app-sql.html#765-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D0%BF%D0%BE-%D0%BA%D0%BE%D0%B4%D1%83-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B8">7.6.5</a> обрабатывает оба случая одним кодом из <code>RETRY</code>. Сколько длилось ожидание,
+программа печатает только сравнением: время у вас будет своё. Транзакция после
+отказа прервана, как после любой ошибки, — <code>rollback()</code>, и после отката
+держателя то же соединение взяло заказ. Обе транзакции только заблокировали
+заказ и ничего в нём не изменили.</p>
+<p>Для оплаты предел лучше <code>NOWAIT</code>: строку, которую другой обработчик держит
+миллисекунды, пока меняет статус, оплата переждёт без ошибки, а строку, которую
+держат долго, не станет ждать вечно — покупатель получит ответ через 100 мс,
+а не крутящийся индикатор.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.6-app-sql.html">← Глава 7.6 Драйвер</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

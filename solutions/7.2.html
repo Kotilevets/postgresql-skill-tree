@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.2 «Функции и триггеры: устройство» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.2-functions-triggers.html">← Глава 7.2 Функции и триггеры</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-72-функции-и-триггеры-устройство">Решения к узлу 7.2 «Функции и триггеры: устройство»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе с уборкой <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#7211-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.2.11</a>.
+Из функций главы в <code>public</code> остались те, на которых стоят задачи:
+<code>log_price_change</code>, <code>skip_out_of_stock</code> и <code>normalize_article</code>; из таблиц —
+журнал <code>price_audit</code> (одна запись). Триггеров нет: каждый раздел убрал свои. В
+<code>neuromodules</code> 29 позиций вместо исходных 24, у позиций 3 и 4 другие цены, а у
+четвёртой и остаток. Задача 2 стоит на функции из задачи 1, остальные берутся
+отдельно. Раздел «Уборка» в конце файла возвращает каталог к исходным
+значениям и удаляет функции и таблицы узла — его выполняют и тогда, когда решена
+лишь одна задача.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#7212-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.2.12</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 1 строка — <code>NM-8002</code>; второй модуль поиску не виден.</p>
+<pre><code class="language-sql">SELECT module_id, article
+FROM neuromodules
+WHERE article IN ('NM-8002', 'NM-8003')
+ORDER BY module_id;</code></pre>
+<pre><code class="language-text">+-----------+---------+
+| module_id | article |
++-----------+---------+
+|        90 | NM-8002 |
++-----------+---------+</code></pre>
+<p>Второй модуль вставляли под AFTER-триггером: присваивание <code>NEW.article</code> ушло
+в никуда, и в таблице лежит сырой артикул с пробелами и строчными буквами.
+Неверный момент срабатывания не даёт ошибки — он прячет строку от поиска,
+и узнают об этом по отчёту, а не по сообщению сервера. Перечитать: раздел
+<a class="xref" href="../book/7-dev/7.2-functions-triggers.html#725-before-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D1%83-after--%D1%83%D0%B6%D0%B5-%D0%BD%D0%B5%D1%82">7.2.5</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>by_ne</code> пусто, <code>by_distinct</code> = <code>t</code>: условие с <code>&lt;&gt;</code> первый телефон
+клиента пропустит.</p>
+<pre><code class="language-sql">SELECT c.client_id,
+       c.phone &lt;&gt; '+79005550000' AS by_ne,
+       c.phone IS DISTINCT FROM '+79005550000' AS by_distinct
+FROM clients AS c
+WHERE c.phone IS NULL
+ORDER BY c.client_id
+LIMIT 3;</code></pre>
+<pre><code class="language-text">+-----------+-------+-------------+
+| client_id | by_ne | by_distinct |
++-----------+-------+-------------+
+|         3 |       | t           |
+|         6 |       | t           |
+|        12 |       | t           |
++-----------+-------+-------------+</code></pre>
+<p>Сравнение с пустым значением через <code>&lt;&gt;</code> даёт не «да» и не «нет», а пустоту
+(узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>), а <code>WHEN</code> вызывает функцию, только если условие истинно: смена
+пустого телефона на номер прошла бы мимо журнала. <code>IS DISTINCT FROM</code> различает
+пустоту и значение и пустоты не возвращает — его и ставят в условие триггера.
+Перечитать: раздел <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#728-%D0%BA%D0%B0%D0%BA-%D0%BD%D0%B5-%D0%B1%D1%83%D0%B4%D0%B8%D1%82%D1%8C-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%B7%D1%80%D1%8F">7.2.8</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>audit_id</code> = 2 — очистка счётчик не вернула.</p>
+<pre><code class="language-sql">SELECT audit_id, module_id, new_price
+FROM price_audit;</code></pre>
+<pre><code class="language-text">+----------+-----------+-----------+
+| audit_id | module_id | new_price |
++----------+-----------+-----------+
+|        2 |         4 | 199000.00 |
++----------+-----------+-----------+</code></pre>
+<p>Номер выдаёт последовательность под <code>IDENTITY</code>, а она живёт отдельно
+от строк: выданный номер не возвращается (узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>), и <code>TRUNCATE</code> журнала
+счётчик не трогает. Первую запись, сделанную в разделе <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#724-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.2.4</a>, очистка стёрла,
+а её номер так и остался выданным. Перечитать: узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>, раздел <a class="xref" href="../book/3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: 9 строк: у «MSK-CENTRAL» — 1, у «SPB-VASILEO» — 3; для несуществующего
+хаба — 0.</p>
+<p>Задача — та же, что в <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#722-%D0%B2%D1%82%D0%BE%D1%80%D0%BE%D0%B9-%D1%8F%D0%B7%D1%8B%D0%BA-%D1%82%D0%B0%D0%BC-%D0%B3%D0%B4%D0%B5-sql-%D0%BD%D0%B5-%D1%85%D0%B2%D0%B0%D1%82%D0%B0%D0%B5%D1%82">7.2.2</a>, но ответ нужен не строкой, а числом: сколько
+шагов от хаба до корня. Поэтому и тело почти то же самое — подъём
+по <code>parent_hub_id</code> в цикле <code>WHILE</code>, — только вместо склейки кодов работает
+счётчик.</p>
+<p>Две детали, на которых обычно ошибаются. Первая: <code>SELECT … INTO</code> не поднимает
+ошибку, если строки нет, — он молча кладёт <code>NULL</code> во все целевые переменные
+сразу. Зацикливания от этого не будет: <code>v_parent</code> тоже станет <code>NULL</code>, и цикл
+остановится сам на следующей проверке <code>WHILE</code>. Цена пропуска проверки другая
+и тише: шаг к этому моменту уже засчитан, и несуществующий хаб получает
+уровень 1 вместо 0. Поэтому читаем не только <code>parent_hub_id</code>, но и <code>code</code>:
+у корня <code>parent_hub_id</code> равен <code>NULL</code> законно, а <code>code</code> пустым не бывает,
+и <code>v_code IS NULL</code> означает ровно «такого хаба нет».
+Вторая: ограничитель шагов <code>v_depth &lt; 10</code> обязателен по той же причине, что
+и в главе, — дерево держится на соглашении о данных, а не на гарантии сервера.</p>
+<p>Категория — <code>STABLE</code>: функция читает таблицу. Корню, как просит условие,
+назначаем уровень 1, а не 0: так число совпадает с количеством узлов в пути
+из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#722-%D0%B2%D1%82%D0%BE%D1%80%D0%BE%D0%B9-%D1%8F%D0%B7%D1%8B%D0%BA-%D1%82%D0%B0%D0%BC-%D0%B3%D0%B4%D0%B5-sql-%D0%BD%D0%B5-%D1%85%D0%B2%D0%B0%D1%82%D0%B0%D0%B5%D1%82">7.2.2</a>.</p>
+<pre><code class="language-sql">CREATE FUNCTION hub_depth(p_hub_id integer) RETURNS integer
+LANGUAGE plpgsql STABLE
+AS $$
+DECLARE
+    v_id     integer := p_hub_id;
+    v_code   text;
+    v_parent integer;
+    v_depth  integer := 0;
+BEGIN
+    WHILE v_id IS NOT NULL AND v_depth &lt; 10 LOOP
+        SELECT h.code, h.parent_hub_id
+          INTO v_code, v_parent
+          FROM hubs AS h
+         WHERE h.hub_id = v_id;
+        IF v_code IS NULL THEN
+            EXIT;
+        END IF;
+        v_depth := v_depth + 1;
+        v_id := v_parent;
+    END LOOP;
+    RETURN v_depth;
+END;
+$$;</code></pre>
+<p>Проверка на всех девяти хабах — обязательная часть решения, а не
+формальность: тело PL/pgSQL проверяется при первом исполнении, и функция,
+которую ни разу не позвали, «работает» только на бумаге (<a class="xref" href="../book/7-dev/7.2-functions-triggers.html#723-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BF%D0%B0%D1%80%D0%B0%D0%BC%D0%B5%D1%82%D1%80%D1%8B-%D0%BD%D0%B0%D0%B7%D1%8B%D0%B2%D0%B0%D1%8E%D1%82-p_-%D0%B0-%D0%BF%D0%B5%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-v_">7.2.3</a>).</p>
+<pre><code class="language-sql">SELECT h.hub_id, h.code, h.parent_hub_id, hub_depth(h.hub_id) AS depth
+FROM hubs AS h
+ORDER BY h.hub_id;</code></pre>
+<pre><code class="language-text">+--------+-------------+---------------+-------+
+| hub_id |    code     | parent_hub_id | depth |
++--------+-------------+---------------+-------+
+|      1 | MSK-CENTRAL |               |     1 |
+|      2 | SPB-NORTH   |             1 |     2 |
+|      3 | EKB-URAL    |             1 |     2 |
+|      4 | NSK-SIBERIA |             1 |     2 |
+|      5 | MSK-SOUTH   |             1 |     2 |
+|      6 | SPB-VASILEO |             2 |     3 |
+|      7 | SPB-NEVSKY  |             2 |     3 |
+|      8 | EKB-VIZ     |             3 |     3 |
+|      9 | NSK-ACADEM  |             4 |     3 |
++--------+-------------+---------------+-------+</code></pre>
+<p>Десятая проверка — на хабе, которого нет: именно ради неё в теле стоит
+<code>IF v_code IS NULL</code>.</p>
+<pre><code class="language-sql">SELECT hub_depth(999) AS missing_hub;</code></pre>
+<pre><code class="language-text">+-------------+
+| missing_hub |
++-------------+
+|           0 |
++-------------+</code></pre>
+<p>Ноль шагов — правильный ответ для того, чего в дереве нет. Без проверки
+здесь вернулась бы единица: несуществующему хабу засчитали бы шаг, и он стал
+бы неотличим от корня.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: ложь — <code>hub_depth</code> читает <code>hubs</code>; после переподчинения EKB-URAL отчёт
+вернул 2, а прямой вызов — 4, и только с <code>STABLE</code> отчёт тоже даёт 4.</p>
+<p><code>IMMUTABLE</code> — обещание: при одних и тех же аргументах результат всегда один
+и тот же и к таблицам функция не обращается. <code>hub_depth</code> нарушает обе
+половины обещания сразу: она читает <code>hubs</code>, и её ответ меняется, как только
+кто-нибудь передвинет хаб в дереве. Правильная категория — <code>STABLE</code>, и в
+задаче 1 она такая.</p>
+<p>Сервер обещание не проверяет, и ложное он примет без возражений:</p>
+<pre><code class="language-sql">CREATE OR REPLACE FUNCTION hub_depth(p_hub_id integer) RETURNS integer
+LANGUAGE plpgsql IMMUTABLE
+AS $$
+DECLARE
+    v_id     integer := p_hub_id;
+    v_code   text;
+    v_parent integer;
+    v_depth  integer := 0;
+BEGIN
+    WHILE v_id IS NOT NULL AND v_depth &lt; 10 LOOP
+        SELECT h.code, h.parent_hub_id
+          INTO v_code, v_parent
+          FROM hubs AS h
+         WHERE h.hub_id = v_id;
+        IF v_code IS NULL THEN
+            EXIT;
+        END IF;
+        v_depth := v_depth + 1;
+        v_id := v_parent;
+    END LOOP;
+    RETURN v_depth;
+END;
+$$;</code></pre>
+<p><code>CREATE OR REPLACE</code> переписывает тело и свойства существующей функции,
+не трогая тех, кто на неё ссылается: триггеры и вызовы остаются на месте.</p>
+<p>Что может пойти не так — видно на отчётной функции, которая просто зовёт
+<code>hub_depth</code> с постоянным аргументом. Такие функции пишут пачками, и выглядит
+она безобидно:</p>
+<pre><code class="language-sql">CREATE FUNCTION report_depth() RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_depth integer;
+BEGIN
+    SELECT hub_depth(3) INTO v_depth;
+    RETURN v_depth;
+END;
+$$;
+
+SELECT report_depth() AS first_call;</code></pre>
+<pre><code class="language-text">+------------+
+| first_call |
++------------+
+|          2 |
++------------+</code></pre>
+<p>Пока всё верно: EKB-URAL висит на корне, уровень 2. Теперь переподчиним
+его — так бывает при реорганизации сети:</p>
+<pre><code class="language-sql">UPDATE hubs SET parent_hub_id = 6 WHERE hub_id = 3;</code></pre>
+<pre><code class="language-sql">SELECT report_depth() AS from_report, hub_depth(3) AS direct_call;</code></pre>
+<pre><code class="language-text">+-------------+-------------+
+| from_report | direct_call |
++-------------+-------------+
+|           2 |           4 |
++-------------+-------------+</code></pre>
+<p>Один и тот же вопрос, два разных ответа в одной строке. Прямой вызов поднялся по
+новому дереву, а <code>report_depth</code> вернул значение, вычисленное до переподчинения.</p>
+<p>Причина ровно в обещании. Функция на PL/pgSQL готовит свои запросы один раз
+и сохраняет подготовленное для следующих вызовов. Вызов <code>hub_depth(3)</code>
+объявлен неизменяемым, аргумент — постоянный, значит сервер имеет полное
+право вычислить его заранее и подставить готовое число в сохранённый текст.
+Он этим правом и пользуется. С категорией <code>STABLE</code> такого права нет, и то же
+самое место читает данные каждый раз:</p>
+<pre><code class="language-sql">CREATE OR REPLACE FUNCTION hub_depth(p_hub_id integer) RETURNS integer
+LANGUAGE plpgsql STABLE
+AS $$
+DECLARE
+    v_id     integer := p_hub_id;
+    v_code   text;
+    v_parent integer;
+    v_depth  integer := 0;
+BEGIN
+    WHILE v_id IS NOT NULL AND v_depth &lt; 10 LOOP
+        SELECT h.code, h.parent_hub_id
+          INTO v_code, v_parent
+          FROM hubs AS h
+         WHERE h.hub_id = v_id;
+        IF v_code IS NULL THEN
+            EXIT;
+        END IF;
+        v_depth := v_depth + 1;
+        v_id := v_parent;
+    END LOOP;
+    RETURN v_depth;
+END;
+$$;</code></pre>
+<pre><code class="language-sql">SELECT report_depth() AS from_report, hub_depth(3) AS direct_call;</code></pre>
+<pre><code class="language-text">+-------------+-------------+
+| from_report | direct_call |
++-------------+-------------+
+|           4 |           4 |
++-------------+-------------+</code></pre>
+<p>Вот и весь ответ: ложная категория не вызывает ошибки — она даёт устаревший
+результат. Ошибку заметили бы сразу, а расхождение в отчёте живёт до тех пор,
+пока кто-нибудь не сверит два числа руками.</p>
+<p>Убираем следы опыта: возвращаем EKB-URAL на место и удаляем отчётную функцию.</p>
+<pre><code class="language-sql">UPDATE hubs SET parent_hub_id = 1 WHERE hub_id = 3;
+
+DROP FUNCTION report_depth();</code></pre>
+<pre><code class="language-sql">SELECT h.hub_id, h.code, hub_depth(h.hub_id) AS depth
+FROM hubs AS h
+WHERE h.hub_id IN (3, 8)
+ORDER BY h.hub_id;</code></pre>
+<pre><code class="language-text">+--------+----------+-------+
+| hub_id |   code   | depth |
++--------+----------+-------+
+|      3 | EKB-URAL |     2 |
+|      8 | EKB-VIZ  |     3 |
++--------+----------+-------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: подано 5, принято 3; потеряны позиции 102 и 104 — у обеих нулевой
+остаток.</p>
+<p>Условие задачи — про рабочую ситуацию: загрузчик отработал, ошибок нет,
+а данных меньше, чем подали. Смотреть в текст триггера нельзя (в чужой базе
+его может быть не видно), значит диагноз ставится по счётчикам.</p>
+<p>Готовим партию из пяти позиций отдельной таблицей — так у нас будет с чем
+сверять принятое. Это и есть правильная привычка загрузчика: подаваемое
+должно быть где-то записано до подачи.</p>
+<pre><code class="language-sql">CREATE TABLE load_batch (
+    module_id integer PRIMARY KEY,
+    article   text          NOT NULL,
+    title     text          NOT NULL,
+    price     numeric(12,2) NOT NULL,
+    stock_qty integer       NOT NULL
+);
+
+INSERT INTO load_batch (module_id, article, title, price, stock_qty)
+VALUES (101, 'NM-9401', 'Преобразователь ПК-21', 52000.00, 7),
+       (102, 'NM-9402', 'Преобразователь ПК-22', 53000.00, 0),
+       (103, 'NM-9403', 'Преобразователь ПК-23', 54000.00, 3),
+       (104, 'NM-9404', 'Преобразователь ПК-24', 55000.00, 0),
+       (105, 'NM-9405', 'Преобразователь ПК-25', 56000.00, 1);</code></pre>
+<p>Возвращаем на место триггер из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#727-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D1%81%D1%87%D0%B5%D0%B7%D0%B0%D0%B5%D1%82-%D0%BC%D0%BE%D0%BB%D1%87%D0%B0">7.2.7</a> — функция <code>skip_out_of_stock</code> осталась
+в базе, привязать её заново достаточно одной командой:</p>
+<pre><code class="language-sql">CREATE TRIGGER skip_empty BEFORE INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION skip_out_of_stock();</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS before_load FROM neuromodules;</code></pre>
+<pre><code class="language-text">+-------------+
+| before_load |
++-------------+
+|          29 |
++-------------+</code></pre>
+<p>Загрузка. <code>RETURNING</code> из узла <a class="xref" href="../book/3-write/3.1-dml.html">3.1</a> здесь работает как первый счётчик:
+он показывает не поданное, а <strong>принятое</strong> — строки, отменённые
+BEFORE-триггером, в него не попадают.</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+SELECT b.module_id, 11, b.article, b.title, 6, b.price, b.stock_qty, DATE '2026-08-04'
+FROM load_batch AS b
+ORDER BY b.module_id
+RETURNING module_id, article, stock_qty;</code></pre>
+<pre><code class="language-text">+-----------+---------+-----------+
+| module_id | article | stock_qty |
++-----------+---------+-----------+
+|       101 | NM-9401 |         7 |
+|       103 | NM-9403 |         3 |
+|       105 | NM-9405 |         1 |
++-----------+---------+-----------+</code></pre>
+<p>Три строки вместо пяти — и ни одного сообщения об ошибке. Второй счётчик,
+на случай если возвращённое никто не считал:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM load_batch) AS submitted,
+       (SELECT count(*) FROM neuromodules AS n
+          JOIN load_batch AS b ON b.module_id = n.module_id) AS accepted,
+       (SELECT count(*) FROM neuromodules) AS after_load;</code></pre>
+<pre><code class="language-text">+-----------+----------+------------+
+| submitted | accepted | after_load |
++-----------+----------+------------+
+|         5 |        3 |         32 |
++-----------+----------+------------+</code></pre>
+<p>Расхождение зафиксировано: подано пять, принято три. Теперь имена
+потерянных — обычное внешнее соединение поданного с принятым:</p>
+<pre><code class="language-sql">SELECT b.module_id, b.article, b.price, b.stock_qty
+FROM load_batch AS b
+LEFT JOIN neuromodules AS n ON n.module_id = b.module_id
+WHERE n.module_id IS NULL
+ORDER BY b.module_id;</code></pre>
+<pre><code class="language-text">+-----------+---------+----------+-----------+
+| module_id | article |  price   | stock_qty |
++-----------+---------+----------+-----------+
+|       102 | NM-9402 | 53000.00 |         0 |
+|       104 | NM-9404 | 55000.00 |         0 |
++-----------+---------+----------+-----------+</code></pre>
+<p>Вывод делается уже без базы: обе потерянные строки — и только они — имеют
+нулевой остаток. Гипотеза «на вставке висит правило, отбрасывающее позиции
+с нулевым остатком» проверяется одним запросом к списку триггеров таблицы
+(его читают из системного каталога, это показывает узел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html">7.3</a>). Но
+сформулирована она уже здесь — по счётчикам, а не по чтению кода.</p>
+<pre><code class="language-sql">DROP TRIGGER skip_empty ON neuromodules;</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: 4 строки журнала: к записи из главы добавились <code>INSERT</code>, <code>UPDATE</code>
+с 60000.00 на 64000.00 и <code>DELETE</code> позиции 201; обновление остатка и цены на ту
+же цену следа не оставили.</p>
+<p>Журнал из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#724-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.2.4</a> умеет только обновление, и мешает этому не функция,
+а таблица: <code>old_price</code> и <code>new_price</code> объявлены <code>NOT NULL</code>. У вставки нет
+старой цены, у удаления нет новой — значит сначала правится схема, и только
+потом код. Порядок именно такой: если начать с функции, первая же вставка
+упадёт на нарушении <code>NOT NULL</code>.</p>
+<p>Заодно появляется колонка <code>action</code>: без неё событие пришлось бы угадывать
+по тому, какая из двух цен пуста, а журнал, требующий догадок, журналом уже
+не является. Существующую запись помечаем руками — она пришла от обновления.</p>
+<pre><code class="language-sql">ALTER TABLE price_audit ALTER COLUMN old_price DROP NOT NULL;
+ALTER TABLE price_audit ALTER COLUMN new_price DROP NOT NULL;
+ALTER TABLE price_audit ADD COLUMN action text;
+
+UPDATE price_audit SET action = 'UPDATE' WHERE action IS NULL;
+
+ALTER TABLE price_audit ALTER COLUMN action SET NOT NULL;
+ALTER TABLE price_audit ADD CONSTRAINT price_audit_action_chk
+    CHECK (action IN ('INSERT', 'UPDATE', 'DELETE'));</code></pre>
+<p>Дальше — одна функция на три события. Какое из них произошло, говорит
+служебная переменная <code>TG_OP</code> — соседка <code>TG_LEVEL</code> из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#726-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D0%BB%D0%B8-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0">7.2.6</a> и <code>TG_NAME</code>
+из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#729-%D0%BA%D1%82%D0%BE-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9">7.2.9</a>: в ней <code>INSERT</code>, <code>UPDATE</code> или <code>DELETE</code>. Важно, какую строку читать
+в какой ветке: у <code>DELETE</code> значение <code>NEW</code> пусто (<code>NULL</code>), и <code>NEW.module_id</code>
+молча дало бы <code>NULL</code>. Функцию уронило бы не само обращение, а <code>NOT NULL</code>
+на колонке <code>module_id</code> журнала (<code>23502</code>); без такого ограничения удаление
+легло бы в журнал строкой без номера позиции.</p>
+<pre><code class="language-sql">CREATE OR REPLACE FUNCTION log_price_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO price_audit (module_id, action, old_price, new_price)
+        VALUES (NEW.module_id, TG_OP, NULL, NEW.price);
+    ELSIF TG_OP = 'UPDATE' THEN
+        INSERT INTO price_audit (module_id, action, old_price, new_price)
+        VALUES (NEW.module_id, TG_OP, OLD.price, NEW.price);
+    ELSE
+        INSERT INTO price_audit (module_id, action, old_price, new_price)
+        VALUES (OLD.module_id, TG_OP, OLD.price, NULL);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER audit_price_life
+    AFTER INSERT OR DELETE ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION log_price_change();
+
+CREATE TRIGGER audit_price_change
+    AFTER UPDATE OF price ON neuromodules
+    FOR EACH ROW
+    WHEN (OLD.price IS DISTINCT FROM NEW.price)
+    EXECUTE FUNCTION log_price_change();</code></pre>
+<p>Привязок две, а функция одна — и вот почему. Условие <code>WHEN (OLD.price IS DISTINCT FROM NEW.price)</code> из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#728-%D0%BA%D0%B0%D0%BA-%D0%BD%D0%B5-%D0%B1%D1%83%D0%B4%D0%B8%D1%82%D1%8C-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%B7%D1%80%D1%8F">7.2.8</a> нельзя навесить на триггер, который
+охватывает и вставку: на вставке <code>OLD</code> не существует, и сервер отвечает
+<code>42P17</code>, «INSERT trigger's WHEN condition cannot reference OLD values».
+Но это запрет на один триггер, а не выбор между условием и несколькими
+событиями: вторая привязка к той же функции создаётся свободно и несёт своё
+<code>WHEN</code>.</p>
+<p>Вариант в одну привязку — <code>AFTER INSERT OR UPDATE OF price OR DELETE</code> без
+условия — короче ровно на одну команду, и цена этой краткости — потерянный
+фильтр. Сужение по колонке смотрит на список изменяемых колонок, а не
+на значения: холостое <code>SET price = price</code> пройдёт его насквозь и оставит
+в журнале запись, где старая цена равна новой. Урок <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#728-%D0%BA%D0%B0%D0%BA-%D0%BD%D0%B5-%D0%B1%D1%83%D0%B4%D0%B8%D1%82%D1%8C-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%B7%D1%80%D1%8F">7.2.8</a> теряется незаметно,
+и заметить потерю можно только по самому журналу.</p>
+<p>Проверяем все три события подряд, добавив к ним два обновления, которых
+в журнале быть не должно, — остатка и цены на ту же самую:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (201, 11, 'NM-9101', 'Преобразователь ПК-31', 6, 60000.00, 4, DATE '2026-08-05');
+
+UPDATE neuromodules SET stock_qty = stock_qty + 5 WHERE module_id = 201;
+
+UPDATE neuromodules SET price = price WHERE module_id = 201;
+
+UPDATE neuromodules SET price = 64000.00 WHERE module_id = 201;
+
+DELETE FROM neuromodules WHERE module_id = 201;</code></pre>
+<pre><code class="language-sql">SELECT audit_id, module_id, action, old_price, new_price
+FROM price_audit
+ORDER BY audit_id;</code></pre>
+<pre><code class="language-text">+----------+-----------+--------+-----------+-----------+
+| audit_id | module_id | action | old_price | new_price |
++----------+-----------+--------+-----------+-----------+
+|        2 |         4 | UPDATE | 184900.00 | 199000.00 |
+|        3 |       201 | INSERT |           |  60000.00 |
+|        4 |       201 | UPDATE |  60000.00 |  64000.00 |
+|        5 |       201 | DELETE |  64000.00 |           |
++----------+-----------+--------+-----------+-----------+</code></pre>
+<p>Четыре записи: одна старая из главы и три новых. Нумерация начинается
+с двойки не случайно: первую запись журнала забрал <code>TRUNCATE price_audit</code>
+из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#728-%D0%BA%D0%B0%D0%BA-%D0%BD%D0%B5-%D0%B1%D1%83%D0%B4%D0%B8%D1%82%D1%8C-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%B7%D1%80%D1%8F">7.2.8</a>, а счётчик <code>GENERATED ALWAYS AS IDENTITY</code> очисткой не сбрасывается
+(3.4). Ни обновление остатка, ни присвоение цене её же значения следа
+не оставили: первое отсёк <code>UPDATE OF price</code>, второе — <code>WHEN</code>. Удаление
+позиции сохранило её последнюю цену: это единственное место, где она вообще
+остаётся, потому что самой строки в каталоге больше нет.</p>
+<pre><code class="language-sql">DROP TRIGGER audit_price_life ON neuromodules;
+DROP TRIGGER audit_price_change ON neuromodules;</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: 4 строки: в верном порядке артикулы приходят к виду «[NM-9501]»,
+в обратном получаются «[NM-NM-9504]» и пробелы в середине.</p>
+<p>Нормализация из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#725-before-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D1%83-after--%D1%83%D0%B6%D0%B5-%D0%BD%D0%B5%D1%82">7.2.5</a> осталась в базе: функцию <code>normalize_article</code> уборка
+главы нарочно не удалила. Нужна вторая функция — дописать приставку, если
+её нет:</p>
+<pre><code class="language-sql">CREATE FUNCTION add_article_prefix() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.article NOT LIKE 'NM-%' THEN
+        NEW.article := 'NM-' || NEW.article;
+    END IF;
+    RETURN NEW;
+END;
+$$;</code></pre>
+<p>Порядок здесь не безразличен. Приставку ищет сравнение <code>LIKE 'NM-%'</code>, а оно
+чувствительно и к регистру, и к пробелам: в сыром артикуле <code>nm-9502</code> приставки
+для него нет. Значит, сначала нормализация, потом приставка. Порядок
+срабатывания задаёт алфавит имён (<a class="xref" href="../book/7-dev/7.2-functions-triggers.html#729-%D0%BA%D1%82%D0%BE-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9">7.2.9</a>), поэтому закладываем его в имена
+номерами одной длины. Обе функции работают в <code>BEFORE</code>: они правят <code>NEW</code>,
+а правка в <code>AFTER</code> ушла бы в никуда (<a class="xref" href="../book/7-dev/7.2-functions-triggers.html#725-before-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D1%83-after--%D1%83%D0%B6%D0%B5-%D0%BD%D0%B5%D1%82">7.2.5</a>).</p>
+<pre><code class="language-sql">CREATE TRIGGER t10_normalize BEFORE INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION normalize_article();
+CREATE TRIGGER t20_prefix BEFORE INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION add_article_prefix();
+
+INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (401, 11, '  9501  ', 'Преобразователь ПК-51', 6, 81000.00, 3, DATE '2026-08-07'),
+       (402, 11, 'nm-9502',  'Преобразователь ПК-52', 6, 82000.00, 3, DATE '2026-08-07');
+
+DROP TRIGGER t10_normalize ON neuromodules;
+DROP TRIGGER t20_prefix ON neuromodules;</code></pre>
+<p>Теперь обратный порядок. Нормализацию снова привязываем первой, как и в прошлый
+раз, — меняются только номера в именах:</p>
+<pre><code class="language-sql">CREATE TRIGGER t20_normalize BEFORE INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION normalize_article();
+CREATE TRIGGER t10_prefix BEFORE INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION add_article_prefix();
+
+INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (403, 11, '  9503  ', 'Преобразователь ПК-53', 6, 83000.00, 3, DATE '2026-08-07'),
+       (404, 11, 'nm-9504',  'Преобразователь ПК-54', 6, 84000.00, 3, DATE '2026-08-07');
+
+DROP TRIGGER t20_normalize ON neuromodules;
+DROP TRIGGER t10_prefix ON neuromodules;</code></pre>
+<pre><code class="language-sql">SELECT module_id, title, '[' || article || ']' AS article_stored
+FROM neuromodules
+WHERE module_id BETWEEN 401 AND 404
+ORDER BY module_id;</code></pre>
+<pre><code class="language-text">+-----------+-----------------------+----------------+
+| module_id |         title         | article_stored |
++-----------+-----------------------+----------------+
+|       401 | Преобразователь ПК-51 | [NM-9501]      |
+|       402 | Преобразователь ПК-52 | [NM-9502]      |
+|       403 | Преобразователь ПК-53 | [NM-  9503]    |
+|       404 | Преобразователь ПК-54 | [NM-NM-9504]   |
++-----------+-----------------------+----------------+</code></pre>
+<p>Функции те же, данные того же вида, а результаты разные. В правильном порядке
+оба артикула пришли к одному виду. В обратном приставка проверялась по сырой
+строке: к <code> 9503 </code> она приписалась перед пробелами, и они оказались в
+середине, куда <code>btrim</code> не достаёт, — он обрезает только края; к <code>nm-9504</code>
+приставка приписалась второй раз, потому что <code>nm-</code> в нижнем регистре для <code>LIKE</code>
+— не <code>NM-</code>. Ни ошибки, ни предупреждения: оба триггера сделали своё, неверным
+оказался только порядок.</p>
+<p>И ещё одно наблюдение. В обоих опытах нормализацию привязывали первой, а
+первой она сработала только в первом: порядок решает имя, а не момент
+создания. Поэтому номер в имени — не украшение, а единственное место, где
+этот порядок записан.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Узел изменил таблицу шаблона — каталог — и завёл свои функции и журнал; уборка
+возвращает каталог к исходным значениям и удаляет остальное. Первыми удаляем
+триггеры каталога из задач 3, 4 и 5: задачи удаляют их сами, но у того, кто
+бросил задачу на середине, они остались бы, записали бы в журнал саму уборку и
+не дали бы удалить свои функции. <code>IF EXISTS</code> пропускает то, чего уже нет, без
+ошибки, а значения заданы явно, поэтому блок безопасен и при повторе, и после
+любой одной задачи. Хаб EKB-URAL возвращаем к корню по той же причине, по
+которой ниже удаляется <code>report_depth</code>: задача 2, прерванная на середине,
+оставила бы его переподчинённым. Если задачи вы не решаете, выполните её сразу
+после главы.</p>
+<pre><code class="language-sql">DROP TRIGGER IF EXISTS skip_empty ON neuromodules;
+DROP TRIGGER IF EXISTS audit_price_life ON neuromodules;
+DROP TRIGGER IF EXISTS audit_price_change ON neuromodules;
+DROP TRIGGER IF EXISTS t10_normalize ON neuromodules;
+DROP TRIGGER IF EXISTS t20_prefix ON neuromodules;
+DROP TRIGGER IF EXISTS t10_prefix ON neuromodules;
+DROP TRIGGER IF EXISTS t20_normalize ON neuromodules;
+
+UPDATE hubs SET parent_hub_id = 1 WHERE hub_id = 3;
+
+DELETE FROM neuromodules
+WHERE module_id IN (90, 91, 93, 94, 95, 96, 97, 101, 102, 103, 104, 105, 201,
+                    401, 402, 403, 404);
+UPDATE neuromodules SET price = 33750.00 WHERE module_id = 3;
+UPDATE neuromodules SET price = 184900.00, stock_qty = 17 WHERE module_id = 4;</code></pre>
+<p>Функции и журнал узла удаляются последними, когда на них уже не ссылается
+ни один триггер. Сюда же попадает <code>report_depth</code> из задачи 2 — на случай,
+если опыт прервался раньше, чем она была удалена.</p>
+<pre><code class="language-sql">DROP FUNCTION IF EXISTS skip_out_of_stock();
+DROP FUNCTION IF EXISTS log_price_change();
+DROP FUNCTION IF EXISTS add_article_prefix();
+DROP FUNCTION IF EXISTS normalize_article();
+DROP FUNCTION IF EXISTS report_depth();
+DROP FUNCTION IF EXISTS hub_depth(integer);
+
+DROP TABLE IF EXISTS price_audit;
+DROP TABLE IF EXISTS load_batch;</code></pre>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules)                        AS modules,
+       (SELECT count(*) FROM orders WHERE status = 'paid')        AS paid,
+       (SELECT count(*) FROM orders WHERE status = 'assembling')  AS assembling,
+       (SELECT parent_hub_id FROM hubs WHERE hub_id = 3)          AS ekb_parent;</code></pre>
+<pre><code class="language-text">+---------+------+------------+------------+
+| modules | paid | assembling | ekb_parent |
++---------+------+------------+------------+
+|      24 |   16 |          6 |          1 |
++---------+------+------------+------------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.2-functions-triggers.html">← Глава 7.2 Функции и триггеры</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

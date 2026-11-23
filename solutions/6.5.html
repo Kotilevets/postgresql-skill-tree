@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 6.5 «Загрузка данных: COPY, UPSERT и обновление витрин» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/6-data/6.5-batch-load.html">← Глава 6.5 Загрузка данных</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-10">Задача 10</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-65-загрузка-данных-copy-upsert-и-обновление-витрин">Решения к узлу 6.5 «Загрузка данных: COPY, UPSERT и обновление витрин»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава: в каталоге уже лежат
+позиции <code>NM-5001</code>…<code>NM-5003</code> и <code>NM-7004</code> и существуют два материализованных
+представления — <code>mv_hub_revenue</code> и <code>mv_drone_load</code>, оба наполненные. Пробные
+строки из журнала событий глава за собой убрала.</p>
+<p>Задача 2 продолжает нумерацию задачи 1, задача 5 опирается на замеры задач 1
+и 2, задача 10 — на витрину, пересчитанную задачей 6; остальные берутся
+отдельно. Раздел «Уборка» в конце файла возвращает к исходному виду таблицы,
+которые изменили глава и задачи.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/6-data/6.5-batch-load.html#658-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.5.8</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: не перепишет — сравнение даёт пустоту, а не истину; исправленное
+сравнение у <code>NM-7001</code> — <code>t</code>.</p>
+<pre><code class="language-sql">WITH feed(article, power_draw_wt) AS (
+    VALUES ('NM-7001', 0.50),
+           ('NM-8001', 0.90)
+)
+SELECT f.article,
+       m.power_draw_wt AS было,
+       f.power_draw_wt AS стало,
+       m.power_draw_wt &lt;&gt; f.power_draw_wt AS changed
+FROM feed AS f
+JOIN neuromodules AS m ON m.article = f.article
+ORDER BY f.article;</code></pre>
+<pre><code class="language-text">+---------+------+-------+---------+
+| article | было | стало | changed |
++---------+------+-------+---------+
+| NM-7001 |      |  0.50 |         |
+| NM-8001 | 0.90 |  0.90 | f       |
++---------+------+-------+---------+</code></pre>
+<p>Мощность ячейки в каталоге пуста, и сравнение <code>&lt;&gt;</code> с пустым значением даёт
+не истину, а пустоту — правило узла <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>. Условие загрузчика такую строку
+не выбирает, и ячейка остаётся без мощности: каждую ночь выгрузка приносит
+новое значение, и каждую ночь сравнение молчит. <code>IS DISTINCT FROM</code> считает
+пустоту обычным значением: пустое и заполненное различны, а два пустых
+равны.</p>
+<pre><code class="language-sql">WITH feed(article, power_draw_wt) AS (
+    VALUES ('NM-7001', 0.50),
+           ('NM-8001', 0.90)
+)
+SELECT f.article,
+       m.power_draw_wt AS было,
+       f.power_draw_wt AS стало,
+       m.power_draw_wt IS DISTINCT FROM f.power_draw_wt AS changed
+FROM feed AS f
+JOIN neuromodules AS m ON m.article = f.article
+ORDER BY f.article;</code></pre>
+<pre><code class="language-text">+---------+------+-------+---------+
+| article | было | стало | changed |
++---------+------+-------+---------+
+| NM-7001 |      |  0.50 | t       |
+| NM-8001 | 0.90 |  0.90 | f       |
++---------+------+-------+---------+</code></pre>
+<p>Поэтому условие <code>WHERE</code> при <code>DO UPDATE</code> в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a> написано через
+<code>IS DISTINCT FROM</code>. Перечитать: раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>hubs</code> = 9, <code>same_revenue</code> = 9 — совпадут все.</p>
+<pre><code class="language-sql">SELECT count(*) AS hubs,
+       sum(CASE WHEN m.revenue = live.revenue THEN 1 ELSE 0 END) AS same_revenue
+FROM mv_hub_revenue AS m
+JOIN (SELECT h.code AS hub_code, sum(oi.qty * oi.unit_price) AS revenue
+      FROM hubs AS h
+      JOIN orders AS o ON o.hub_id = h.hub_id
+      JOIN order_items AS oi ON oi.order_id = o.order_id
+      WHERE o.status &lt;&gt; 'cancelled'
+      GROUP BY h.code) AS live USING (hub_code);</code></pre>
+<pre><code class="language-text">+------+--------------+
+| hubs | same_revenue |
++------+--------------+
+|    9 |            9 |
++------+--------------+</code></pre>
+<p>Снимок отстаёт от таблиц только между загрузкой и <code>REFRESH</code>. Последней
+правкой позиций заказов в главе было количество в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>, и сразу
+за ней стоял <code>REFRESH</code>. Сеанс раздела <a class="xref" href="../book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a> менял только каталог и к тому же
+откатился, а каталога витрина не читает. Следующая ночная загрузка снова
+разведёт снимок и таблицы — до следующего <code>REFRESH</code>. Перечитать:
+раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>join_rows</code> = 123, <code>orders_cnt</code> = 72.</p>
+<pre><code class="language-sql">SELECT h.code AS hub_code,
+       count(*) AS join_rows,
+       count(DISTINCT o.order_id) AS orders_cnt
+FROM hubs AS h
+JOIN orders AS o ON o.hub_id = h.hub_id
+JOIN order_items AS oi ON oi.order_id = o.order_id
+WHERE o.status &lt;&gt; 'cancelled'
+  AND h.code = 'MSK-SOUTH'
+GROUP BY h.code;</code></pre>
+<pre><code class="language-text">+-----------+-----------+------------+
+| hub_code  | join_rows | orders_cnt |
++-----------+-----------+------------+
+| MSK-SOUTH |       123 |         72 |
++-----------+-----------+------------+</code></pre>
+<p>Соединение повторяет строку заказа столько раз, сколько у него позиций, —
+правило узла <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>. После <code>JOIN order_items</code> строк у хаба столько, сколько
+позиций в его неотменённых заказах, и <code>count(*)</code> считает позиции.
+<code>count(DISTINCT o.order_id)</code> сворачивает повторы одного номера и считает
+заказы. А сумма <code>qty * unit_price</code> по тем же строкам верна: выручка
+и складывается из позиций. Перечитать: узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел <a class="xref" href="../book/1-core/1.6-joins.html#166-%D1%82%D1%80%D0%B8-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8">1.6.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: номера 12001–12005 выдал сервер, в потоке их нет (на базе без
+неудачных вставок в телеметрию; у вас номера могут быть другими).</p>
+<p>Телеметрия лежит в <code>drone_telemetry</code>, и загружать в неё надо пять колонок из
+шести: <code>telemetry_id</code> выдаёт сервер. Это и есть смысл проверки из условия — в
+потоке номера нет вовсе, значит подставить его неоткуда, кроме как из базы.
+Форма записи повторяет раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a>: перечисленные в скобках колонки,
+<code>HEADER match</code> для проверки заголовка и <code>\.</code> в конце потока.</p>
+<p>Единственная тонкость — документная колонка <code>metrics</code>. Внутри документа есть
+запятые, поэтому значение приходится брать в кавычки по правилам CSV,
+а кавычки самого документа — удваивать. Здесь обычно и ошибаются: пишут
+документ как есть, <code>COPY</code> видит запятую как границу колонки и сообщает
+о лишних полях в строке.</p>
+<pre><code class="language-sql">COPY drone_telemetry (drone_id, recorded_at, battery_pct, altitude_m, metrics) FROM STDIN WITH (FORMAT csv, HEADER match);
+drone_id,recorded_at,battery_pct,altitude_m,metrics
+3,2026-08-26 09:00:00+03,97,12.50,"{""temp_c"": 19.0, ""gps_fix"": true}"
+3,2026-08-26 09:05:00+03,95,34.00,"{""temp_c"": 19.5, ""gps_fix"": true}"
+3,2026-08-26 09:10:00+03,92,51.25,"{""temp_c"": 20.0, ""gps_fix"": true}"
+3,2026-08-26 09:15:00+03,90,48.00,"{""temp_c"": 20.5, ""gps_fix"": false}"
+3,2026-08-26 09:20:00+03,88,0.00,"{""temp_c"": 21.0, ""gps_fix"": true}"
+\.</code></pre>
+<pre><code class="language-sql">SELECT telemetry_id, drone_id, recorded_at, battery_pct, altitude_m
+FROM drone_telemetry
+WHERE drone_id = 3
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-26 00:00:00+03'
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+----------+------------------------+-------------+------------+
+| telemetry_id | drone_id |      recorded_at       | battery_pct | altitude_m |
++--------------+----------+------------------------+-------------+------------+
+|        12001 |        3 | 2026-08-26 06:00:00+00 |          97 |      12.50 |
+|        12002 |        3 | 2026-08-26 06:05:00+00 |          95 |      34.00 |
+|        12003 |        3 | 2026-08-26 06:10:00+00 |          92 |      51.25 |
+|        12004 |        3 | 2026-08-26 06:15:00+00 |          90 |      48.00 |
+|        12005 |        3 | 2026-08-26 06:20:00+00 |          88 |       0.00 |
++--------------+----------+------------------------+-------------+------------+</code></pre>
+<p>Номера 12001–12005 продолжают нумерацию таблицы: в ней было ровно 12 000
+записей. Файл о них ничего не знал, их выдал сервер — так же, как при обычной
+вставке. Момент времени тоже стоит сравнить с тем, что написано в файле: в
+потоке <code>09:00:00+03</code>, в ответе <code>06:00:00+00</code>. Это одно и то же мгновение,
+показанное в другом часовом поясе, а не сдвиг данных.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: без <code>ON_ERROR</code> таблица не изменилась — счёт 0; с <code>ON_ERROR ignore</code>
+легли записи 12007 и 12009: недостающие номера съели откат и пропуск.</p>
+<p>Первая половина задачи повторяет раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a> на своих данных. Портим одну
+строку из трёх — вместо заряда пишем слово.</p>
+<pre><code class="language-sql">COPY drone_telemetry (drone_id, recorded_at, battery_pct, altitude_m, metrics) FROM STDIN WITH (FORMAT csv, HEADER match);
+drone_id,recorded_at,battery_pct,altitude_m,metrics
+3,2026-08-26 09:30:00+03,86,10.00,"{""temp_c"": 21.5}"
+3,2026-08-26 09:35:00+03,ПУСТО,12.00,"{""temp_c"": 22.0}"
+3,2026-08-26 09:40:00+03,82,14.00,"{""temp_c"": 22.5}"
+\.</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type smallint: "ПУСТО"</code></pre>
+<p>Код <code>22P02</code> тот же, что в разделе <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a> при попытке привести <code>3.5.0</code> к целому.
+Под сообщением ваш psql напечатает и строку <code>CONTEXT</code>, как в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a>:
+<code>COPY drone_telemetry, line 3, column battery_pct: "ПУСТО"</code>. Её стоит прочитать
+отдельно: сервер называет строку 3 и колонку <code>battery_pct</code>. Строка 3, а не 2 —
+заголовок в потоке тоже считается строкой.</p>
+<p>Теперь проверка. Годные записи в потоке были первой и третьей; посмотрим,
+сколько из них дошло до таблицы.</p>
+<pre><code class="language-sql">SELECT count(*) AS "строк за 09:25 и позже"
+FROM drone_telemetry
+WHERE drone_id = 3
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-26 09:25:00+03';</code></pre>
+<pre><code class="language-text">+------------------------+
+| строк за 09:25 и позже |
++------------------------+
+|                      0 |
++------------------------+</code></pre>
+<p>Ноль. Загрузка не дошла до середины и не остановилась — она не состоялась
+вовсе, и таблица осталась в том виде, в каком была после задачи 1.</p>
+<p>Тот же поток с <code>ON_ERROR ignore</code> ведёт себя противоположным образом:</p>
+<pre><code class="language-sql">COPY drone_telemetry (drone_id, recorded_at, battery_pct, altitude_m, metrics) FROM STDIN WITH (
+    FORMAT csv, HEADER match, ON_ERROR ignore, LOG_VERBOSITY verbose
+);
+drone_id,recorded_at,battery_pct,altitude_m,metrics
+3,2026-08-26 09:30:00+03,86,10.00,"{""temp_c"": 21.5}"
+3,2026-08-26 09:35:00+03,ПУСТО,12.00,"{""temp_c"": 22.0}"
+3,2026-08-26 09:40:00+03,82,14.00,"{""temp_c"": 22.5}"
+\.</code></pre>
+<pre><code class="language-text">NOTICE:  00000: skipping row due to data type incompatibility at line 3 for column "battery_pct": "ПУСТО"
+NOTICE:  00000: 1 row was skipped due to data type incompatibility</code></pre>
+<pre><code class="language-sql">SELECT telemetry_id, drone_id, battery_pct, altitude_m
+FROM drone_telemetry
+WHERE drone_id = 3
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-26 09:25:00+03'
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+----------+-------------+------------+
+| telemetry_id | drone_id | battery_pct | altitude_m |
++--------------+----------+-------------+------------+
+|        12007 |        3 |          86 |      10.00 |
+|        12009 |        3 |          82 |      14.00 |
++--------------+----------+-------------+------------+</code></pre>
+<p>Сравнение получилось наглядным: ноль строк против двух. Но в этой таблице есть и
+вторая, менее очевидная разница — номера идут 12007 и <strong>12009</strong>, а задача 1
+закончилась на 12005. Пропали два номера, и по разным причинам. Номер 12006
+успела взять первая строка неудачной загрузки: она была разобрана, получила свой
+номер и была откачена вместе со всей командой — откат возвращает строки, но не
+выданные номера. Номер 12008 достался пропущенной строке. В режиме
+<code>ON_ERROR ignore</code> сервер, наткнувшись на негодное значение, всё равно вычисляет
+для строки значения по умолчанию, а с ними выдаёт и номер, и только потом строку
+выбрасывает. В режиме по умолчанию ошибка обрывает разбор раньше, поэтому
+негодная строка неудачной загрузки номера не взяла — иначе та загрузка съела бы
+12006 и 12007, а следующая началась бы с 12008. Дырки в нумерации — нормальное
+свойство выдаваемых сервером номеров, и строить на их непрерывности отчёт
+«сколько записей загружено» нельзя.</p>
+<p>Что выбрать в ночной загрузке — вопрос не вкуса. Если выгрузка обязана попасть
+в базу целиком, режим по умолчанию правилен: он оставляет таблицу нетронутой,
+и загрузку повторяют после починки файла. <code>ON_ERROR ignore</code> уместен там,
+где неполные данные лучше отсутствующих и где пропуски кто-то потом
+разбирает — иначе часть каталога тихо исчезнет, а в журнале останется только
+одна строка <code>NOTICE</code>. С <code>LOG_VERBOSITY silent</code> не останется и её, а поставить
+потерям предел помогает <code>REJECT_LIMIT</code> из раздела <a class="xref" href="../book/6-data/6.5-batch-load.html#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a>: выше него команда
+падает целиком, как в режиме по умолчанию.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: параметр <code>NULL '∅'</code>: пустая мощность видна в CSV знаком, а без него —
+ничего между запятыми, и в электронной таблице её не отличить от пустой строки.</p>
+<p>Выгрузка — та же команда <code>COPY</code>, только в другую сторону: не <code>FROM STDIN</code>,
+а <code>TO STDOUT</code>, и вместо имени таблицы можно поставить запрос в скобках.
+За вид пустого значения отвечает параметр <code>NULL</code>.</p>
+<pre><code class="language-sql">COPY (
+    SELECT article, title, power_draw_wt, stock_qty
+    FROM neuromodules
+    WHERE article LIKE 'NM-7%' OR article LIKE 'NM-8%'
+    ORDER BY article
+) TO STDOUT WITH (FORMAT csv, HEADER true, NULL '∅');</code></pre>
+<pre><code class="language-text">article,title,power_draw_wt,stock_qty
+NM-7001,Ячейка-А12,∅,520
+NM-7002,Ячейка-А24 Долгая,∅,318
+NM-7003,Ячейка-А48 Экстрим,∅,77
+NM-7004,Ячейка NM-7004,∅,60
+NM-8001,Преобразователь ПК-9,0.90,205</code></pre>
+<p>Обратите внимание на <code>HEADER true</code>, а не <code>HEADER match</code>: сверять заголовок
+не с чем, при выгрузке его пишет сам сервер, и режим <code>match</code> для <code>TO</code>
+не предусмотрен.</p>
+<p>Зачем вообще менять вид пустого значения, видно из той же выгрузки
+с параметрами по умолчанию:</p>
+<pre><code class="language-sql">COPY (
+    SELECT article, title, power_draw_wt, stock_qty
+    FROM neuromodules
+    WHERE article LIKE 'NM-7%' OR article LIKE 'NM-8%'
+    ORDER BY article
+) TO STDOUT WITH (FORMAT csv, HEADER true);</code></pre>
+<pre><code class="language-text">article,title,power_draw_wt,stock_qty
+NM-7001,Ячейка-А12,,520
+NM-7002,Ячейка-А24 Долгая,,318
+NM-7003,Ячейка-А48 Экстрим,,77
+NM-7004,Ячейка NM-7004,,60
+NM-8001,Преобразователь ПК-9,0.90,205</code></pre>
+<p>В формате CSV пустое значение по умолчанию пишется как ничего между двумя
+запятыми, а пустая строка — как пара кавычек <code>""</code>. Пока файл читает <code>COPY</code>,
+этого различия хватает: <code>,,</code> для него именно пустое значение. Но стоит открыть
+файл в таблице или разобрать чужим кодом, и оба варианта превратятся в одну и ту
+же пустую ячейку. Различие между «мощность неизвестна» и «мощность равна нулю
+символов» теряется без следа. Видимый знак <code>∅</code> спорить не даёт.</p>
+<p>Обратная сторона: файл с <code>∅</code> уже не прочитать обратно тем же <code>COPY</code>
+без такого же параметра <code>NULL '∅'</code> — иначе сервер попытается разобрать этот
+знак как число. Договорённость должна действовать на обоих концах.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у <code>CL-000006</code> — <code>f</code>, у <code>CL-000902</code> — <code>t</code>: один клиент обновлён, один
+вставлен, <code>CL-000003</code> не тронут; повторный запуск не меняет ничего.</p>
+<p>Загрузка идемпотентна, если повторный запуск ничего не меняет. Строится она
+из двух половин, разобранных в разделах <a class="xref" href="../book/6-data/6.5-batch-load.html#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a> и <a class="xref" href="../book/6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>.</p>
+<p>Первая половина — <code>ON CONFLICT (external_ref) DO UPDATE</code>: ключом
+идемпотентности служит не <code>client_id</code>, которого в выгрузке поставщика нет,
+а внешний код клиента. Опереться на него можно потому, что в схеме на
+<code>external_ref</code> объявлена уникальность; без неё <code>ON CONFLICT</code> не с чем
+сопоставлять, и сервер откажется выполнять команду.</p>
+<p>Вторая половина — <code>WHERE</code> при <code>DO UPDATE</code>: строка переписывается, только
+если хоть одно поле действительно другое. Сравнения написаны через
+<code>IS DISTINCT FROM</code>, хотя в этой выгрузке пустых значений взяться неоткуда:
+<code>display_name</code>, <code>email</code>, <code>city</code> и <code>tier</code> в схеме обязательны и пустыми
+не бывают, так что обычное <code>&lt;&gt;</code> дало бы здесь тот же ответ. Так пишут
+про запас: стоит поставщику прислать колонку вроде <code>phone</code>, которой пустое
+значение разрешено, и <code>&lt;&gt;</code> с ним вернёт <code>NULL</code> — «не истина», — а строка
+с пустым телефоном молча перестанет обновляться. Ровно та тонкость,
+о которой раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>.</p>
+<p>В выгрузке три клиента: <code>CL-000003</code> в точности такой же, как в базе, у
+<code>CL-000006</code> изменился уровень, <code>CL-000902</code> в базе отсутствует. Флаг <code>вставлен</code>
+устроен как в разделах <a class="xref" href="../book/6-data/6.5-batch-load.html#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a> и <a class="xref" href="../book/6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>: у вставленной строки <code>old</code> пуст, а ключ
+конфликта <code>external_ref</code> у существующего клиента пустым не бывает.</p>
+<pre><code class="language-sql">WITH feed(external_ref, display_name, email, city, tier) AS (
+    VALUES ('CL-000003', 'Вера Ильина',  'v.ilina@meridian.example',   'Екатеринбург', 'basic'),
+           ('CL-000006', 'Егор Павлов',  'e.pavlov@meridian.example',  'Москва',       'plus'),
+           ('CL-000902', 'Пётр Соколов', 'p.sokolov@meridian.example', 'Казань',       'plus')
+), loaded AS (
+    INSERT INTO clients (external_ref, display_name, email, city, tier, registered_at)
+    SELECT f.external_ref, f.display_name, f.email, f.city, f.tier::client_tier,
+           TIMESTAMPTZ '2026-08-26 03:00:00+03'
+    FROM feed AS f
+    ON CONFLICT (external_ref) DO UPDATE
+       SET display_name = EXCLUDED.display_name,
+           email        = EXCLUDED.email,
+           city         = EXCLUDED.city,
+           tier         = EXCLUDED.tier
+     WHERE clients.display_name IS DISTINCT FROM EXCLUDED.display_name
+        OR clients.email        IS DISTINCT FROM EXCLUDED.email
+        OR clients.city         IS DISTINCT FROM EXCLUDED.city
+        OR clients.tier         IS DISTINCT FROM EXCLUDED.tier
+    RETURNING external_ref, display_name, tier, old.external_ref IS NULL AS вставлен
+)
+SELECT external_ref, display_name, tier, вставлен
+FROM loaded
+ORDER BY external_ref;</code></pre>
+<pre><code class="language-text">+--------------+--------------+------+----------+
+| external_ref | display_name | tier | вставлен |
++--------------+--------------+------+----------+
+| CL-000006    | Егор Павлов  | plus | f        |
+| CL-000902    | Пётр Соколов | plus | t        |
++--------------+--------------+------+----------+</code></pre>
+<p>Из трёх строк выгрузки в ответе две: <code>CL-000003</code> не тронут, <code>CL-000006</code>
+обновлён, <code>CL-000902</code> вставлен. Момент регистрации достаётся только вставленной
+строке: колонки <code>registered_at</code> в <code>SET</code> нет, и клиенту, который в базе уже был,
+дата регистрации не переписывается ни при каком повторе. Явная дата вместо
+<code>now()</code> нужна, чтобы у вас получилось то же, что напечатано здесь: с <code>now()</code> у
+<code>CL-000902</code> при каждом запуске оказывалось бы своё время.</p>
+<p>Теперь тот же запрос слово в слово ещё раз:</p>
+<pre><code class="language-sql">WITH feed(external_ref, display_name, email, city, tier) AS (
+    VALUES ('CL-000003', 'Вера Ильина',  'v.ilina@meridian.example',   'Екатеринбург', 'basic'),
+           ('CL-000006', 'Егор Павлов',  'e.pavlov@meridian.example',  'Москва',       'plus'),
+           ('CL-000902', 'Пётр Соколов', 'p.sokolov@meridian.example', 'Казань',       'plus')
+), loaded AS (
+    INSERT INTO clients (external_ref, display_name, email, city, tier, registered_at)
+    SELECT f.external_ref, f.display_name, f.email, f.city, f.tier::client_tier,
+           TIMESTAMPTZ '2026-08-26 03:00:00+03'
+    FROM feed AS f
+    ON CONFLICT (external_ref) DO UPDATE
+       SET display_name = EXCLUDED.display_name,
+           email        = EXCLUDED.email,
+           city         = EXCLUDED.city,
+           tier         = EXCLUDED.tier
+     WHERE clients.display_name IS DISTINCT FROM EXCLUDED.display_name
+        OR clients.email        IS DISTINCT FROM EXCLUDED.email
+        OR clients.city         IS DISTINCT FROM EXCLUDED.city
+        OR clients.tier         IS DISTINCT FROM EXCLUDED.tier
+    RETURNING external_ref, display_name, tier, old.external_ref IS NULL AS вставлен
+)
+SELECT external_ref, display_name, tier, вставлен
+FROM loaded
+ORDER BY external_ref;</code></pre>
+<pre><code class="language-text">+--------------+--------------+------+----------+
+| external_ref | display_name | tier | вставлен |
++--------------+--------------+------+----------+
++--------------+--------------+------+----------+</code></pre>
+<p>Пустой результат — правильный ответ. Ни одной вставки, ни одного обновления:
+после первого запуска база уже совпадает с выгрузкой, и трогать нечего. Это
+сильнее обычной идемпотентности из раздела <a class="xref" href="../book/6-data/6.5-batch-load.html#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a>, где повторный запуск дублей не
+создавал, но переписывал все три строки заново.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: приведение падает с кодом <code>22P02</code>, <code>JSON_TABLE</code> молча считает 20,57
+по 7 замерам из 8; для проверки загрузки годится громкий способ.</p>
+<p>Задача продолжает задачи 1 и 2: у дрона 3 за 26 августа уже лежат семь
+замеров, и температура в них записана числом. Восьмой приходит той же
+загрузкой, что в задаче 1, — с той самой строкой вместо числа. Кавычки
+документа в CSV удваиваются, в том числе вокруг <code>"21,0"</code>:</p>
+<pre><code class="language-sql">COPY drone_telemetry (drone_id, recorded_at, battery_pct, altitude_m, metrics) FROM STDIN WITH (FORMAT csv, HEADER match);
+drone_id,recorded_at,battery_pct,altitude_m,metrics
+3,2026-08-26 09:45:00+03,80,16.00,"{""temp_c"": ""21,0"", ""gps_fix"": true}"
+\.</code></pre>
+<p><code>COPY</code> строку принял, и это первое, что стоит заметить. Для колонки <code>jsonb</code>
+документ записан правильно: <code>"21,0"</code> в нём — законная строка, а что в этом
+поле ждали число, сервер не знает. Содержимое документа загрузка
+не проверяет — проверять его приходится после неё.</p>
+<p>Первый способ — приведение из раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>:</p>
+<pre><code class="language-sql">SELECT count(*)                                       AS readings,
+       round(avg((metrics -&gt;&gt; 'temp_c')::numeric), 2) AS avg_temp_c
+FROM drone_telemetry
+WHERE drone_id = 3
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-26 00:00:00+03';</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type numeric: "21,0"</code></pre>
+<p>Отчёта нет, зато сервер назвал значение, на котором остановился: <code>21,0</code> для него
+не число, дробную часть он ждёт после точки. Что чинить, понятно сразу, а строку
+находят по названному значению.</p>
+<p>Второй способ — <code>JSON_TABLE</code> из узла <a class="xref" href="../book/6-data/6.3-lateral-json-table.html">6.3</a> с колонкой <code>numeric</code>:</p>
+<pre><code class="language-sql">SELECT count(*)                 AS readings,
+       count(jt.temp_c)         AS with_temp,
+       round(avg(jt.temp_c), 2) AS avg_temp_c
+FROM drone_telemetry AS t
+CROSS JOIN JSON_TABLE(
+    t.metrics, '$'
+    COLUMNS (temp_c numeric PATH '$.temp_c')
+) AS jt
+WHERE t.drone_id = 3
+  AND t.recorded_at &gt;= TIMESTAMPTZ '2026-08-26 00:00:00+03';</code></pre>
+<pre><code class="language-text">+----------+-----------+------------+
+| readings | with_temp | avg_temp_c |
++----------+-----------+------------+
+|        8 |         7 |      20.57 |
++----------+-----------+------------+</code></pre>
+<p>Тот же вопрос — и ответ без единой жалобы. Негодное значение не уложилось в
+<code>numeric</code>, умолчание <code>NULL ON ERROR</code> из узла <a class="xref" href="../book/6-data/6.3-lateral-json-table.html">6.3</a> заменило его на <code>NULL</code>, а <code>avg</code>
+пропустил <code>NULL</code>: средняя посчитана по семи замерам из восьми. Если бы сервер
+прочитал <code>21,0</code> как 21, средняя вышла бы 20,63, но по самому отчёту ошибку не
+увидеть. Выдаёт её только расхождение <code>readings</code> и <code>with_temp</code> — проверка из
+узлов <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html">6.2</a> и <a class="xref" href="../book/6-data/6.3-lateral-json-table.html">6.3</a>: число непустых значений сравнивают с числом строк.</p>
+<p>Если дать колонке оговорку <code>ERROR ON ERROR</code>, <code>JSON_TABLE</code> откажет так же громко,
+как приведение:</p>
+<pre><code class="language-sql">SELECT count(*)                 AS readings,
+       round(avg(jt.temp_c), 2) AS avg_temp_c
+FROM drone_telemetry AS t
+CROSS JOIN JSON_TABLE(
+    t.metrics, '$'
+    COLUMNS (temp_c numeric PATH '$.temp_c' ERROR ON ERROR)
+) AS jt
+WHERE t.drone_id = 3
+  AND t.recorded_at &gt;= TIMESTAMPTZ '2026-08-26 00:00:00+03';</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type numeric: "21,0"</code></pre>
+<p>Для проверки ночной загрузки годится громкий способ: приведение или
+<code>JSON_TABLE</code> с <code>ERROR ON ERROR</code> у колонки. Загрузка, которую негодное значение
+обязано остановить, не должна получать вместо него тихий <code>NULL</code>: отчёт по ней
+выглядит исправным, а данные в нём неполны. Умолчание <code>JSON_TABLE</code> уместно
+там, где пропуск допустим, и тогда число пропусков считают рядом, как
+<code>with_temp</code> выше.</p>
+<p>Замер с <code>"21,0"</code> остаётся в таблице до раздела «Уборка»: он лежит среди
+записей дрона 3 за 26 августа, и уборка удаляет его вместе с ними.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: у <code>NSK-ACADEM</code> — 4 187 832,50 и 4 270 232,50: снимок отстал на вторую
+пачку, а <code>SPB-NORTH</code> с таблицами уже совпадает.</p>
+<p>Разбор опирается на витрину <code>mv_hub_revenue</code> из раздела <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>: к началу задач
+она наполнена и совпадает с таблицами. Пачки названы условием: позиция 111 —
+из заказа хаба <code>SPB-NORTH</code>, позиция 32 — из заказа хаба <code>NSK-ACADEM</code>.
+<code>REFRESH</code> поставим туда, где ему не место, — между пачками.</p>
+<pre><code class="language-sql">UPDATE order_items SET qty = 2 WHERE order_item_id = 111;
+
+REFRESH MATERIALIZED VIEW mv_hub_revenue;
+
+UPDATE order_items SET qty = 3 WHERE order_item_id = 32;</code></pre>
+<p>Загрузка закончилась. Дашборд читает снимок; рядом с ним — тот же расчёт
+по живым таблицам, как в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>:</p>
+<pre><code class="language-sql">SELECT m.hub_code,
+       m.revenue AS revenue_mv,
+       live.revenue AS revenue_now
+FROM mv_hub_revenue AS m
+JOIN (SELECT h.code AS hub_code, sum(oi.qty * oi.unit_price) AS revenue
+      FROM hubs AS h
+      JOIN orders AS o ON o.hub_id = h.hub_id
+      JOIN order_items AS oi ON oi.order_id = o.order_id
+      WHERE o.status &lt;&gt; 'cancelled'
+      GROUP BY h.code) AS live USING (hub_code)
+WHERE m.hub_code IN ('NSK-ACADEM', 'SPB-NORTH')
+ORDER BY m.hub_code;</code></pre>
+<pre><code class="language-text">+------------+------------+-------------+
+|  hub_code  | revenue_mv | revenue_now |
++------------+------------+-------------+
+| NSK-ACADEM | 4187832.50 |  4270232.50 |
+| SPB-NORTH  | 4682305.00 |  4682305.00 |
++------------+------------+-------------+</code></pre>
+<p>У <code>SPB-NORTH</code> снимок совпадает с таблицами: первая пачка в нём учтена.
+У <code>NSK-ACADEM</code> — нет: вторая пачка прошла уже после пересчёта. Дашборд
+показывает загрузку, выполненную наполовину, и ничем этого не выдаёт: те же
+колонки, правдоподобные числа. Сравнивая хабы, аналитик сопоставит один хаб
+после загрузки с другим до неё — и узнать об этом ему не из чего.</p>
+<p>Стоял бы <code>REFRESH</code> после последней пачки — до него дашборд показывал бы оба хаба
+по-старому: устаревший, но связный снимок. Промежуточный пересчёт к тому же
+не сэкономил ничего: он собрал витрину целиком, а после второй пачки её всё
+равно приходится собирать заново.</p>
+<pre><code class="language-sql">REFRESH MATERIALIZED VIEW mv_hub_revenue;
+
+SELECT m.hub_code,
+       m.revenue AS revenue_mv,
+       live.revenue AS revenue_now
+FROM mv_hub_revenue AS m
+JOIN (SELECT h.code AS hub_code, sum(oi.qty * oi.unit_price) AS revenue
+      FROM hubs AS h
+      JOIN orders AS o ON o.hub_id = h.hub_id
+      JOIN order_items AS oi ON oi.order_id = o.order_id
+      WHERE o.status &lt;&gt; 'cancelled'
+      GROUP BY h.code) AS live USING (hub_code)
+WHERE m.hub_code IN ('NSK-ACADEM', 'SPB-NORTH')
+ORDER BY m.hub_code;</code></pre>
+<pre><code class="language-text">+------------+------------+-------------+
+|  hub_code  | revenue_mv | revenue_now |
++------------+------------+-------------+
+| NSK-ACADEM | 4270232.50 |  4270232.50 |
+| SPB-NORTH  | 4682305.00 |  4682305.00 |
++------------+------------+-------------+</code></pre>
+<p>Теперь снимок совпадает с таблицами в обоих хабах. Правило раздела <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>
+отсюда и берётся: одна загрузка — один <code>REFRESH</code>, последним шагом.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: у <code>mv_client_orders</code> — <code>f</code>, два других снимка наполнены; момента
+пересчёта в <code>pg_matviews</code> нет — его хранят сами.</p>
+<p>Список материализованных представлений вместе с их состоянием лежит
+в <code>pg_matviews</code>. Чтобы в ответе было что сравнивать, заведём ненаполненный
+снимок — как в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>:</p>
+<pre><code class="language-sql">CREATE MATERIALIZED VIEW mv_client_orders AS
+SELECT c.external_ref, count(*) AS orders_cnt
+FROM clients AS c
+JOIN orders AS o ON o.client_id = c.client_id
+GROUP BY c.external_ref
+WITH NO DATA;</code></pre>
+<pre><code class="language-sql">SELECT matviewname, ispopulated, hasindexes
+FROM pg_matviews
+WHERE schemaname = 'public'
+ORDER BY matviewname;</code></pre>
+<pre><code class="language-text">+------------------+-------------+------------+
+|   matviewname    | ispopulated | hasindexes |
++------------------+-------------+------------+
+| mv_client_orders | f           | f          |
+| mv_drone_load    | t           | f          |
+| mv_hub_revenue   | t           | f          |
++------------------+-------------+------------+</code></pre>
+<p>Наполнены два из трёх. Колонка <code>ispopulated</code> отвечает ровно на вопрос
+задачи, и обращение к <code>mv_client_orders</code> сейчас дало бы ошибку <code>55000</code>,
+знакомую по разделу <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>, а не пустой список клиентов. Соседняя колонка
+<code>hasindexes</code> заодно объясняет отказ <code>REFRESH ... CONCURRENTLY</code> из раздела
+<a class="xref" href="../book/6-data/6.5-batch-load.html#657-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.5.7</a>: у всех трёх снимков там <code>f</code>.</p>
+<p><strong>Когда пересчитывали в последний раз.</strong> Такого ответа в базе нет. Проще
+всего убедиться в этом, посмотрев, из чего вообще состоит <code>pg_matviews</code>:</p>
+<pre><code class="language-sql">SELECT string_agg(a.attname, ', ' ORDER BY a.attnum) AS "колонки pg_matviews"
+FROM pg_attribute AS a
+WHERE a.attrelid = 'pg_matviews'::regclass
+  AND a.attnum &gt; 0;</code></pre>
+<pre><code class="language-text">+----------------------------------------------------------------------------------------+
+|                                  колонки pg_matviews                                   |
++----------------------------------------------------------------------------------------+
+| schemaname, matviewname, matviewowner, tablespace, hasindexes, ispopulated, definition |
++----------------------------------------------------------------------------------------+</code></pre>
+<p>Семь колонок: кто владелец, есть ли данные, каков текст запроса — и ни одной
+про время. PostgreSQL хранит признак «наполнено», но не момент наполнения,
+и никакого системного представления с этим моментом нет: <code>REFRESH</code> для сервера
+просто замена содержимого, а не событие, о котором стоит вести летопись.</p>
+<p>Значит, отметку придётся хранить самим, и способов два.</p>
+<p>Первый — вписать момент прямо в снимок: добавить в его запрос колонку
+с текущим временем. Она вычисляется в момент пересчёта, лежит в каждой строке
+и обновляется сама собой при каждом <code>REFRESH</code> — ничего дополнительно
+поддерживать не нужно, а платой будет одна лишняя колонка в отчёте.</p>
+<p>Второй — вести журнал загрузок рядом, отдельной таблицей, и дописывать в неё
+строку после каждого пересчёта. Так делают, когда пересчётов много и важно
+не только «когда», но и «сколько заняло» и «чем закончилось»; заводить
+собственные таблицы учит узел <strong><a class="xref" href="../book/3-write/3.3-ddl.html">3.3</a></strong> части «Изменение данных и структура».</p>
+<p>Выбор между ними — это выбор между «отметка неотделима от данных»
+и «история пересчётов видна целиком». Чего делать не стоит — полагаться
+на память дежурного: в разборе ночного инцидента вопрос «данные на какой
+момент показывает дашборд» задают первым.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: не дошли 2 строки из пяти: у <code>NM-5002</code> — «41 900.00» в цене,
+у <code>NM-5004</code> — «сорок» в остатке.</p>
+<p>Загрузчик с <code>LOG_VERBOSITY silent</code> о пропуске не скажет ничего (раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a>),
+поэтому потерю ищут сверкой: что было в файле и что легло в таблицу. Таблице
+с типами потерянную строку не показать — её там нет. Файл целиком принимает
+таблица, где все колонки текстовые: текст разбирается всегда, и пропускать
+нечего. Обе таблицы временные, как промежуточная в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>:</p>
+<pre><code class="language-sql">CREATE TEMP TABLE stock_feed (
+    article   text,
+    title     text,
+    price     numeric(12,2),
+    stock_qty integer
+);
+
+CREATE TEMP TABLE stock_feed_raw (
+    article   text,
+    title     text,
+    price     text,
+    stock_qty text
+);</code></pre>
+<p>Ночная загрузка — без единой жалобы, как у загрузчика:</p>
+<pre><code class="language-sql">COPY stock_feed FROM STDIN WITH (
+    FORMAT csv, HEADER match, ON_ERROR ignore, LOG_VERBOSITY silent
+);
+article,title,price,stock_qty
+NM-5001,Эхо-2 Шумодав,30500.00,140
+NM-5002,Эхо-3 Диапазон,41 900.00,90
+NM-5003,Эхо-4 Тишина,59900.00,18
+NM-5004,Эхо-5 Фокус,64500.00,сорок
+NM-5005,Эхо-6 Студия,71200.00,25
+\.</code></pre>
+<p>Тот же поток — в текстовую таблицу:</p>
+<pre><code class="language-sql">COPY stock_feed_raw FROM STDIN WITH (FORMAT csv, HEADER match);
+article,title,price,stock_qty
+NM-5001,Эхо-2 Шумодав,30500.00,140
+NM-5002,Эхо-3 Диапазон,41 900.00,90
+NM-5003,Эхо-4 Тишина,59900.00,18
+NM-5004,Эхо-5 Фокус,64500.00,сорок
+NM-5005,Эхо-6 Студия,71200.00,25
+\.</code></pre>
+<p>Сверка по ключу — строки файла, чьего артикула в загруженной таблице нет:</p>
+<pre><code class="language-sql">SELECT r.article, r.title, r.price, r.stock_qty
+FROM stock_feed_raw AS r
+WHERE NOT EXISTS (SELECT 1 FROM stock_feed AS f WHERE f.article = r.article)
+ORDER BY r.article;</code></pre>
+<pre><code class="language-text">+---------+----------------+-----------+-----------+
+| article |     title      |   price   | stock_qty |
++---------+----------------+-----------+-----------+
+| NM-5002 | Эхо-3 Диапазон | 41 900.00 | 90        |
+| NM-5004 | Эхо-5 Фокус    | 64500.00  | сорок     |
++---------+----------------+-----------+-----------+</code></pre>
+<p>Причина видна в самих значениях: пробел между разрядами не разбирается как
+<code>numeric</code>, слово — как <code>integer</code>. Позиции <code>NM-5002</code> и <code>NM-5004</code> остались бы
+в каталоге со вчерашними ценой и остатком, и никто бы этого не заметил. Сверку
+ставят шагом самой загрузки, а пропущенные строки откладывают для разбора;
+с пределом <code>REJECT_LIMIT</code> загрузка ещё и падает, когда потерь больше
+допустимого.</p>
+<pre><code class="language-sql">DROP TABLE stock_feed, stock_feed_raw;</code></pre>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: с <code>HEADER match</code> — код <code>22P04</code>, с <code>HEADER true</code> — <code>COPY 5</code>
+и артикулы в колонке названий; опаснее вторая: она прошла молча.</p>
+<p>Торопливый загрузчик описал промежуточную таблицу так, как ему удобно, —
+название первым, — а файл поставщика начинается с артикула. Промежуточная
+таблица здесь нужна только на время разбора, поэтому она временная и в конце
+удаляется:</p>
+<pre><code class="language-text">meridian=# CREATE TEMP TABLE feed_swapped (
+meridian(#     title     text,
+meridian(#     article   text,
+meridian(#     price     numeric(12,2),
+meridian(#     stock_qty integer
+meridian(# );
+CREATE TABLE
+
+meridian=# \copy feed_swapped FROM '/tmp/schema/feeds/supplier_feed.csv' WITH (FORMAT csv, HEADER match, ENCODING 'UTF8')
+ERROR:  22P04: column name mismatch in header line field 1: got "article", expected "title"
+CONTEXT:  COPY feed_swapped, line 1: "article,title,price,stock_qty"
+
+meridian=# \copy feed_swapped FROM '/tmp/schema/feeds/supplier_feed.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')
+COPY 5
+
+meridian=# SELECT title, article, price FROM feed_swapped ORDER BY price;
++---------+----------------+----------+
+|  title  |    article     |  price   |
++---------+----------------+----------+
+| NM-5001 | Эхо-2 Шумодав  | 30500.00 |
+| NM-5002 | Эхо-3 Диапазон | 41900.00 |
+| NM-5003 | Эхо-4 Тишина   | 59900.00 |
+| NM-5004 | Эхо-5 Фокус    | 64500.00 |
+| NM-5005 | Эхо-6 Студия   | 71200.00 |
++---------+----------------+----------+
+
+meridian=# DELETE FROM feed_swapped;
+DELETE 5
+
+meridian=# \copy feed_swapped (article, title, price, stock_qty) FROM '/tmp/schema/feeds/supplier_feed.csv' WITH (FORMAT csv, HEADER match, ENCODING 'UTF8')
+COPY 5
+
+meridian=# SELECT title, article, price FROM feed_swapped ORDER BY price;
++----------------+---------+----------+
+|     title      | article |  price   |
++----------------+---------+----------+
+| Эхо-2 Шумодав  | NM-5001 | 30500.00 |
+| Эхо-3 Диапазон | NM-5002 | 41900.00 |
+| Эхо-4 Тишина   | NM-5003 | 59900.00 |
+| Эхо-5 Фокус    | NM-5004 | 64500.00 |
+| Эхо-6 Студия   | NM-5005 | 71200.00 |
++----------------+---------+----------+
+
+meridian=# DROP TABLE feed_swapped;
+DROP TABLE</code></pre>
+<p>С <code>HEADER match</code> загрузка отказала с первой же строки — тем же кодом <code>22P04</code>,
+что в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#657-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.5.7</a>: колонки таблицы, перечисленные по порядку, сравниваются
+с именами в заголовке файла, и первое же расхождение — отказ. Сервер назвал
+и место (поле 1), и оба имени: в файле <code>article</code>, в таблице <code>title</code>.</p>
+<p>С <code>HEADER true</code> та же загрузка прошла без единой жалобы: <code>COPY 5</code>, а артикулы
+легли в колонку названий, названия — в колонку артикулов. Обе колонки текстовые,
+и проверить, что в <code>title</code> стоит не название, серверу не по чему. Цена и остаток
+разобрались правильно только потому, что стоят в файле на своих местах. Поэтому
+опаснее вторая загрузка: первая не сделала ничего, а вторая сделала не то, и
+следующий шаг цепочки перенёс бы перепутанные колонки в каталог.</p>
+<p>Исправляют не загрузку, а описание: либо колонки промежуточной таблицы
+ставят в порядке файла, либо перечисляют их в самой метакоманде в порядке
+файла. Второй способ — в конце сеанса: <code>DELETE</code> убрал перепутанную загрузку,
+а <code>\copy</code> со списком колонок <code>(article, title, price, stock_qty)</code> прошёл
+с <code>HEADER match</code>. Заголовок сверен с этим списком, и артикулы с названиями
+легли в свои колонки.</p>
+<h2 id="задача-10">Задача 10</h2>
+<p>Ответ: в файл на своей машине тот же CSV кладёт <code>\copy</code>, у которого вместо
+<code>TO STDOUT</code> стоит <code>TO</code> с именем файла.</p>
+<p>Витрина к этому месту наполнена и совпадает с таблицами: последний <code>REFRESH</code>
+выполнила задача 6. Выгрузка — тот же <code>\copy</code> с запросом в скобках, что
+в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>, порядок задаёт <code>ORDER BY</code> в запросе:</p>
+<pre><code class="language-text">meridian=# \copy (SELECT hub_code, city, orders_cnt, revenue FROM mv_hub_revenue ORDER BY revenue DESC) TO STDOUT WITH (FORMAT csv, HEADER)
+hub_code,city,orders_cnt,revenue
+MSK-SOUTH,Москва,72,7052282.50
+EKB-VIZ,Екатеринбург,53,5431575.00
+MSK-CENTRAL,Москва,79,5320350.00
+SPB-NORTH,Санкт-Петербург,35,4682305.00
+NSK-ACADEM,Новосибирск,47,4270232.50
+SPB-VASILEO,Санкт-Петербург,36,4248025.00
+EKB-URAL,Екатеринбург,38,3804845.00
+SPB-NEVSKY,Санкт-Петербург,24,2275855.00
+NSK-SIBERIA,Новосибирск,37,2215152.50</code></pre>
+<p>Заголовок CSV — имена колонок запроса, их написал сам <code>HEADER</code>. Числа выручки
+записаны с точкой и без разделителей разрядов: так их прочитает любая
+программа, которая понимает CSV. В файл на своей машине выгружает та же
+метакоманда, в которой вместо <code>TO STDOUT</code> стоит <code>TO 'выручка_по_хабам.csv'</code>;
+файл появится там, где работает <code>psql</code>, — как сказано в разделе <a class="xref" href="../book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>.
+Выгружают витрину, а не живые таблицы, сознательно: аналитик получает те же
+числа, что показывает дашборд, и сверить одно с другим может построчно.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Глава и задачи оставили в таблицах «Меридиана» свои строки: восемь записей
+телеметрии дрона 3 за 26 августа, нового клиента и две позиции каталога, — а
+заодно изменили цены и остатки модулей, уровень клиента <code>CL-000006</code> и количество
+в трёх позициях заказов. Сдвинут и счётчик модулей: вставка в сеансе раздела
+<a class="xref" href="../book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a> взяла номера, и откат их не вернул — как в задаче 2. Команды ниже удаляют
+добавленное по ключу, возвращают изменённое явными значениями, убирают снимки
+узла и возвращают счётчики идентификаторов к значениям исходной базы — к
+наибольшему номеру, оставшемуся в таблице: его находит подзапрос с <code>max</code>, а
+функция <code>setval</code> ставит счётчику, из которого сервер берёт новые номера,
+заданное текущее значение (подробно о счётчиках — узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a> части «Изменение
+данных и структура»). Повторять уборку безопасно. Если задачи вы не решаете,
+выполните её сразу после главы.</p>
+<pre><code class="language-sql">DELETE FROM drone_telemetry
+WHERE drone_id = 3
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-26 00:00:00+03';
+
+DELETE FROM clients WHERE external_ref = 'CL-000902';
+UPDATE clients SET tier = 'basic' WHERE external_ref = 'CL-000006';
+
+DELETE FROM neuromodules WHERE article IN ('NM-5003', 'NM-7004');
+UPDATE neuromodules SET price = 28700.00, stock_qty = 173 WHERE article = 'NM-5001';
+UPDATE neuromodules SET price = 41200.00, stock_qty = 96 WHERE article = 'NM-5002';
+UPDATE neuromodules SET price = 8900.00, stock_qty = 520 WHERE article = 'NM-7001';
+
+UPDATE order_items SET qty = 2 WHERE order_item_id = 72;
+UPDATE order_items SET qty = 1 WHERE order_item_id IN (32, 111);
+
+DROP MATERIALIZED VIEW IF EXISTS mv_client_orders, mv_drone_load, mv_hub_revenue;
+
+SELECT setval('clients_client_id_seq',
+              (SELECT max(client_id) FROM clients))            AS clients,
+       setval('drone_telemetry_telemetry_id_seq',
+              (SELECT max(telemetry_id) FROM drone_telemetry)) AS telemetry,
+       setval('events_event_id_seq',
+              (SELECT max(event_id) FROM events))              AS events,
+       setval('neuromodules_module_id_seq',
+              (SELECT max(module_id) FROM neuromodules))       AS modules;</code></pre>
+<pre><code class="language-text">+---------+-----------+--------+---------+
+| clients | telemetry | events | modules |
++---------+-----------+--------+---------+
+|     300 |     12000 |   2216 |      24 |
++---------+-----------+--------+---------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/6-data/6.5-batch-load.html">← Глава 6.5 Загрузка данных</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

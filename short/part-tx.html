@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Коротко: Часть 4 · Транзакции и индексы — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#41-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-begin-commit-rollback-savepoint">4.1 Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a></li>
+<li><a href="#42-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D0%B8-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8-for-update">4.2 Блокировки и уровни изоляции: FOR UPDATE</a></li>
+<li><a href="#43-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%B8-explain-b-tree-seq-scan-%D0%BF%D1%80%D0%BE%D1%82%D0%B8%D0%B2-index-scan">4.3 Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a></li>
+</ol>
+</details>
+<main>
+<h1 id="коротко-часть-4--транзакции-и-индексы">Коротко: Часть 4 · Транзакции и индексы</h1>
+<p>Итоги узлов части — разделы «Коротко» глав в порядке чтения. Каждый пункт — правило узла и раздел, где оно показано; ссылка под итогом ведёт в главу.</p>
+<h2 id="41-транзакции-begin-commit-rollback-savepoint">4.1 Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</h2>
+<ul>
+<li>Одиночная команда выполняется в собственной транзакции и фиксируется сразу;
+несколько команд становятся одной операцией, только если открыть транзакцию
+явно (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#411-%D0%B0%D0%B2%D1%82%D0%BE%D1%84%D0%B8%D0%BA%D1%81%D0%B0%D1%86%D0%B8%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D0%B5%D1%81%D1%82%D1%8C-%D0%B2%D1%81%D0%B5%D0%B3%D0%B4%D0%B0">4.1.1</a>).</li>
+<li><code>BEGIN</code> открывает транзакцию, <code>COMMIT</code> фиксирует её, <code>ROLLBACK</code> отменяет
+целиком. Незафиксированное видит только своя сессия, а оборванную транзакцию
+сервер откатывает сам (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a>).</li>
+<li>Транзакция отвечает за то, чтобы изменения появились вместе или никак;
+база сверяет только объявленные правила, а равенство итога заказа сумме
+позиций ограничением не записать, и его держит код (разделы <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a> и <a class="xref" href="../book/4-tx/4.1-transactions.html#413-%D1%87%D1%82%D0%BE-%D0%B4%D0%B0%D1%91%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%87%D0%B5%D1%82%D1%8B%D1%80%D0%B5-%D1%81%D0%B2%D0%BE%D0%B9%D1%81%D1%82%D0%B2%D0%B0">4.1.3</a>).</li>
+<li>После ошибки транзакция прервана: любая команда получает <code>25P02</code>, причину
+ищут в первой ошибке выше, а выходят только откатом (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#414-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D0%B2%D0%BD%D1%83%D1%82%D1%80%D0%B8-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.1.4</a>).</li>
+<li><code>ROLLBACK TO SAVEPOINT</code> снимает прерванное состояние и отменяет сделанное
+после точки, но номеров последовательности откат не возвращает (раздел <a class="xref" href="../book/4-tx/4.1-transactions.html#415-savepoint-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%BE%D1%82%D0%BA%D0%B0%D1%82">4.1.5</a>).</li>
+<li>Ручную правку в psql начинают с <code>BEGIN</code> и сверяют по <code>RETURNING</code> и числу
+строк до <code>COMMIT</code>; в коде приложения одиночную команду в транзакцию
+не оборачивают (разделы <a class="xref" href="../book/4-tx/4.1-transactions.html#412-begin-commit-rollback">4.1.2</a> и <a class="xref" href="../book/4-tx/4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>).</li>
+<li>DDL откатывается наравне с данными; <code>ROLLBACK</code> в ответ на <code>COMMIT</code> значит,
+что не зафиксировано ничего (разделы <a class="xref" href="../book/4-tx/4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a> и <a class="xref" href="../book/4-tx/4.1-transactions.html#417-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.1.7</a>).</li>
+</ul>
+<p><a href="../book/4-tx/4.1-transactions.html#4111-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 4.1.11 в главе</a></p>
+<h2 id="42-блокировки-и-уровни-изоляции-for-update">4.2 Блокировки и уровни изоляции: FOR UPDATE</h2>
+<ul>
+<li>Связка «прочитал — подумал — записал» теряет обновление, а вычитание
+в самой команде, <code>SET stock_qty = stock_qty - 1</code>, — нет (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#421-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">4.2.1</a>).</li>
+<li>Изменённая строка заблокирована до конца транзакции: тот, кто хочет её
+изменить, ждёт, а обычный <code>SELECT</code> её писателей не ждёт и не задерживает —
+он читает версию, зафиксированную к началу команды (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>).</li>
+<li>Решение по прочитанному значению принимают после чтения с <code>FOR UPDATE</code>:
+вторая сессия ждёт уже на чтении и видит настоящее значение (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#423-for-update-%D0%B7%D0%B0%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%B8-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B8">4.2.3</a>).</li>
+<li>На <code>READ COMMITTED</code> команда видит данные на момент своего начала, но правка,
+дождавшаяся чужой фиксации, перепроверяет <code>WHERE</code> по новой версии строки; на
+<code>REPEATABLE READ</code> транзакция видит снимок первого запроса (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a>).</li>
+<li>На <code>REPEATABLE READ</code> правка строки, изменённой снаружи, получает <code>40001</code>, а
+<code>SERIALIZABLE</code> ловит и пересечение прочитанных наборов; отказ ловят на любой
+команде и повторяют всю транзакцию (разделы <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#424-%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B8-%D0%B8%D0%B7%D0%BE%D0%BB%D1%8F%D1%86%D0%B8%D0%B8">4.2.4</a> и <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#425-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8">4.2.5</a>).</li>
+<li>Взаимоблокировку сервер разрывает сам, отменяя одну транзакцию с <code>40P01</code>;
+лечат её одним порядком обращения к строкам (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#426-%D0%B2%D0%B7%D0%B0%D0%B8%D0%BC%D0%BE%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0">4.2.6</a>).</li>
+<li>Уровень изоляции задают в <code>BEGIN</code> или до первого запроса, иначе <code>25001</code>.
+Занятое можно не ждать: <code>NOWAIT</code> отказывает сразу, <code>SET lock_timeout</code> —
+через заданный срок, оба с кодом <code>55P03</code> (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#427-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.2.7</a>).</li>
+</ul>
+<p><a href="../book/4-tx/4.2-locks-isolation.html#4210-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 4.2.10 в главе</a></p>
+<h2 id="43-индексы-и-explain-b-tree-seq-scan-против-index-scan">4.3 Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</h2>
+<ul>
+<li><code>EXPLAIN</code> показывает намерение, а <code>EXPLAIN ANALYZE</code> выполняет запрос и ставит
+рядом с оценкой факт: <code>actual time</code>, строки и <code>loops</code>, поэтому изменение
+разбирают внутри <code>BEGIN</code> и <code>ROLLBACK</code> (разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#431-explain-%D1%87%D1%82%D0%BE-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BE%D0%B1%D0%B8%D1%80%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C">4.3.1</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</li>
+<li>Индекс — вариант для планировщика, а не ускорение: на маленькой таблице
+и при большой доле строк <code>Seq Scan</code> дешевле, а платят за индекс при каждой
+записи (разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#439-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%B0">4.3.9</a>).</li>
+<li><code>Index Cond</code> — до лишних строк не дошли, <code>Filter</code> — прочитали и выбросили;
+индекс отдаёт строки в своём порядке, и <code>LIMIT</code> читает только первые
+(разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a>).</li>
+<li>В составном индексе колонка равенства идёт раньше колонки диапазона; частичный
+годится, только если его условие следует из запроса (разделы <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a> и <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#437-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.7</a>).</li>
+<li>Условие с вычислением над колонкой индекс по колонке не обслужит:
+вычисление переносят к константе или индексируют выражение (раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>).</li>
+<li><code>CREATE INDEX CONCURRENTLY</code> не останавливает запись, но в транзакции
+не работает, а сорвавшись, оставляет недействительный индекс (раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a>).</li>
+<li>Для <code>REFERENCES</code> индекса нет: без него удаление родителя читает дочернюю
+таблицу целиком, соединение — тоже (<code>Hash Join</code>), а с индексом при малом числе
+внешних строк идёт <code>Nested Loop</code> (раздел <a class="xref" href="../book/4-tx/4.3-indexes-explain.html#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</li>
+</ul>
+<p><a href="../book/4-tx/4.3-indexes-explain.html#4317-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 4.3.17 в главе</a></p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+</body>
+</html>

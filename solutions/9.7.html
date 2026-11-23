@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 9.7 «Периметр доступа: RLS, маски и пути обхода» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.7-rls-perimeter.html">← Глава 9.7 Периметр доступа</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-97-периметр-доступа-rls-маски-и-пути-обхода">Решения к узлу 9.7 «Периметр доступа: RLS, маски и пути обхода»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава после «Уборки» <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#9711-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.7.11</a>:
+периметра больше нет — роли удалены, политики сняты, изоляция строк на <code>clients</code>
+и <code>orders</code> выключена, представление, маска, функция <code>hub_of</code>, индекс по хвосту
+телефона с его функциями и журнал удалены. Следов в данных не осталось: клиент
+1, которого раздел <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#978-%D0%BF%D1%83%D1%82%D1%8C-%D1%88%D0%B5%D1%81%D1%82%D0%BE%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">9.7.8</a> переводил в уровень <code>plus</code>, уборкой возвращён в
+<code>premium</code>.</p>
+<p>Все шесть задач продолжают ту же проверку — верните периметр одной командой в
+терминале, а снимет его раздел «Уборка» в конце файла:</p>
+<pre><code class="language-bash">docker exec meridian-pg psql -U postgres -d meridian -q -f /tmp/schema/fixtures/9.7-perimeter.sql</code></pre>
+<p>Команда ничего не напечатает. В файле — команды главы слово в слово: раздел
+<a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#971-%D1%81%D0%B1%D0%BE%D1%80%D0%BA%D0%B0-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80%D0%B0">9.7.1</a> без журнала <code>clients_audit</code> и его триггера (задачи к журналу не
+обращаются, путь из <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#978-%D0%BF%D1%83%D1%82%D1%8C-%D1%88%D0%B5%D1%81%D1%82%D0%BE%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">9.7.8</a> проверен в главе), исправленная маска из <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#974-%D0%BF%D1%83%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D0%BE%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BC%D0%B0%D1%81%D0%BA%D1%83">9.7.4</a> и
+политика на обновление из <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#978-%D0%BF%D1%83%D1%82%D1%8C-%D1%88%D0%B5%D1%81%D1%82%D0%BE%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">9.7.8</a>. Файл команда берёт из каталога <code>schema</code>,
+который <a class="xref doc step" href="../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-4-%D0%B1%D0%B0%D0%B7%D0%B0">шаг 4</a> предисловия скопировал в контейнер; если файла там нет, повторите
+оттуда <code>docker cp</code>. В Git Bash команде нужен <code>export MSYS_NO_PATHCONV=1</code>. Без
+Docker — <code>psql -U postgres -d meridian -f schema/fixtures/9.7-perimeter.sql</code> из
+папки книги, в русской Windows — с <code>PGCLIENTENCODING=UTF8</code> (приложение «Рабочее
+место», раздел «<a class="xref doc" href="../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#%D0%B1%D0%B5%D0%B7-docker">Без Docker</a>»); без <code>-q</code> напечатаются и теги команд. Роли
+называются с приставкой mer_, как во всей части «Безопасность»; последний запрос
+этих решений показывает, что в кластере их не осталось.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#9712-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.7.12</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера. Ответы получены после команды выше, при собранном периметре,
+и совпадают с тем, что вы получите сразу после главы: периметр не меняет
+ни предопределённых ролей, ни того, что видит <code>postgres</code>.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: у «TRUE» — <code>f</code> и <code>t</code>, у «yes» — <code>f</code> и <code>t</code>, у «on» — <code>t</code> и <code>t</code>:
+сравнение с текстом узнаёт одно написание из трёх.</p>
+<pre><code class="language-sql">SELECT v.written AS "написано",
+       v.written = 'on' AS "сравнили с on",
+       v.written::boolean AS "разобрали"
+FROM (VALUES ('on'), ('TRUE'), ('yes')) AS v(written)
+ORDER BY v.written;</code></pre>
+<pre><code class="language-text">+----------+---------------+-----------+
+| написано | сравнили с on | разобрали |
++----------+---------------+-----------+
+| on       | t             | t         |
+| TRUE     | f             | t         |
+| yes      | f             | t         |
++----------+---------------+-----------+</code></pre>
+<p>Сервер хранит значение опции в <code>reloptions</code> текстом: слово без кавычек —
+строчными, строку в апострофах — как она написана, а приведение к <code>boolean</code>
+понимает и эти написания, и три из раздела <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>.
+Аудит, который считает включённым только <code>on</code>, запишет в находки представления,
+переведённые в режим вызывающего словами <code>TRUE</code> или <code>yes</code>, — ложная тревога
+на исправном объекте. А проверка, которая ищет выключенные по слову <code>off</code>,
+пропустила бы представление, выключенное словом <code>false</code>, — настоящую дыру.
+Поэтому в разделе <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a> список разбирают <code>pg_options_to_table</code> и приводят
+значение к <code>boolean</code>. Перечитать: раздел <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>клиентов видно</code> = 300 — все клиенты таблицы: на роль, от которой шла
+проверка, политики не действуют.</p>
+<pre><code class="language-sql">SELECT count(*) AS "клиентов видно" FROM clients;</code></pre>
+<pre><code class="language-text">+----------------+
+| клиентов видно |
++----------------+
+|            300 |
++----------------+</code></pre>
+<p>Запрос выполнен при собранном периметре: изоляция строк на <code>clients</code>
+включена, а политика <code>clients_support</code> открывает поддержке одну Москву.
+Но <code>postgres</code> — суперпользователь и владелец таблицы, и политики на него
+не действуют (раздел <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#979-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80%D0%B0-%D0%BD%D0%B5%D1%82">9.7.9</a>): он видит все строки при любой политике, и его
+ответ ничего не говорит о том, что увидит поддержка. Изоляцию проверяют
+от имени той роли, для которой она написана, — через <code>SET ROLE</code>, как
+в разделе <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#973-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D0%BF%D1%80%D1%8F%D0%BC%D0%BE%D0%B5-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5">9.7.3</a>, где поддержка увидела одних москвичей. Перечитать: раздел
+<a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#979-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80%D0%B0-%D0%BD%D0%B5%D1%82">9.7.9</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>clients.phone</code> = <code>t</code>, <code>biometric_scans.template</code> = <code>t</code>,
+<code>обходит RLS</code> = <code>f</code>.</p>
+<pre><code class="language-sql">SELECT has_column_privilege('pg_read_all_data', 'clients', 'phone', 'SELECT')
+           AS "clients.phone",
+       has_column_privilege('pg_read_all_data', 'biometric_scans', 'template', 'SELECT')
+           AS "biometric_scans.template",
+       rolbypassrls AS "обходит RLS"
+FROM pg_roles
+WHERE rolname = 'pg_read_all_data';</code></pre>
+<pre><code class="language-text">+---------------+--------------------------+-------------+
+| clients.phone | biometric_scans.template | обходит RLS |
++---------------+--------------------------+-------------+
+| t             | t                        | f           |
++---------------+--------------------------+-------------+</code></pre>
+<p>Предопределённая роль <code>pg_read_all_data</code> читает все таблицы, а значит, и любую
+их колонку: её член прочтёт и телефон, и биометрический шаблон, хотя в матрице
+по ролям <code>mer_*</code> у этих колонок стояли сплошные <code>f</code>. Политики изоляции строк она
+не обходит, поэтому на <code>clients</code> с включённой изоляцией роль без своей политики
+не увидит ни строки, а <code>biometric_scans</code> изоляции не имеет и откроется целиком.
+Отсюда ещё одна проверка аудита: членство прикладных ролей в предопределённых,
+через <code>pg_has_role</code>, как в разделе <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#979-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80%D0%B0-%D0%BD%D0%B5%D1%82">9.7.9</a>. Перечитать: узел <a class="xref" href="../book/9-sec/9.1-dcl.html">9.1</a>, раздел <a class="xref" href="../book/9-sec/9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: нет — у всех ролей «f» и на таблицу, и на <code>template</code>: шаблон, который не
+сменить, не читает никто, приложению выдают функцию сравнения.</p>
+<p>Матрица строится тем же запросом, что в <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>: список ролей берётся
+из <code>pg_roles</code> по образцу <code>mer\_%</code>, а колонки — по одной на проверяемое
+право. Для биометрии полезно спросить каталог дважды, о таблице
+и о колонке: <code>has_table_privilege</code> отвечает про право на всю таблицу,
+<code>has_column_privilege</code> — про право на колонку, и второе бывает выдано
+без первого. Здесь не выдано ни то ни другое.</p>
+<pre><code class="language-sql">SELECT r.rolname AS "роль",
+       has_table_privilege(r.rolname, 'biometric_scans', 'SELECT')                AS "таблица",
+       has_column_privilege(r.rolname, 'biometric_scans', 'template', 'SELECT')   AS "template",
+       has_column_privilege(r.rolname, 'biometric_scans', 'client_id', 'SELECT')  AS "client_id"
+FROM pg_roles AS r
+WHERE r.rolname LIKE 'mer\_%'
+ORDER BY r.rolname;</code></pre>
+<pre><code class="language-text">+----------------+---------+----------+-----------+
+|      роль      | таблица | template | client_id |
++----------------+---------+----------+-----------+
+| mer_analyst    | f       | f        | f         |
+| mer_courier    | f       | f        | f         |
+| mer_storefront | f       | f        | f         |
+| mer_support    | f       | f        | f         |
++----------------+---------+----------+-----------+</code></pre>
+<p>Должна ли хоть одна роль получить <code>t</code> в колонке <code>template</code>? Нет,
+и это тот редкий случай, когда ответ не зависит от задачи приложения.
+<code>template</code> хранит биометрический шаблон — данные, которые нельзя
+ни заменить, ни отозвать: пароль меняют, сетчатку глаза нет. Прочитанный
+шаблон компрометирует клиента навсегда, поэтому право на эту колонку
+не выдают даже аналитику.</p>
+<p>Приложению, которому нужна биометрия, выдают не колонку, а <strong>функцию</strong>
+с правами владельца — узкую дверь из узла <a class="xref" href="../book/9-sec/9.6-audit-triggers.html">9.6</a>, которая принимает шаблон
+и возвращает «совпало / не совпало», а наружу не отдаёт ничего.
+Столбец <code>client_id</code> в этой матрице стоит рядом не случайно: даже
+знание о том, чьи шаблоны есть в базе, — уже сведения о клиенте, и его
+тоже никому не выдали.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: у хаба 2 — «Санкт-Петербург» и 36, с <code>clients</code> — код <code>42501</code>; матрица не
+заметила: <code>hubs</code> в ней нет, а дописанная <code>hubs.city</code> даёт «t» курьеру.</p>
+<p>Право выдаётся на две колонки, как всё в этом периметре, а не на таблицу
+целиком: маршруту нужен город хаба, а не его вместимость и дата открытия.</p>
+<pre><code class="language-sql">GRANT SELECT (hub_id, city) ON hubs TO mer_courier;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<p>Соединение пройдёт по всем заказам, которые видит курьер, а напечатаем
+сводку: сколько строк досталось каждой паре «хаб — город».</p>
+<pre><code class="language-sql">SELECT o.hub_id AS "хаб",
+       h.city   AS "город хаба",
+       count(*) AS "заказов"
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+GROUP BY o.hub_id, h.city
+ORDER BY o.hub_id;</code></pre>
+<pre><code class="language-text">+-----+-----------------+---------+
+| хаб |   город хаба    | заказов |
++-----+-----------------+---------+
+|   2 | Санкт-Петербург |      36 |
++-----+-----------------+---------+</code></pre>
+<p>Одна строка на 36 заказов — это все заказы второго хаба, те же, что курьер
+видел в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#924-%D1%80%D0%B0%D0%B1%D0%BE%D1%87%D0%B8%D0%B9-%D1%81%D0%BF%D0%BE%D1%81%D0%BE%D0%B1-%D0%BF%D1%80%D0%B8%D0%B2%D1%8F%D0%B7%D0%BA%D0%B0-%D0%BA-%D1%80%D0%BE%D0%BB%D0%B8">9.2.4</a>, — и город нашёлся для каждого. Политика
+<code>orders_courier</code> действует и на соединении, отсекая строки <code>orders</code> до того,
+как те встретятся с <code>hubs</code>. Город у всех один, и это правильно: второй хаб —
+один физический объект.</p>
+<p>Соединение же с <code>clients</code> по-прежнему отвергается — та же роль, тот же
+сеанс, следующей командой после удавшегося соединения с <code>hubs</code>:</p>
+<pre><code class="language-sql">SELECT o.order_id, c.display_name
+FROM orders AS o
+JOIN clients AS c ON c.client_id = o.client_id
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table clients</code></pre>
+<p>Новое право на <code>hubs</code> не имеет к <code>clients</code> никакого отношения: право
+проверяется на каждой таблице запроса отдельно, и одна разрешённая
+соседняя таблица не открывает другую.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Теперь главный вопрос задачи. Матрица <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a> изменения <strong>не заметила</strong>:
+в ней четыре колонки — <code>clients.phone</code>, <code>clients.email</code>,
+<code>orders.total_amount</code> и таблица <code>biometric_scans</code>, — и <code>hubs</code> среди них
+нет. Матрица отвечает ровно на те вопросы, которые в ней записаны;
+выданное право на таблицу, которой в списке не оказалось, для неё
+не существует. Допишем <code>hubs</code> — и изменение видно:</p>
+<pre><code class="language-sql">SELECT r.rolname AS "роль",
+       has_column_privilege(r.rolname, 'clients', 'phone', 'SELECT') AS "clients.phone",
+       has_column_privilege(r.rolname, 'hubs', 'city', 'SELECT')     AS "hubs.city",
+       has_table_privilege(r.rolname, 'hubs', 'SELECT')              AS "hubs целиком"
+FROM pg_roles AS r
+WHERE r.rolname LIKE 'mer\_%'
+ORDER BY r.rolname;</code></pre>
+<pre><code class="language-text">+----------------+---------------+-----------+--------------+
+|      роль      | clients.phone | hubs.city | hubs целиком |
++----------------+---------------+-----------+--------------+
+| mer_analyst    | f             | f         | f            |
+| mer_courier    | f             | t         | f            |
+| mer_storefront | f             | f         | f            |
+| mer_support    | f             | f         | f            |
++----------------+---------------+-----------+--------------+</code></pre>
+<p>Две вещи стоит прочитать в этом выводе. Первая: <code>t</code> стоит ровно
+в одной ячейке — у курьера, и это подтверждает, что <code>GRANT</code> не задел
+остальные три роли. Проверять это надо каталогом, а не памятью
+о выданных командах: право могло быть выдано раньше, другой командой
+или через <code>PUBLIC</code>, и матрица — единственный способ увидеть итог.</p>
+<p>Вторая: <code>hubs целиком</code> — <code>f</code> у всех, включая курьера. <code>has_table_privilege</code>
+спрашивает про право на таблицу как на объект, и колоночное право его не даёт.
+Проверять периметр по одной табличной колонке — значит не увидеть ни одного
+колоночного права; в матрице должны стоять именно те колонки, которые вы
+считаете чувствительными.</p>
+<p>Отсюда правило сопровождения матрицы: список проверяемых колонок —
+такой же охраняемый объект, как сами данные. Новое право на новую
+таблицу не появится в отчёте само, пока таблицу в отчёт не впишут.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: от имени владельца — да, но аналитику <code>security_invoker</code> ничего не
+меняет: та же витрина — 9 строк, выручка 40766007,50; режим ставят по самой
+ограниченной роли.</p>
+<p>Витрина сумм по хабам — обычная агрегатная витрина из узла <a class="xref" href="../book/3-write/3.5-views.html">3.5</a>,
+и по умолчанию она, как всякое представление, выполняется от имени
+владельца.</p>
+<pre><code class="language-sql">CREATE VIEW v_hub_totals AS
+SELECT hub_id,
+       count(*)          AS orders_cnt,
+       sum(total_amount) AS revenue
+FROM orders
+GROUP BY hub_id;
+
+GRANT SELECT ON v_hub_totals TO mer_analyst;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT hub_id, orders_cnt, revenue FROM v_hub_totals ORDER BY hub_id;</code></pre>
+<pre><code class="language-text">+--------+------------+------------+
+| hub_id | orders_cnt |  revenue   |
++--------+------------+------------+
+|      1 |         85 | 5358150.00 |
+|      2 |         36 | 4914710.00 |
+|      3 |         40 | 3949745.00 |
+|      4 |         39 | 2554102.50 |
+|      5 |         75 | 7117212.50 |
+|      6 |         37 | 4257425.00 |
+|      7 |         24 | 2275855.00 |
+|      8 |         55 | 5811775.00 |
+|      9 |         48 | 4527032.50 |
++--------+------------+------------+</code></pre>
+<p>Для аналитика <code>security_invoker</code> здесь ничего не меняет, и ответ
+на вопрос задачи именно такой. Разница с телефоном не в механизме —
+механизм тот же, — а в том, <strong>что представление добавляет к правам
+роли</strong>. В случае <code>client_contacts</code> из <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a> оно добавляло колонку,
+на которую права не было: <code>has_column_privilege</code> для <code>clients.phone</code>
+отвечал <code>f</code>, а данные шли. Здесь оно не добавляет ничего: у аналитика
+есть <code>SELECT</code> на всю таблицу <code>orders</code> (матрица <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a> показывает <code>t</code>
+в колонке <code>orders.total_amount</code>), и политика <code>orders_open</code> открывает
+ему все строки. Тот же расчёт он выполнил бы запросом напрямую.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Но «ничего не добавляет» — свойство пары «представление и роль»,
+а не самого представления. Стоит открыть ту же витрину курьеру, и она
+превращается в обход сразу двух ограничений:</p>
+<pre><code class="language-sql">GRANT SELECT ON v_hub_totals TO mer_courier;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT hub_id, orders_cnt, revenue FROM v_hub_totals ORDER BY hub_id;</code></pre>
+<pre><code class="language-text">+--------+------------+------------+
+| hub_id | orders_cnt |  revenue   |
++--------+------------+------------+
+|      1 |         85 | 5358150.00 |
+|      2 |         36 | 4914710.00 |
+|      3 |         40 | 3949745.00 |
+|      4 |         39 | 2554102.50 |
+|      5 |         75 | 7117212.50 |
+|      6 |         37 | 4257425.00 |
+|      7 |         24 | 2275855.00 |
+|      8 |         55 | 5811775.00 |
+|      9 |         48 | 4527032.50 |
++--------+------------+------------+</code></pre>
+<p>Девять хабов вместо одного и выручка вместо статусов. Курьеру не выдана
+колонка <code>total_amount</code>, и политика <code>orders_courier</code> оставляет ему строки
+только второго хаба — представление обошло и колоночное право,
+и изоляцию строк, потому что читало от имени владельца, у которого
+нет ни того ни другого ограничения.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Отсюда практический вывод, которым стоит закрыть задачу: режим ставится
+не по тому, «секретны ли колонки витрины», а по тому, что она даст
+<strong>самой ограниченной</strong> из ролей, которым её когда-нибудь откроют. Дешевле
+ставить <code>security_invoker = on</code> всегда, а исключение делать осознанно —
+тогда витрина не станет дырой при следующем <code>GRANT</code>.</p>
+<pre><code class="language-sql">ALTER VIEW v_hub_totals SET (security_invoker = on);
+REVOKE SELECT ON v_hub_totals FROM mer_courier;</code></pre>
+<p>После переключения аналитик видит ровно то же, что и раньше: права
+и политика у него свои и достаточные.</p>
+<pre><code class="language-sql">SET ROLE mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "строк в витрине", sum(revenue) AS "выручка всего"
+FROM v_hub_totals;</code></pre>
+<pre><code class="language-text">+-----------------+---------------+
+| строк в витрине | выручка всего |
++-----------------+---------------+
+|               9 |   40766007.50 |
++-----------------+---------------+</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>А курьеру та же витрина в режиме вызывающего ответила бы отказом
+<code>42501</code> на <code>orders</code>: колонка <code>total_amount</code> ему не выдана. Код здесь
+совпадает с отказом из <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#973-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D0%BF%D1%80%D1%8F%D0%BC%D0%BE%D0%B5-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5">9.7.3</a>, но таблица другая — там речь шла
+о <code>clients</code>, и большего сходства между этими двумя отказами нет. Чтобы
+увидеть вторую половину эффекта, изоляцию строк, нужна витрина
+из колонок, которые курьеру выданы:</p>
+<pre><code class="language-sql">CREATE VIEW v_hub_orders WITH (security_invoker = on) AS
+SELECT hub_id, count(*) AS orders_cnt
+FROM orders
+GROUP BY hub_id;
+
+GRANT SELECT ON v_hub_orders TO mer_courier, mer_analyst;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT hub_id, orders_cnt FROM v_hub_orders ORDER BY hub_id;</code></pre>
+<pre><code class="language-text">+--------+------------+
+| hub_id | orders_cnt |
++--------+------------+
+|      2 |         36 |
++--------+------------+</code></pre>
+<p>Одна строка вместо девяти. Политика <code>orders_courier</code> применилась внутри
+представления, потому что права и политики теперь проверяются
+у спрашивающего. Это и есть содержательное отличие режима: он влияет
+не только на колонки, но и на строки.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: в восстановленном периметре отчёт пуст; подложенную находку запрос видит:
+у «client_contacts» — «postgres» и «mer_analyst, mer_support».</p>
+<p>Запрос собирается из двух проверок. Первая — та же, что в <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>: представление
+работает от имени владельца, если в его <code>reloptions</code> нет включённой опции
+<code>security_invoker</code>; значение разбирается <code>pg_options_to_table</code> и приводится к
+<code>boolean</code>, потому что сервер хранит его текстом, а включить опцию можно разными
+словами. Вторая — доступность: <code>has_any_column_privilege</code> для каждой роли
+<code>mer_*</code> и каждого представления: право хоть на одну колонку открывает
+представление так же, как право на всё, а его <code>has_table_privilege</code> не видит.
+Роли перечислены соединением с <code>pg_roles</code>, а <code>string_agg</code> собирает найденные
+имена в одну ячейку, чтобы отчёт не рос в высоту.</p>
+<p>Обратите внимание на <code>has_any_column_privilege(r.rolname, c.oid, 'SELECT')</code>:
+объект передаётся идентификатором <code>c.oid</code>, а не именем. Имя пришлось
+бы собирать со схемой и кавычками вручную, а <code>oid</code> из <code>pg_class</code>
+однозначен.</p>
+<pre><code class="language-sql">SELECT c.relname                   AS "представление",
+       pg_get_userbyid(c.relowner) AS "владелец",
+       string_agg(r.rolname, ', ' ORDER BY r.rolname) AS "доступно ролям"
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_roles AS r ON r.rolname LIKE 'mer\_%'
+WHERE c.relkind = 'v'
+  AND n.nspname = 'public'
+  AND NOT EXISTS (SELECT 1
+                  FROM pg_options_to_table(c.reloptions) AS o
+                  WHERE o.option_name = 'security_invoker'
+                    AND o.option_value::boolean)
+  AND has_any_column_privilege(r.rolname, c.oid, 'SELECT')
+GROUP BY c.relname, c.relowner
+ORDER BY c.relname;</code></pre>
+<pre><code class="language-text">+---------------+----------+----------------+
+| представление | владелец | доступно ролям |
++---------------+----------+----------------+
++---------------+----------+----------------+</code></pre>
+<p>Пусто — обе витрины задачи 3 переведены в режим вызывающего. Пустой
+отчёт, однако, ничего не доказывает, пока не показано, что запрос
+вообще умеет находить. Заведём находку — то самое представление
+из <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>, созданное «для удобства»:</p>
+<pre><code class="language-sql">CREATE VIEW client_contacts AS
+SELECT client_id, display_name, phone FROM clients;
+
+GRANT SELECT ON client_contacts TO mer_support, mer_analyst;</code></pre>
+<pre><code class="language-sql">SELECT c.relname                   AS "представление",
+       pg_get_userbyid(c.relowner) AS "владелец",
+       string_agg(r.rolname, ', ' ORDER BY r.rolname) AS "доступно ролям"
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_roles AS r ON r.rolname LIKE 'mer\_%'
+WHERE c.relkind = 'v'
+  AND n.nspname = 'public'
+  AND NOT EXISTS (SELECT 1
+                  FROM pg_options_to_table(c.reloptions) AS o
+                  WHERE o.option_name = 'security_invoker'
+                    AND o.option_value::boolean)
+  AND has_any_column_privilege(r.rolname, c.oid, 'SELECT')
+GROUP BY c.relname, c.relowner
+ORDER BY c.relname;</code></pre>
+<pre><code class="language-text">+-----------------+----------+--------------------------+
+|  представление  | владелец |      доступно ролям      |
++-----------------+----------+--------------------------+
+| client_contacts | postgres | mer_analyst, mer_support |
++-----------------+----------+--------------------------+</code></pre>
+<p>Именно такой отчёт и нужен аудиту: не «есть ли в базе представления
+от имени владельца» — их могут быть десятки, и большинство безобидны, —
+а «какие из них при этом кому-то выданы». Представление, недоступное
+ни одной прикладной роли, периметр не нарушает: воспользоваться
+им может только владелец, для которого периметра и так нет.</p>
+<p>Находку убираем — представление с телефоном в этом периметре не нужно
+вовсе, и переключение режима его не оправдало бы:</p>
+<pre><code class="language-sql">DROP VIEW client_contacts;</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: нет: на телефоне нет ограничений, команда с ним не проходит проверку
+прав, а нарушение уникальности под ролью даёт код <code>23505</code> без чужого значения.</p>
+<p>Седьмой путь — вытащить данные не из ответа, а из <strong>сообщения
+об ошибке</strong>. Приём известный: если у колонки есть уникальный индекс,
+попытка вставить дубликат обычно возвращает <code>DETAIL</code> с самим значением,
+и по такому сообщению можно перебором восстановить содержимое колонки.
+Проверяем, работает ли это на телефоне.</p>
+<p>Первое препятствие — на телефоне нечего нарушать. Посмотрим все
+ограничения таблицы:</p>
+<pre><code class="language-sql">SELECT conname AS "ограничение",
+       pg_get_constraintdef(oid) AS "определение"
+FROM pg_constraint
+WHERE conrelid = 'clients'::regclass
+ORDER BY conname;</code></pre>
+<pre><code class="language-text">+--------------------------------+--------------------------------+
+|          ограничение           |          определение           |
++--------------------------------+--------------------------------+
+| clients_city_not_null          | NOT NULL city                  |
+| clients_client_id_not_null     | NOT NULL client_id             |
+| clients_display_name_not_null  | NOT NULL display_name          |
+| clients_email_format_chk       | CHECK ((email ~~ '%@%'::text)) |
+| clients_email_key              | UNIQUE (email)                 |
+| clients_email_not_null         | NOT NULL email                 |
+| clients_external_ref_key       | UNIQUE (external_ref)          |
+| clients_external_ref_not_null  | NOT NULL external_ref          |
+| clients_is_active_not_null     | NOT NULL is_active             |
+| clients_pkey                   | PRIMARY KEY (client_id)        |
+| clients_registered_at_not_null | NOT NULL registered_at         |
+| clients_tier_not_null          | NOT NULL tier                  |
++--------------------------------+--------------------------------+</code></pre>
+<p>Колонки <code>phone</code> нет ни в одном ограничении: она не уникальна,
+не участвует ни во внешнем ключе, ни в проверке. Нарушать нечего —
+сообщения, которое назвало бы чужой телефон, сервер просто не порождает.</p>
+<p>Второе препятствие сильнее и не зависит от схемы. Чтобы вызвать
+нарушение уникальности значением телефона, роль должна суметь этот
+телефон <strong>записать</strong>, а любая команда, упоминающая колонку <code>phone</code>
+в списке изменяемых, отвергается на проверке прав кодом <code>42501</code>,
+не доходя ни до ограничений, ни до индексов. Отказ дословно тот же,
+что напечатан в <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#973-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D0%BF%D1%80%D1%8F%D0%BC%D0%BE%D0%B5-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5">9.7.3</a>.</p>
+<p>Остаётся третье, самое интересное: что будет, если роль всё-таки
+доберётся до нарушения уникальности на колонке, читать которую ей
+не положено? Поставим опыт — на время выдадим поддержке право вставки
+(периметр его не даёт) и добавим политику на вставку, иначе изоляция
+строк остановит команду раньше проверки уникальности:</p>
+<pre><code class="language-sql">GRANT INSERT ON clients TO mer_support;
+CREATE POLICY clients_support_ins ON clients
+    FOR INSERT TO mer_support WITH CHECK (city = 'Москва');</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<p>Вставляем клиента с почтой, которая в базе уже есть, — почта уникальна,
+и права читать её у поддержки нет:</p>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, city, registered_at)
+VALUES ('X-1', 'Проба', 'a.smirnova@meridian.example', 'Москва',
+        TIMESTAMPTZ '2026-08-25 10:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "clients_email_key"</code></pre>
+<p>Ограничение названо, а <strong>значения в сообщении нет</strong>. Строки <code>DETAIL: Key (email)=(…) already exists</code> поддержка не получила. Причин у этого
+может быть две, и по одному выводу их не различить: у роли нет права читать
+<code>email</code> — и к <code>clients</code> включена изоляция строк, а подробности индекса
+сервер не печатает роли, к которой применяются политики.</p>
+<p>Контрольная попытка — тот же <code>INSERT</code>, слово в слово, но выполненный
+от <code>postgres</code>:</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, city, registered_at)
+VALUES ('X-1', 'Проба', 'a.smirnova@meridian.example', 'Москва',
+        TIMESTAMPTZ '2026-08-25 10:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "clients_email_key"
+DETAIL:  Key (email)=(a.smirnova@meridian.example) already exists.</code></pre>
+<p>Команда та же, ограничение то же, код тот же — а строка <code>DETAIL</code> появилась, и в
+ней целиком напечатан чужой адрес. Вот только <code>postgres</code> отличается от поддержки
+сразу по обеим причинам: права на колонку у него есть, и политики изоляции строк
+на владельца таблицы не действуют. Эта пара рамок причину не выделяет — нужен
+опыт, в котором меняется что-то одно.</p>
+<p>Меняем первое: выдаём поддержке право читать <code>email</code>, изоляцию строк
+не трогаем.</p>
+<pre><code class="language-sql">GRANT SELECT (email) ON clients TO mer_support;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, city, registered_at)
+VALUES ('X-1', 'Проба', 'a.smirnova@meridian.example', 'Москва',
+        TIMESTAMPTZ '2026-08-25 10:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "clients_email_key"</code></pre>
+<p>Право на колонку есть, подробностей по-прежнему нет — значит закрывает
+их не оно. Меняем второе: на время выключаем изоляцию строк на <code>clients</code>.
+На рабочем сервере так не делают; здесь это опыт, и он тут же отменяется.</p>
+<pre><code class="language-sql">RESET ROLE;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">INSERT INTO clients (external_ref, display_name, email, city, registered_at)
+VALUES ('X-1', 'Проба', 'a.smirnova@meridian.example', 'Москва',
+        TIMESTAMPTZ '2026-08-25 10:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "clients_email_key"
+DETAIL:  Key (email)=(a.smirnova@meridian.example) already exists.</code></pre>
+<p>Та же роль, та же команда, те же права — и чужой адрес напечатан. Значит
+подробности гасила изоляция строк: пока она применяется к текущей роли,
+сервер не печатает значений из строк таблицы, сколько бы колоночных прав
+роли ни выдали. Колоночное право решает исход только там, где изоляция
+строк не действует, — как в попытке от <code>postgres</code>, владельца таблицы.</p>
+<p>Возвращаем периметр и убираем выданное на опыт право:</p>
+<pre><code class="language-sql">RESET ROLE;
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+REVOKE SELECT (email) ON clients FROM mer_support;</code></pre>
+<p>Итог по седьмому пути: закрыт трижды — на телефоне нет ограничения,
+которое можно нарушить; команда с этой колонкой не проходит проверку
+прав; а подробности чужих значений сервер в сообщение не кладёт. Третья
+защита держится на двух условиях сразу: подробности скрыты, пока к роли
+применяется изоляция строк <strong>или</strong> пока у неё нет права читать колонку
+ограничения, здесь <code>email</code>. Разговорчивым сообщение станет, только если
+снять оба: выключить изоляцию строк на <code>clients</code> и выдать право на колонку,
+как в последнем опыте выше. Полагаться стоит на первые две.</p>
+<p>Строки <code>DETAIL</code> нет, но сам код <code>23505</code> на значении, которого роль не видит,
+говорит, что такое значение в таблице есть: это скрытый канал, о котором
+предупреждает документация. Перебором адресов роль с правом вставки узнала бы,
+чьи адреса есть в базе, не прочитав ни одной строки. Поэтому права вставки в
+таблицу с чувствительной уникальной колонкой роли не дают, а если вставлять ей
+нужно, ведут вставку через функцию, которая на занятое значение отвечает так же,
+как на свободное. Функция с правами владельца таблицы, которая просто выполняет
+<code>INSERT</code>, канал не закрывает, а расширяет: ошибка возникает под правами
+владельца, на которого политики не действуют, и роль получает её вместе со
+строкой <code>DETAIL</code> — чужим адресом целиком.</p>
+<pre><code class="language-sql">REVOKE INSERT ON clients FROM mer_support;
+DROP POLICY clients_support_ins ON clients;</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: путей десять, на каждом своя проверка; единственная «t» в сводке — маска
+для «mer_support», вне периметра — только суперпользователь.</p>
+<p>Ниже — ответ аудитору по тикету MER-2510 в том виде, в каком его можно
+приложить к акту: утверждение, перечень путей, команда проверки
+на каждом и роли, для которых периметр не действует.</p>
+<p><strong>Утверждение.</strong> Роль <code>mer_support</code> не может получить телефон клиента
+ни одним из проверенных способов.</p>
+<p><strong>Пути и проверки.</strong></p>
+<table>
+<thead>
+<tr><th>№</th><th>Путь</th><th>Чем закрыт</th><th>Команда проверки и ожидаемый ответ</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>Прямое чтение колонки</td><td>колоночные права (9.1)</td><td><code>has_column_privilege</code> → <code>f</code>; <code>SELECT phone</code> → <code>42501</code></td></tr>
+<tr><td>2</td><td>Чтение чужих строк</td><td>политика <code>clients_support</code> (9.2)</td><td><code>count(*)</code> под ролью — 119 из 300</td></tr>
+<tr><td>3</td><td>Маска телефона</td><td>тело: форма и круг строк (<a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#974-%D0%BF%D1%83%D1%82%D1%8C-%D0%B2%D1%82%D0%BE%D1%80%D0%BE%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BC%D0%B0%D1%81%D0%BA%D1%83">9.7.4</a>)</td><td>маска москвича; для клиента 2 не из Москвы — пусто</td></tr>
+<tr><td>4</td><td>Соединение с соседней таблицей</td><td>права на каждую таблицу (9.1)</td><td><code>JOIN</code> с <code>clients</code> → <code>42501</code></td></tr>
+<tr><td>5</td><td>Представление</td><td><code>security_invoker = on</code> (<a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#976-%D0%BF%D1%83%D1%82%D1%8C-%D1%87%D0%B5%D1%82%D0%B2%D1%91%D1%80%D1%82%D1%8B%D0%B9-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%BF%D1%80%D0%B5%D0%B4%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">9.7.6</a>)</td><td>отчёт задачи 4 — пустой</td></tr>
+<tr><td>6</td><td>Подмена <code>search_path</code></td><td><code>SET search_path</code> в объявлении (9.6)</td><td><code>pg_proc.proconfig</code> содержит <code>search_path=</code></td></tr>
+<tr><td>7</td><td>Вызов маски чужой ролью</td><td><code>REVOKE EXECUTE FROM PUBLIC</code> (9.6)</td><td>вызов от <code>mer_courier</code> → <code>42501</code></td></tr>
+<tr><td>8</td><td>Журнал изменений</td><td>только на дозапись (9.6)</td><td><code>SELECT</code> из журнала → <code>42501</code></td></tr>
+<tr><td>9</td><td>Сообщение об ошибке</td><td>два условия: колонка (9.1) и RLS (9.2)</td><td>задача 5: <code>DETAIL</code> молчит, пока есть хоть одно</td></tr>
+<tr><td>10</td><td>Таблица, созданная завтра</td><td>нет прав по умолчанию (<a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>)</td><td><code>pg_default_acl</code> не выдаёт прав сверх встроенных</td></tr>
+</tbody>
+</table>
+<p>Пункты 1–8 проверены в главе, пункт 10 — ниже; в задачах повторены пути 4
+и 5, пункт 9 добавлен задачей 5. Проверка пути 8 относится к журналу,
+которого в восстановленном периметре нет: он остался в главе вместе
+с триггером. Сводка по ролям, которую стоит приложить к акту, собирается
+одним запросом: два первых столбца отвечают на вопрос про телефон, два
+последних — на вопрос «кто вне периметра».</p>
+<pre><code class="language-sql">SELECT r.rolname AS "роль",
+       has_column_privilege(r.rolname, 'clients', 'phone', 'SELECT')       AS "телефон колонкой",
+       has_function_privilege(r.rolname, 'phone_mask(integer)', 'EXECUTE') AS "маска",
+       r.rolsuper       AS "суперпользователь",
+       r.rolbypassrls   AS "обходит RLS"
+FROM pg_roles AS r
+WHERE r.rolname LIKE 'mer\_%'
+ORDER BY r.rolname;</code></pre>
+<pre><code class="language-text">+----------------+------------------+-------+-------------------+-------------+
+|      роль      | телефон колонкой | маска | суперпользователь | обходит RLS |
++----------------+------------------+-------+-------------------+-------------+
+| mer_analyst    | f                | f     | f                 | f           |
+| mer_courier    | f                | f     | f                 | f           |
+| mer_storefront | f                | f     | f                 | f           |
+| mer_support    | f                | t     | f                 | f           |
++----------------+------------------+-------+-------------------+-------------+</code></pre>
+<p>Единственная <code>t</code> во всей таблице — право поддержки вызывать маску,
+то есть ровно та дверь, которая была спроектирована. Ни одна прикладная
+роль не является суперпользователем и не обходит политики изоляции строк.</p>
+<p>Пункт 10 — тот же каталог, что в <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>. Правил по умолчанию в базе нет:
+таблица, созданная завтра, сама не откроется ни одной роли.</p>
+<pre><code class="language-sql">SELECT pg_get_userbyid(defaclrole) AS "чьи таблицы", defaclacl AS "что выдаёт"
+FROM pg_default_acl;</code></pre>
+<pre><code class="language-text">+-------------+------------+
+| чьи таблицы | что выдаёт |
++-------------+------------+
++-------------+------------+</code></pre>
+<p>Пустой каталог — не единственный ответ, который проходит пункт 10. Правило,
+которое только отзывает, например <code>EXECUTE</code> у <code>PUBLIC</code> на будущие функции
+(<a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>), оставляет в каталоге строку <code>{postgres=X/postgres}</code>: права в ней
+только у владельца, и периметр от такого правила строже, а не слабее. Дверь
+открывает правило, где права выданы другой роли или <code>PUBLIC</code>, как
+<code>mer_analyst=r/postgres</code> в <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#972-%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0-%D0%BF%D1%80%D0%B0%D0%B2">9.7.2</a>, — сверх встроенных. Правило для функций
+на всю базу хранит список целиком, вместе с <code>=X</code> у <code>PUBLIC</code>: выдача
+<code>EXECUTE</code> роли <code>mer_analyst</code> оставляет строку
+<code>{=X/postgres,postgres=X/postgres,mer_analyst=X/postgres}</code>, и <code>=X</code> в ней —
+не дверь, а встроенное право, которое у <code>PUBLIC</code> есть и без правила.
+Так их и различает проверка панели в 9.8.</p>
+<p><strong>Роли вне периметра.</strong> Запросами <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#979-%D0%B4%D0%BB%D1%8F-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D1%82%D1%80%D0%B0-%D0%BD%D0%B5%D1%82">9.7.9</a> в этом кластере находится одна
+такая роль — <code>postgres</code>, и её правами не действует никто: ни прямо,
+ни через промежуточные роли. Она же владеет <code>clients</code>, <code>orders</code>
+и <code>biometric_scans</code>, поэтому для неё не действуют ни права, ни политики,
+ни маска. Это не дефект периметра, а его граница, и в акте она называется
+прямо: защита рассчитана на четыре прикладные роли, а доступ
+администратора ограничивается организационно и проверяется журналом
+сервера из узла <a class="xref" href="../book/9-sec/9.5-pgaudit.html">9.5</a>.</p>
+<p><strong>Срок действия документа.</strong> Ровно до следующего изменения схемы
+или прав: задача 2 показала, что новое право на таблицу вне списка
+матрица не заметит, а задача 4 — что одно <code>CREATE VIEW</code> без опции
+открывает обойдённый путь. Поэтому проверку следует не повторять
+руками, а сделать регулярной — этим занимается узел <a class="xref" href="../book/9-sec/9.8-incident-panel.html">9.8</a>.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Раздел снимает периметр, восстановленный в начале файла, и то, что
+оставили задачи. Витрины <code>v_hub_totals</code> и <code>v_hub_orders</code> создаёт задача 3;
+<code>IF EXISTS</code> без ошибки пропускает их, если она не решалась. Порядок тот же,
+что в <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html#9711-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.7.11</a>: представления, политики, изоляция строк, функции, таблица
+соответствия — и только потом роли.</p>
+<pre><code class="language-sql">DROP VIEW IF EXISTS v_hub_orders;
+DROP VIEW IF EXISTS v_hub_totals;
+DROP POLICY IF EXISTS clients_support ON clients;
+DROP POLICY IF EXISTS clients_support_upd ON clients;
+DROP POLICY IF EXISTS orders_courier ON orders;
+DROP POLICY IF EXISTS orders_open ON orders;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+DROP FUNCTION IF EXISTS phone_mask(integer);
+DROP FUNCTION IF EXISTS hub_of(text);
+DROP TABLE IF EXISTS hub_access;
+
+DROP OWNED BY mer_storefront, mer_courier, mer_support, mer_analyst;
+DROP ROLE IF EXISTS mer_storefront, mer_courier, mer_support, mer_analyst;</code></pre>
+<p>Строк в таблицах задачи не оставили, а счётчик сдвинули: четыре отвергнутые
+вставки задачи 5 номера клиентов израсходовали — identity выдаёт следующее
+значение до проверки уникальности, и отказ его не возвращает. После задачи 5
+счётчик ушёл на четыре номера вперёд. Возвращаем его к значению свежей базы —
+к наибольшему номеру клиента, который есть в таблице, поэтому команда безопасна
+и при повторе, и если задача 5 не решалась.</p>
+<pre><code class="language-sql">SELECT setval('clients_client_id_seq', (SELECT max(client_id) FROM clients))
+       AS "счётчик клиентов";</code></pre>
+<pre><code class="language-text">+------------------+
+| счётчик клиентов |
++------------------+
+|              300 |
++------------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "учебных ролей осталось"
+FROM pg_roles WHERE rolname LIKE 'mer\_%';</code></pre>
+<pre><code class="language-text">+------------------------+
+| учебных ролей осталось |
++------------------------+
+|                      0 |
++------------------------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.7-rls-perimeter.html">← Глава 9.7 Периметр доступа</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.3 Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="4.2-locks-isolation.html">← 4.2 Блокировки и уровни изоляции</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/4.3.html">Решения задач</a> <a class="next" href="../5-bi/5.1-windows.html">5.1 Оконные функции →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2231">Тикет MER-2231</a></li>
+<li><a href="#431-explain-%D1%87%D1%82%D0%BE-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BE%D0%B1%D0%B8%D1%80%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C">4.3.1 EXPLAIN: что сервер собирается делать</a></li>
+<li><a href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2 Seq Scan: чтение таблицы целиком</a></li>
+<li><a href="#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3 Index Scan: обращение через индекс</a></li>
+<li><a href="#434-bitmap-scan-%D1%81%D0%B5%D1%80%D0%B5%D0%B4%D0%B8%D0%BD%D0%B0-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D0%B4%D0%B2%D1%83%D0%BC%D1%8F">4.3.4 Bitmap Scan: середина между двумя</a></li>
+<li><a href="#435-%D0%BA%D0%B0%D0%BA-%D0%B7%D0%B0%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D0%BF%D0%BE%D0%BA%D0%B0%D0%B7%D0%B0%D1%82%D1%8C-%D0%B4%D1%80%D1%83%D0%B3%D0%BE%D0%B9-%D0%BF%D0%BB%D0%B0%D0%BD">4.3.5 Как заставить сервер показать другой план</a></li>
+<li><a href="#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6 Составные индексы: порядок колонок решает</a></li>
+<li><a href="#437-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.7 Частичный индекс</a></li>
+<li><a href="#438-%D0%B4%D1%80%D1%83%D0%B3%D0%B8%D0%B5-%D1%82%D0%B8%D0%BF%D1%8B-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%BE%D0%B2">4.3.8 Другие типы индексов</a></li>
+<li><a href="#439-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%B0">4.3.9 Цена индекса</a></li>
+<li><a href="#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10 Почему индекс не взяли</a></li>
+<li><a href="#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11 Индекс на живой таблице: CONCURRENTLY</a></li>
+<li><a href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12 Индекс на внешнем ключе</a></li>
+<li><a href="#4313-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.3.13 Разбор ошибок</a></li>
+<li><a href="#4314-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">4.3.14 Уборка</a></li>
+<li><a href="#4315-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">4.3.15 Проверьте себя</a></li>
+<li><a href="#4316-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">4.3.16 Задачи</a></li>
+<li><a href="#4317-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">4.3.17 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="43-индексы-и-explain-b-tree-seq-scan-против-index-scan">4.3 Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 4 · Транзакции и индексы → <strong>4.3</strong><br>
+<strong>Требует:</strong> <a href="4.1-transactions.html">4.1</a><br>
+<strong>Открывает:</strong> <a href="../6-data/6.4-text-search.html">6.4</a> Поиск по тексту; <a href="../6-data/6.6-partitioning.html">6.6</a> Секционирование таблиц;
+<a href="../7-dev/7.4-robust-crud.html">7.4</a> Надёжная запись; <a href="../9-sec/9.7-rls-perimeter.html">9.7</a> Периметр доступа<br>
+<strong>Навыки узла:</strong> <code>EXPLAIN</code> · <code>EXPLAIN ANALYZE</code> · чтение плана ·
+<code>actual time</code> · <code>loops</code> · <code>\timing</code> · <code>Seq Scan</code> · <code>Index Scan</code> ·
+<code>Bitmap Scan</code> · <code>Index Only Scan</code> · <code>CREATE INDEX</code> · составные и частичные
+индексы · индексы по выражению · <code>INCLUDE</code> · <code>CONCURRENTLY</code> · типы индексов ·
+индекс на внешнем ключе · <code>Nested Loop</code> · <code>Hash Join</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2231">Тикет MER-2231</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2231
+ОТ:         Отдел эксплуатации
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  высокий
+
+Панель телеметрии тормозит. Запрос «показать замеры дрона за
+последние 10 минут» отрабатывает за 4 секунды на проде.
+
+Разработчик добавил индекс на deliveries.courier_id — не помогло,
+план не изменился. Разберитесь, почему индекс не используется,
+и почините панель.</code></pre>
+<p>Вы умеете писать корректные запросы. Этот узел — про то, как сервер их
+выполняет и почему один запрос отрабатывает мгновенно, а другой минутами.</p>
+<p>Два слова, без которых узел не прочитать. <strong>Индекс</strong> — отдельная структура
+рядом с таблицей; обычно это значения колонки в отсортированном виде
+со ссылками на строки.
+<strong>Планировщик</strong> — часть сервера, которая перебирает способы выполнить запрос
+и выбирает самый дешёвый по своей оценке.</p>
+<p>Начинать всегда надо с одного и того же: посмотреть план.</p>
+<h2 id="431-explain-что-сервер-собирается-делать">4.3.1 EXPLAIN: что сервер собирается делать</h2>
+<p><code>EXPLAIN</code> перед запросом показывает план выполнения — но сам запрос не
+выполняет:</p>
+<pre><code class="language-sql">EXPLAIN SELECT * FROM drones WHERE status = 'in_flight';</code></pre>
+<p>Читать план надо снизу вверх и изнутри наружу: нижние строки выполняются
+первыми, их результат передаётся выше.</p>
+<p>Простейший план состоит из одного узла:</p>
+<pre><code class="language-text">Seq Scan on drones  (cost=0.00..1.20 rows=4 width=48)
+  Filter: (status = 'in_flight'::drone_status)</code></pre>
+<p>Разберём числа в скобках, они одинаковы у всех узлов.</p>
+<p><code>cost=0.00..1.20</code> — оценка стоимости в условных единицах. Первое число: во
+что обойдётся получить <strong>первую</strong> строку. Второе: во что обойдётся получить
+<strong>все</strong>. Единицы условны и сравнивать их с секундами бессмысленно — но
+сравнивать два плана между собой можно и нужно.</p>
+<p><code>rows=4</code> — сколько строк сервер <strong>ожидает</strong> получить. Это оценка по статистике,
+а не факт. Статистику — сколько в таблице строк, как распределены значения,
+насколько порядок строк в файле совпадает с порядком значений — сервер собирает
+отдельно и не сразу после того, как таблицу заполнили.</p>
+<p><code>width=48</code> — средний размер строки в байтах.</p>
+<p>Если в каком-то плане этого узла у вас <code>Index Scan</code> там, где в книге
+<code>Seq Scan</code>, ошибки нет: на вашем сервере иначе оценено случайное чтение
+(<code>SHOW random_page_cost</code>; планы в книге получены при заводском значении 4).
+Почему это меняет выбор, станет ясно в разделе <a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a>.</p>
+<p>Обратите внимание: в схеме у <code>drones</code> есть индекс по <code>status</code>
+(<code>drones_status_idx</code>), а в плане его нет. Почему планировщик его не взял —
+тема следующего раздела.</p>
+<p>Ключевое: <strong><code>EXPLAIN</code> показывает намерение, а не результат</strong>. Все числа
+в плане выше — оценки, а сам запрос не выполнялся.</p>
+<h3 id="факт-рядом-с-оценкой-explain-analyze">Факт рядом с оценкой: EXPLAIN ANALYZE</h3>
+<p>Чтобы узнать, что случилось на самом деле, запрос надо выполнить. Это делает
+<code>EXPLAIN ANALYZE</code>: он выполняет запрос, ответ выбрасывает, а рядом с каждой
+оценкой печатает факт. Параметры пишут в скобках сразу за словом <code>EXPLAIN</code>:
+<code>ANALYZE</code> — выполнить, <code>BUFFERS OFF</code> — не печатать счётчики страниц, о которых
+ниже.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF) SELECT * FROM drones WHERE status = 'in_flight';</code></pre>
+<pre><code class="language-text">Seq Scan on drones  (cost=0.00..1.20 rows=4 width=48) (actual time=0.010..0.011 rows=4.00 loops=1)
+  Filter: (status = 'in_flight'::drone_status)
+  Rows Removed by Filter: 12
+Planning Time: 0.033 ms
+Execution Time: 0.018 ms</code></pre>
+<p>Первая скобка та же, что в плане выше, — оценка. Вторая — факт, и это словарь,
+которым дальше пользуется весь узел.</p>
+<p><strong><code>actual time=0.010..0.011</code></strong> — время в миллисекундах: до первой строки и до
+последней. Первое число важно там, где есть <code>LIMIT</code>: запрос может отдать
+начало ответа мгновенно, а до конца идти долго.</p>
+<p><strong><code>rows=4.00</code></strong> — сколько строк узел вернул на самом деле. Рядом, в скобке
+стоимости, стоит <code>rows=4</code> — сколько сервер ожидал. Здесь они совпали. Доли
+в факте печатает PostgreSQL 18: у узла, который выполнялся много раз, это
+среднее за проход (раздел <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</p>
+<p><strong><code>loops=1</code></strong> — сколько раз узел выполнялся.</p>
+<p><strong><code>Rows Removed by Filter: 12</code></strong> — сколько строк прочитано и выброшено
+условием из строки <code>Filter</code>. Вместе с четырьмя найденными это все шестнадцать
+дронов парка.</p>
+<p><strong><code>Planning Time</code> и <code>Execution Time</code></strong> — сколько ушло на выбор плана и на само
+выполнение.</p>
+<p>Времена у вас будут свои и от запуска к запуску меняются: по одному замеру
+их не сравнивают. Строки и <code>loops</code> воспроизводимы, на них и стоит урок.
+Ещё <code>EXPLAIN ANALYZE</code> печатает счётчики страниц, <code>Buffers</code>; их подробно
+разбирает узел <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a> части «Администрирование», а здесь они выключены.</p>
+<p>Время запроса целиком, каким его видит клиент, psql показывает и без
+<code>EXPLAIN</code>: метакоманда <code>\timing</code> включает замер, и под каждым ответом psql
+допишет строку <code>Time:</code> с миллисекундами.</p>
+<pre><code class="language-text">meridian=# \timing on
+Timing is on.
+meridian=# SELECT count(*) AS in_flight FROM drones WHERE status = 'in_flight';
++-----------+
+| in_flight |
++-----------+
+|         4 |
++-----------+
+
+meridian=# \timing off
+Timing is off.</code></pre>
+<p>Под рамкой у вас будет строка <code>Time: …</code> со своим числом: книга её
+не печатает. <code>\timing</code> меряет всё — путь запроса до сервера, выбор плана,
+выполнение и доставку ответа, — а <code>EXPLAIN ANALYZE</code> раскладывает по узлам плана
+одно выполнение и ответа никуда не отправляет. Нужны оба: первый говорит,
+медленно ли, второй — где.</p>
+<h2 id="432-seq-scan-чтение-таблицы-целиком">4.3.2 Seq Scan: чтение таблицы целиком</h2>
+<p><code>Seq Scan</code> — последовательное чтение: сервер читает все строки подряд
+и оставляет подходящие. Строка <code>Filter</code> показывает условие отбора.</p>
+<p>Точнее, сервер читает страницы. Таблица хранится на диске страницами по 8 КБ,
+в каждую помещаются десятки строк, и сервер всегда читает страницу целиком,
+даже если из неё нужна одна строка. Ту же единицу называют ещё блоком.</p>
+<p>Чтение всей таблицы звучит плохо, но это не всегда так. Прочитать сто строк
+подряд дешевле, чем сходить в индекс сто раз, а потом ещё сто раз в таблицу:
+каждый такой поход — чтение страницы вразбивку, а его сервер по умолчанию
+считает вчетверо дороже чтения подряд. <strong>На маленьких таблицах и при выборке
+большой доли строк последовательное чтение — правильный выбор</strong>, и планировщик
+делает его осознанно.</p>
+<p>В тикете индекс построен вообще не на той таблице: панель читает телеметрию,
+а индекс создан на <code>deliveries.courier_id</code>, и план запроса панели от него
+измениться не мог. Подходит он запросам к доставкам курьеров, но и из них
+помогает не всякому. Возьмём все доставки, которые везли курьеры, а не дроны:</p>
+<pre><code class="language-sql">CREATE INDEX deliveries_courier_id_idx ON deliveries (courier_id);
+
+EXPLAIN SELECT delivery_id, status, distance_km
+FROM deliveries
+WHERE courier_id IS NOT NULL;</code></pre>
+<pre><code class="language-text">Seq Scan on deliveries  (cost=0.00..8.01 rows=56 width=14)
+  Filter: (courier_id IS NOT NULL)</code></pre>
+<p>Условие индексу по силам — B-дерево умеет искать и <code>IS NOT NULL</code>, — но сервер
+его не берёт, и он прав. Курьерских доставок 56 из 401, и лежат они на всех
+четырёх страницах таблицы. Через индекс сервер пришёл бы к тем же четырём
+страницам, только сначала прочитал бы сам индекс, а потом переходил бы
+к страницам вразбивку. Этот план и меняет форму на сервере из оговорки
+раздела <a class="xref" href="#431-explain-%D1%87%D1%82%D0%BE-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BE%D0%B1%D0%B8%D1%80%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C">4.3.1</a>, где чтение вразбивку оценено заметно дешевле заводского: когда
+оно стоит почти как чтение подряд, дешевле выходит <code>Index Scan</code>.</p>
+<p>Отсюда первое правило узла: <strong>индекс не ускоряет запрос сам по себе</strong>. Он даёт
+планировщику вариант, а решение остаётся за оценкой стоимости. То же
+с первым примером узла: индекс по <code>status</code> у <code>drones</code> есть, но все шестнадцать
+дронов лежат на одной странице, и прочитать её подряд дешевле, чем сначала
+индекс, а потом ту же страницу.</p>
+<h2 id="433-index-scan-обращение-через-индекс">4.3.3 Index Scan: обращение через индекс</h2>
+<p>По умолчанию индекс — это B-дерево: сбалансированное дерево, где поиск нужного
+значения занимает несколько шагов вместо перебора.</p>
+<p>Часть индексов появляется без <code>CREATE INDEX</code>: <code>PRIMARY KEY</code> и <code>UNIQUE</code> сервер
+проверяет по уникальному индексу, который строит вместе с ограничением.
+Поэтому в выводе <code>\d supply_orders</code> в разделе <a class="xref" href="../3-write/3.4-constraints.html#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a> они стояли под заголовком
+<code>Indexes:</code>. Новое значение сервер ищет в этом индексе, а не перебором таблицы.</p>
+<p>Для <code>REFERENCES</code> сервер индекса не строит. Внешний ключ проверяется по индексу
+родителя — его первичному ключу, — а колонку ссылки в дочерней таблице сервер
+оставляет как есть. Во что это обходится при удалении родителя и при
+соединении двух таблиц, показывает раздел <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>.</p>
+<p>В таблице телеметрии 12 000 строк на трёхстах страницах, и там картина другая:</p>
+<pre><code class="language-sql">EXPLAIN SELECT * FROM drone_telemetry
+WHERE recorded_at &gt;= TIMESTAMPTZ '2026-08-18 07:00:00+03'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-18 07:10:00+03';</code></pre>
+<pre><code class="language-text">Index Scan using drone_telemetry_recorded_at_idx on drone_telemetry  (cost=0.29..19.69 rows=9 width=170)
+  Index Cond: ((recorded_at &gt;= '2026-08-18 04:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-18 04:10:00+00'::timestamp with time zone))</code></pre>
+<p>Вместо <code>Filter</code> здесь <code>Index Cond</code> — и это важное различие. <code>Filter</code> означает,
+что строку прочитали и потом отбросили. <code>Index Cond</code> означает, что до неё даже
+не дошли: индекс сразу указал нужный диапазон.</p>
+<p>Обратите внимание, что в условии стоит <code>+00</code>, хотя мы писали <code>+03</code>. Сервер
+привёл момент к часовому поясу сеанса — то самое поведение <code>timestamptz</code>,
+которое разбирается в узле <a class="xref" href="../2-sql/2.4-dates.html">2.4</a> части «Сложные запросы». Правая граница окна
+строгая: замер ровно в 07:10 относится уже к следующим десяти минутам.</p>
+<p>Первая часть тикета проясняется: индекс по <code>recorded_at</code> у <code>drone_telemetry</code>
+уже есть, и десятиминутное окно через него находится сразу. Но панель
+спрашивает замеры одного дрона, к диапазону добавляется равенство
+по <code>drone_id</code>, и такому запросу лучше подойдёт другой индекс (раздел <a class="xref" href="#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a>).</p>
+<h3 id="первые-n-строк-order-by--limit">Первые N строк: ORDER BY … LIMIT</h3>
+<p>Записи B-дерева лежат по порядку значений, и этим порядком сервер пользуется
+не только для поиска. Пять самых дорогих заказов: индекса по сумме нет, и
+сервер читает все заказы, а оставляет из них пять.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT order_id, total_amount FROM orders
+ORDER BY total_amount DESC
+LIMIT 5;</code></pre>
+<pre><code class="language-text">Limit  (cost=16.68..16.69 rows=5 width=10) (actual time=0.085..0.086 rows=5.00 loops=1)
+  -&gt;  Sort  (cost=16.68..17.78 rows=439 width=10) (actual time=0.084..0.085 rows=5.00 loops=1)
+        Sort Key: total_amount DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        -&gt;  Seq Scan on orders  (cost=0.00..9.39 rows=439 width=10) (actual time=0.006..0.032 rows=439.00 loops=1)
+Planning Time: 0.152 ms
+Execution Time: 0.093 ms</code></pre>
+<p>Узел <code>Sort</code> получил от <code>Seq Scan</code> все 439 строк (<code>rows=439.00</code>), а <code>Limit</code>
+забрал у него пять. Строка <code>Sort Method: top-N heapsort</code> говорит, что
+сортировал сервер экономно — держал в памяти только пять лучших строк, — но
+прочитать пришлось всю таблицу.</p>
+<p>Пять последних заказов — другое дело: по моменту размещения индекс в схеме
+есть, <code>orders_placed_at_idx</code>.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT order_id, placed_at FROM orders
+ORDER BY placed_at DESC
+LIMIT 5;</code></pre>
+<pre><code class="language-text">Limit  (cost=0.27..0.67 rows=5 width=12) (actual time=0.005..0.007 rows=5.00 loops=1)
+  -&gt;  Index Scan Backward using orders_placed_at_idx on orders  (cost=0.27..35.61 rows=439 width=12) (actual time=0.005..0.006 rows=5.00 loops=1)
+        Index Searches: 1
+Planning Time: 0.037 ms
+Execution Time: 0.012 ms</code></pre>
+<p>Сортировки нет: <code>Index Scan Backward</code> идёт по индексу с конца, от самых
+поздних заказов к ранним, и отдаёт строки уже в нужном порядке. <code>Limit</code> взял
+пять и остановил чтение: у сканирования факт <code>rows=5.00</code>, а не 439. Строка
+<code>Index Searches: 1</code> считает спуски в индекс от корня: спуск был один, дальше
+сервер шёл по индексу подряд. Правило
+узла <a class="xref" href="../1-core/1.1-order-limit.html">1.1</a> по-прежнему верно — <code>LIMIT</code> отрезает строки после упорядочения,
+просто упорядочение досталось из индекса. Так устроены «последние N событий»
+и постраничный вывод, и индекс по колонке сортировки им нужен не меньше, чем
+поиску.</p>
+<h2 id="434-bitmap-scan-середина-между-двумя">4.3.4 Bitmap Scan: середина между двумя</h2>
+<p>Когда строк ожидается много, но не большинство, сервер выбирает третий способ:</p>
+<pre><code class="language-sql">EXPLAIN SELECT * FROM drone_telemetry WHERE drone_id = 7;</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on drone_telemetry  (cost=14.10..323.47 rows=750 width=170)
+  Recheck Cond: (drone_id = 7)
+  -&gt;  Bitmap Index Scan on drone_telemetry_drone_id_idx  (cost=0.00..13.91 rows=750 width=0)
+        Index Cond: (drone_id = 7)</code></pre>
+<p>Здесь два узла. Нижний, <code>Bitmap Index Scan</code>, проходит по индексу и строит карту:
+на каких страницах и какие именно строки нужны. Если карта не помещается
+в отведённую ей память, сервер огрубляет её до целых страниц. Верхний,
+<code>Bitmap Heap Scan</code>, читает эти страницы <strong>по порядку</strong>, каждую один раз.</p>
+<p>Стрелка <code>-&gt;</code> показывает вложенность: нижний узел выполняется первым и отдаёт
+результат верхнему.</p>
+<p>На рисунке 1 — тот же индекс <code>drone_telemetry_drone_id_idx</code>. Сервер спускается
+от корня к листу, а в листе лежат ссылки на строки таблицы; ссылки одного дрона
+B-дерево хранит в порядке страниц. Разница двух путей видна, когда нужны строки
+нескольких значений, на рисунке — трёх дронов. <code>Index Scan</code> идёт по ссылкам одна
+за другой, лист за листом: со страниц одного дрона переходит к страницам
+следующего и возвращается к уже прочитанным. <code>Bitmap Heap Scan</code> сначала собирает
+ссылки всех трёх листов в одну карту и читает каждую страницу один раз, по
+порядку.</p>
+<figure><a href="../img/indexes-explain-btree.svg"><img src="../img/indexes-explain-btree.svg" alt="Индекс по номеру дрона деревом: корень, внутренний уровень, листья трёх дронов со ссылками на страницы таблицы; Index Scan идёт по страницам в порядке ссылок, Bitmap Heap Scan — по карте"></a><figcaption>Рисунок 1. B-дерево индекса и два пути к страницам таблицы: по ссылке за ссылкой и по карте страниц.</figcaption></figure>
+<p>Три способа доступа и когда каждый уместен:</p>
+<table>
+<thead>
+<tr><th>узел плана</th><th>когда выбирается</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Seq Scan</code></td><td>таблица мала или нужна большая доля строк</td></tr>
+<tr><td><code>Index Scan</code></td><td>нужно мало строк или нужен порядок индекса</td></tr>
+<tr><td><code>Bitmap Heap Scan</code></td><td>строк больше, и они разбросаны по страницам: страницы читаются по порядку</td></tr>
+</tbody>
+</table>
+<h2 id="435-как-заставить-сервер-показать-другой-план">4.3.5 Как заставить сервер показать другой план</h2>
+<p>Иногда надо убедиться, что индекс вообще работоспособен, хотя планировщик его
+не выбирает. Для этого есть переключатели:</p>
+<pre><code class="language-sql">SET enable_seqscan = off;
+
+EXPLAIN SELECT * FROM neuromodules WHERE price &gt; 100000;</code></pre>
+<pre><code class="language-text">Index Scan using neuromodules_price_idx on neuromodules  (cost=0.14..8.24 rows=6 width=69)
+  Index Cond: (price &gt; '100000'::numeric)</code></pre>
+<p>Тот же запрос, что дал бы <code>Seq Scan</code> на 24 строках, теперь идёт через индекс.</p>
+<p><strong>Это инструмент диагностики, а не оптимизации.</strong> <code>enable_seqscan = off</code> не
+запрещает последовательное чтение, а помечает его как отключённый способ:
+планировщик берёт план с наименьшим числом отключённых узлов, а стоимость
+сравнивает только между планами с одинаковым их числом. Если другого пути
+к таблице нет, <code>Seq Scan</code> всё равно будет выбран — в плане появится строка
+<code>Disabled: true</code>, а его стоимость останется обычной.
+В рабочем коде такие переключатели не ставят: они лечат симптом, а причина
+обычно в устаревшей статистике или в неудачно написанном условии.</p>
+<p>Вернуть как было:</p>
+<pre><code class="language-sql">SET enable_seqscan = on;</code></pre>
+<h2 id="436-составные-индексы-порядок-колонок-решает">4.3.6 Составные индексы: порядок колонок решает</h2>
+<p>Вернёмся к запросу панели из тикета: замеры дрона 7 за десять минут. Теперь
+его можно не только спланировать, но и измерить:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM drone_telemetry
+WHERE drone_id = 7
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 07:00:00+03'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-18 07:10:00+03';</code></pre>
+<pre><code class="language-text">Index Scan using drone_telemetry_recorded_at_idx on drone_telemetry  (cost=0.29..19.71 rows=1 width=170) (actual time=0.017..0.017 rows=0.00 loops=1)
+  Index Cond: ((recorded_at &gt;= '2026-08-18 04:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-18 04:10:00+00'::timestamp with time zone))
+  Filter: (drone_id = 7)
+  Rows Removed by Filter: 9
+  Index Searches: 1
+Planning Time: 0.028 ms
+Execution Time: 0.021 ms</code></pre>
+<p>Индекс по времени нашёл окно, но в окне лежат замеры всех дронов. Каждый
+из них сервер достаёт из таблицы только затем, чтобы сверить номер дрона
+и выбросить чужой: это и означает строка <code>Filter</code> под <code>Index Cond</code>. Факт
+говорит то же: <code>Rows Removed by Filter: 9</code> — девять замеров окна прочитаны
+и выброшены, а дрону 7 не подошёл ни один (<code>rows=0.00</code>). Чем больше дронов
+в парке, тем больше чужих замеров в каждом окне и тем больше таких напрасных
+чтений.</p>
+<p>Индекс может охватывать несколько колонок:</p>
+<pre><code class="language-sql">CREATE INDEX drone_telemetry_drone_time_idx
+    ON drone_telemetry (drone_id, recorded_at);</code></pre>
+<p>Такой индекс работает для условий по <code>drone_id</code>, а также по <code>drone_id</code>
+и <code>recorded_at</code> вместе.</p>
+<p>Причина в устройстве B-дерева: записи отсортированы сначала по первой колонке,
+потом по второй. Это как телефонный справочник, отсортированный по фамилии,
+затем по имени: найти всех Ивановых легко, найти всех Петров — нет, они
+разбросаны по всей книге.</p>
+<p>Поэтому для условия по одному <code>recorded_at</code> он годится плохо: нужный диапазон
+приходится искать заново под каждым значением <code>drone_id</code>, каждый раз спускаясь
+от корня дерева. Такой поиск называется skip scan. Планировщик берёт его, когда
+значений первой колонки немного, а более дешёвого пути нет. У нас есть индекс
+по одному <code>recorded_at</code>, и выбран будет он; не будь его, шестнадцать дронов —
+как раз случай для skip scan. Сколько спусков он делает на деле, показывает
+узел <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a> части «Администрирование».</p>
+<p>Правило: <strong>колонка, по которой задают равенство, идёт раньше той, по которой
+задают диапазон</strong>. Избирательность сама по себе порядок не определяет:
+в нашем индексе <code>drone_id</code> (16 различных значений) стоит раньше <code>recorded_at</code>
+(12 000 значений) именно потому, что по дрону ищут равенством, а по времени —
+диапазоном.</p>
+<p>Это и есть индекс под запрос панели: равенство по <code>drone_id</code> и диапазон
+по <code>recorded_at</code> — один отрезок составного индекса. Тот же замер теперь:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM drone_telemetry
+WHERE drone_id = 7
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 07:00:00+03'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-18 07:10:00+03';</code></pre>
+<pre><code class="language-text">Index Scan using drone_telemetry_drone_time_idx on drone_telemetry  (cost=0.29..8.31 rows=1 width=170) (actual time=0.011..0.012 rows=0.00 loops=1)
+  Index Cond: ((drone_id = 7) AND (recorded_at &gt;= '2026-08-18 04:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-18 04:10:00+00'::timestamp with time zone))
+  Index Searches: 1
+Planning Time: 0.064 ms
+Execution Time: 0.016 ms</code></pre>
+<p>Строки <code>Filter</code> больше нет, а с ней и <code>Rows Removed by Filter</code>: оба условия
+встали в <code>Index Cond</code>, и сервер спускается по индексу сразу к замерам
+седьмого дрона внутри окна, не трогая чужих. Оценка упала с 19.71 до 8.31,
+но довод теперь не в оценке, а в факте: девять напрасных чтений из таблицы
+превратились в ноль.</p>
+<p>Отсюда и секунды из тикета. У нас в парке шестнадцать дронов, и в окне
+десять минут лежат девять замеров на всех. На проде дронов в сотни раз
+больше, и замеры идут чаще: в том же окне — сотни тысяч строк, и каждую
+прежний план достаёт из таблицы, чтобы выбросить. Составной индекс читает
+только участок одного дрона, и его работа от размера парка почти не зависит. По
+времени два плана здесь не различить: на девяти строках оба укладываются в сотые
+доли миллисекунды, а у вас и времена будут свои. Поэтому сравнивают строку
+<code>Rows Removed by Filter</code>: она не плавает.</p>
+<h2 id="437-частичный-индекс">4.3.7 Частичный индекс</h2>
+<p>Если запросы всегда касаются небольшой части таблицы, индексировать всё
+незачем:</p>
+<pre><code class="language-sql">CREATE INDEX drone_telemetry_low_battery_idx
+    ON drone_telemetry (drone_id)
+    WHERE battery_pct &lt; 20;
+
+EXPLAIN SELECT telemetry_id, drone_id, battery_pct
+FROM drone_telemetry
+WHERE battery_pct &lt; 20 AND drone_id = 7;</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on drone_telemetry  (cost=5.47..262.36 rows=153 width=14)
+  Recheck Cond: ((drone_id = 7) AND (battery_pct &lt; 20))
+  -&gt;  Bitmap Index Scan on drone_telemetry_low_battery_idx  (cost=0.00..5.43 rows=153 width=0)
+        Index Cond: (drone_id = 7)</code></pre>
+<p>Индекс содержит только строки с низким зарядом, 2383 из 12 000: записей в нём
+впятеро меньше, чем в обычном индексе по <code>drone_id</code>, и обновляется он реже.
+Места он тоже занимает меньше: на нашей таблице четыре страницы против
+восемнадцати.</p>
+<p>Взять частичный индекс сервер может, только если <strong>из условия запроса следует
+условие индекса</strong>: всякая строка, которую ищет запрос, обязана в индексе быть.
+Запрос с <code>battery_pct &lt; 10</code> этот индекс возьмёт — всё, что меньше 10, меньше
+и 20, а строки с зарядом от 10 до 19 отсеет строка <code>Filter</code> над индексом.
+Запрос с <code>battery_pct &lt; 30</code> — не возьмёт: строк с зарядом от 20 до 29 в индексе
+нет, и ответ по нему вышел бы неполным.</p>
+<p>Посмотрите внимательно на две нижние строки плана. В <code>Index Cond</code> осталось
+только <code>drone_id = 7</code>, хотя в запросе условий два. Второе, <code>battery_pct &lt; 20</code>,
+искать не нужно вовсе: оно вшито в сам индекс, и всё, что в нём лежит, ему уже
+удовлетворяет. В <code>Recheck Cond</code> оба условия остаются: эту проверку <code>Bitmap Heap Scan</code> выполняет, только если карта огрублена до целых страниц и строки
+на странице приходится перебирать.</p>
+<h2 id="438-другие-типы-индексов">4.3.8 Другие типы индексов</h2>
+<p>B-дерево покрывает почти всё, но не всё:</p>
+<table>
+<thead>
+<tr><th>тип</th><th>для чего</th></tr>
+</thead>
+<tbody>
+<tr><td>B-tree</td><td>по умолчанию: равенство, диапазоны, сортировка</td></tr>
+<tr><td>GIN</td><td>«много значений в одном поле»: документы, массивы, поиск по словам</td></tr>
+<tr><td>GiST</td><td>геометрия, пересечение диапазонов</td></tr>
+<tr><td>BRIN</td><td>огромные таблицы, где данные физически упорядочены по колонке</td></tr>
+<tr><td>Hash</td><td>только строгое равенство, узкая ниша</td></tr>
+</tbody>
+</table>
+<p>Тип задаётся так:</p>
+<pre><code class="language-sql">CREATE INDEX events_payload_gin_idx ON events USING gin (payload);
+DROP INDEX events_payload_gin_idx;</code></pre>
+<p>Такой индекс нужен для поиска внутри <code>payload</code> — по ключам и значениям
+документа, а не по колонке целиком. Условие на обычную колонку, вроде
+<code>event_type = 'purchase'</code>, он не ускорит: для такого в схеме есть обычный
+B-tree <code>events_event_type_idx</code>. Сами полуструктурированные данные, документы
+и массивы, разбирает узел <a class="xref" href="../6-data/6.2-jsonb-arrays.html">6.2</a> части «Инженерия данных». Здесь индекс нужен был
+только затем, чтобы показать, как задают тип, и блок сам удалил его: ни плану,
+ни задачам этого узла он не понадобится.</p>
+<h2 id="439-цена-индекса">4.3.9 Цена индекса</h2>
+<p>Индексы не бесплатны, и это вторая половина решения тикета — разработчик
+добавил индекс, который ничего не ускорил, зато замедлил запись.</p>
+<p>Каждый индекс <strong>обновляется при каждой записи</strong> в таблицу. Пять индексов
+означают, что один <code>INSERT</code> меняет шесть структур вместо одной. Индексы
+занимают место, иногда сопоставимое с самой таблицей, и требуют обслуживания.</p>
+<p>Отсюда рабочие правила:</p>
+<ul>
+<li>индекс нужен под конкретный запрос, а не «на всякий случай»;</li>
+<li>прежде чем создавать — посмотрите план и убедитесь, что дело в доступе;</li>
+<li>после создания — посмотрите план снова и убедитесь, что индекс взяли;</li>
+<li>неиспользуемые индексы надо находить и удалять; как — в узле <a class="xref" href="../8-admin/8.8-dba-dashboard.html">8.8</a> части
+«Администрирование» (представление <code>pg_stat_user_indexes</code>);</li>
+<li>на таблицах, которые пишут чаще, чем читают, лишний индекс вреден.</li>
+</ul>
+<h2 id="4310-почему-индекс-не-взяли">4.3.10 Почему индекс не взяли</h2>
+<p>Индекс есть, а в плане <code>Seq Scan</code>. Причин бывает две, и путать их нельзя.
+Первая разобрана в разделе <a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a>: индексом воспользоваться можно, но чтение
+подряд дешевле — таблица мала или запрос забирает большую её долю. Здесь
+чинить нечего. Вторая: индексом воспользоваться <strong>нельзя</strong>, потому что
+условие записано так, что сервер не узнаёт в нём проиндексированное значение.
+Это ошибка запроса, и её исправляют. Ниже — частые случаи второго рода
+и один родственный им.</p>
+<h3 id="функция-над-колонкой">Функция над колонкой</h3>
+<p>Адрес почты у клиента уникален, и сервер проверяет это по индексу
+<code>clients_email_key</code>, который построил вместе с ограничением <code>UNIQUE</code>
+(раздел <a class="xref" href="#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a>). Поиск по точному адресу этот индекс берёт:</p>
+<pre><code class="language-sql">EXPLAIN SELECT client_id, display_name FROM clients
+WHERE email = 'b.orlov@meridian.example';</code></pre>
+<pre><code class="language-text">Index Scan using clients_email_key on clients  (cost=0.27..8.29 rows=1 width=30)
+  Index Cond: (email = 'b.orlov@meridian.example'::text)</code></pre>
+<p>Служба поддержки ищет клиента по адресу, который он продиктовал, а диктуют
+и с заглавными буквами. Поэтому адреса сравнивают в нижнем регистре:</p>
+<pre><code class="language-sql">EXPLAIN SELECT client_id, display_name FROM clients
+WHERE lower(email) = 'b.orlov@meridian.example';</code></pre>
+<pre><code class="language-text">Seq Scan on clients  (cost=0.00..10.50 rows=2 width=30)
+  Filter: (lower(email) = 'b.orlov@meridian.example'::text)</code></pre>
+<p>Индекс тот же, а взять его нельзя. В индексе лежат значения <code>email</code>,
+а условие спрашивает про <code>lower(email)</code> — про другое значение, которое
+сервер получит, только вычислив функцию для каждой строки. Индекс по колонке
+не годится для условия, в котором над колонкой что-то вычисляют.</p>
+<p>Выхода два. Если можно, вычисление переносят на другую сторону сравнения,
+к константе, — так в следующем случае. Если нельзя, как здесь, индексируют
+само выражение:</p>
+<pre><code class="language-sql">CREATE INDEX clients_email_lower_idx ON clients (lower(email));
+
+EXPLAIN SELECT client_id, display_name FROM clients
+WHERE lower(email) = 'b.orlov@meridian.example';</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on clients  (cost=4.29..8.85 rows=2 width=30)
+  Recheck Cond: (lower(email) = 'b.orlov@meridian.example'::text)
+  -&gt;  Bitmap Index Scan on clients_email_lower_idx  (cost=0.00..4.29 rows=2 width=0)
+        Index Cond: (lower(email) = 'b.orlov@meridian.example'::text)</code></pre>
+<p>Это <strong>индекс по выражению</strong>: в нём лежат готовые значения <code>lower(email)</code>,
+и условие запроса совпало с ними знак в знак. Оценка <code>rows=2</code> при одном таком
+адресе — догадка. Как распределены значения выражения, сервер ещё не видел
+и берёт долю по умолчанию: полпроцента таблицы, полторы строки из трёхсот,
+округлённые до двух. Статистику по выражению собирает команда <code>ANALYZE</code> — её
+разбирает узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование».</p>
+<h3 id="приведение-типа">Приведение типа</h3>
+<p>«Заказы за 15 июня» часто пишут приведением момента к дате:</p>
+<pre><code class="language-sql">EXPLAIN SELECT order_id, status, total_amount FROM orders
+WHERE placed_at::date = DATE '2026-06-15';</code></pre>
+<pre><code class="language-text">Seq Scan on orders  (cost=0.00..11.59 rows=2 width=14)
+  Filter: ((placed_at)::date = '2026-06-15'::date)</code></pre>
+<p>Индекс <code>orders_placed_at_idx</code> в схеме есть, но хранит он моменты, а условие
+спрашивает про дату — то же вычисление над колонкой, только записанное
+приведением типа. Сутки — это диапазон моментов, и записать их можно
+диапазоном по самой колонке:</p>
+<pre><code class="language-sql">EXPLAIN SELECT order_id, status, total_amount FROM orders
+WHERE placed_at &gt;= TIMESTAMPTZ '2026-06-15 00:00:00+00'
+  AND placed_at &lt;  TIMESTAMPTZ '2026-06-16 00:00:00+00';</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on orders  (cost=4.30..9.38 rows=3 width=14)
+  Recheck Cond: ((placed_at &gt;= '2026-06-15 00:00:00+00'::timestamp with time zone) AND (placed_at &lt; '2026-06-16 00:00:00+00'::timestamp with time zone))
+  -&gt;  Bitmap Index Scan on orders_placed_at_idx  (cost=0.00..4.30 rows=3 width=0)
+        Index Cond: ((placed_at &gt;= '2026-06-15 00:00:00+00'::timestamp with time zone) AND (placed_at &lt; '2026-06-16 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Колонка в условии стоит голой, вычисление ушло в константы, и индекс снова
+в деле. Правая граница строгая: момент <code>2026-06-16 00:00:00</code> — это уже
+следующие сутки. Границы взяты в UTC: в этом поясе работает сеанс, и в нём
+же приведение <code>::date</code> считает дату (узел <a class="xref" href="../2-sql/2.4-dates.html">2.4</a> части «Сложные запросы»).
+Индекс по самому выражению <code>placed_at::date</code> сервер построить откажется —
+почему, разобрано в разделе <a class="xref" href="#4313-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.3.13</a>.</p>
+<h3 id="процент-в-начале-шаблона">Процент в начале шаблона</h3>
+<pre><code class="language-sql">EXPLAIN SELECT client_id, email FROM clients
+WHERE email LIKE '%orlov%';</code></pre>
+<pre><code class="language-text">Seq Scan on clients  (cost=0.00..9.75 rows=1 width=34)
+  Filter: (email ~~ '%orlov%'::text)</code></pre>
+<p><code>LIKE</code> в плане записан оператором <code>~~</code>. B-дерево упорядочено по началу
+значения, как словарь по первым буквам. Шаблон, который начинается с <code>%</code>,
+начала не знает, и искать в словаре не с чего: подходящий адрес может стоять
+где угодно. Поэтому такой поиск читает таблицу подряд, какие бы B-деревья
+на ней ни были построены. Искать слова внутри текста по индексу умеет
+полнотекстовый поиск со своим типом индекса — его разбирает узел <a class="xref" href="../6-data/6.4-text-search.html">6.4</a> части
+«Инженерия данных».</p>
+<p>У шаблона с известным началом, <code>'b.orlov%'</code>, искать в словаре есть с чего, но и
+он обычное B-дерево не возьмёт, если строки в базе сравниваются не по правилам
+«C». Наша база работает по правилам <code>en_US.utf8</code>, по ним построен и
+<code>clients_email_key</code>, и в ней <code>LIKE 'b.orlov%'</code> тоже читает таблицу подряд. Для
+поиска по началу строки строят отдельный индекс с классом операторов
+<code>text_pattern_ops</code>: он сравнивает строки знак за знаком, как того требует
+<code>LIKE</code>.</p>
+<h3 id="условие-через-or">Условие через OR</h3>
+<p>Диспетчер разбирает происшествие: ему нужны все замеры за десять минут после
+07:00 по Москве и вдобавок все замеры на высоте больше 149 метров, когда бы они
+ни случились:</p>
+<pre><code class="language-sql">EXPLAIN SELECT recorded_at, drone_id, altitude_m FROM drone_telemetry
+WHERE (recorded_at &gt;= TIMESTAMPTZ '2026-08-18 07:00:00+03'
+   AND recorded_at &lt;  TIMESTAMPTZ '2026-08-18 07:10:00+03')
+   OR altitude_m &gt; 149;</code></pre>
+<pre><code class="language-text">Seq Scan on drone_telemetry  (cost=0.00..510.00 rows=140 width=17)
+  Filter: (((recorded_at &gt;= '2026-08-18 04:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-18 04:10:00+00'::timestamp with time zone)) OR (altitude_m &gt; '149'::numeric))</code></pre>
+<p>Индекс по времени есть, а таблица читается подряд. Строка подходит, если верна
+любая из двух частей условия, и для каждой части нужен свой путь к строкам. Окно
+по времени индекс найдёт, а высоты нет ни в одном индексе: замеры выше 149
+метров можно найти, только прочитав всю таблицу. А раз её всё равно читать
+целиком, индекс по времени ничего не сэкономит. Одна часть <code>OR</code> без индекса
+оставляет без индекса всё условие. Дадим индекс и второй части:</p>
+<pre><code class="language-sql">CREATE INDEX drone_telemetry_altitude_idx ON drone_telemetry (altitude_m);
+
+EXPLAIN SELECT recorded_at, drone_id, altitude_m FROM drone_telemetry
+WHERE (recorded_at &gt;= TIMESTAMPTZ '2026-08-18 07:00:00+03'
+   AND recorded_at &lt;  TIMESTAMPTZ '2026-08-18 07:10:00+03')
+   OR altitude_m &gt; 149;</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on drone_telemetry  (cost=9.83..269.38 rows=155 width=17)
+  Recheck Cond: (((recorded_at &gt;= '2026-08-18 04:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-18 04:10:00+00'::timestamp with time zone)) OR (altitude_m &gt; '149'::numeric))
+  -&gt;  BitmapOr  (cost=9.83..9.83 rows=155 width=0)
+        -&gt;  Bitmap Index Scan on drone_telemetry_recorded_at_idx  (cost=0.00..4.38 rows=9 width=0)
+              Index Cond: ((recorded_at &gt;= '2026-08-18 04:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-18 04:10:00+00'::timestamp with time zone))
+        -&gt;  Bitmap Index Scan on drone_telemetry_altitude_idx  (cost=0.00..5.38 rows=146 width=0)
+              Index Cond: (altitude_m &gt; '149'::numeric)</code></pre>
+<p>Теперь путь через индекс есть у каждой части, и сервер собирает карту страниц из
+двух: узел <code>BitmapOr</code> объединяет карты двух <code>Bitmap Index Scan</code> (раздел <a class="xref" href="#434-bitmap-scan-%D1%81%D0%B5%D1%80%D0%B5%D0%B4%D0%B8%D0%BD%D0%B0-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D0%B4%D0%B2%D1%83%D0%BC%D1%8F">4.3.4</a>),
+и по общей карте читаются только нужные страницы. Это не бесплатно — индексов
+читается два, — и если части условия вместе забирают большую долю таблицы,
+сервер и с индексами выберет <code>Seq Scan</code>.</p>
+<h3 id="покрывающий-индекс">Покрывающий индекс</h3>
+<p>Родственный случай: индекс взят, а таблицу сервер всё равно читает. Отчёт
+о заряде дрона 7 за 18 августа:</p>
+<pre><code class="language-sql">EXPLAIN SELECT recorded_at, battery_pct FROM drone_telemetry
+WHERE drone_id = 7
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-19 00:00:00+00';</code></pre>
+<pre><code class="language-text">Bitmap Heap Scan on drone_telemetry  (cost=4.59..80.65 rows=24 width=10)
+  Recheck Cond: ((drone_id = 7) AND (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-19 00:00:00+00'::timestamp with time zone))
+  -&gt;  Bitmap Index Scan on drone_telemetry_drone_time_idx  (cost=0.00..4.58 rows=24 width=0)
+        Index Cond: ((drone_id = 7) AND (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-19 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Составной индекс из раздела <a class="xref" href="#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a> нашёл замеры за 4.58, а почти вся
+остальная стоимость, до 80.65, — чтение страниц таблицы: заряда в индексе
+нет, и за ним сервер идёт в таблицу. Если запросу хватает того, что лежит
+в индексе, таблица не нужна вовсе. Уберите из списка <code>battery_pct</code>:</p>
+<pre><code class="language-sql">EXPLAIN SELECT recorded_at FROM drone_telemetry
+WHERE drone_id = 7
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-19 00:00:00+00';</code></pre>
+<pre><code class="language-text">Index Only Scan using drone_telemetry_drone_time_idx on drone_telemetry  (cost=0.29..4.83 rows=24 width=8)
+  Index Cond: ((drone_id = 7) AND (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-19 00:00:00+00'::timestamp with time zone))</code></pre>
+<p><code>Index Only Scan</code> — чтение одного индекса, без таблицы. Чтобы так же отдавать
+и заряд, его кладут в индекс, не делая частью ключа, — словом <code>INCLUDE</code>:</p>
+<pre><code class="language-sql">CREATE INDEX drone_telemetry_drone_time_cov_idx
+    ON drone_telemetry (drone_id, recorded_at) INCLUDE (battery_pct);
+
+EXPLAIN SELECT recorded_at, battery_pct FROM drone_telemetry
+WHERE drone_id = 7
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-19 00:00:00+00';</code></pre>
+<pre><code class="language-text">Index Only Scan using drone_telemetry_drone_time_cov_idx on drone_telemetry  (cost=0.29..4.83 rows=24 width=10)
+  Index Cond: ((drone_id = 7) AND (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-19 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Такой индекс называют <strong>покрывающим</strong>: он покрывает все колонки запроса.
+Колонка из <code>INCLUDE</code> лежит в индексе только для чтения: условие по ней
+в <code>Index Cond</code> не встанет, и порядок записей она не меняет. Цена — размер
+(раздел <a class="xref" href="#439-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%B0">4.3.9</a>):</p>
+<pre><code class="language-sql">SELECT pg_size_pretty(pg_relation_size('drone_telemetry_drone_time_idx')) AS key_only,
+       pg_size_pretty(pg_relation_size('drone_telemetry_drone_time_cov_idx')) AS covering;</code></pre>
+<pre><code class="language-text">+----------+----------+
+| key_only | covering |
++----------+----------+
+| 384 kB   | 496 kB   |
++----------+----------+</code></pre>
+<p>Заряд в каждой записи сделал индекс почти на треть больше. И ещё одно
+условие: <code>Index Only Scan</code> обходится без таблицы, только пока сервер знает,
+что все строки на её страницах видны любому сеансу. Телеметрию после загрузки
+не меняли, и это знание у сервера есть. В таблице, куда только что писали,
+ему пришлось бы заглядывать в страницы, а поддерживает это знание очистка
+<code>VACUUM</code> — узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование».</p>
+<h3 id="мало-строк-и-устаревшая-статистика">Мало строк и устаревшая статистика</h3>
+<p>Остальные причины — уже не ошибки запроса. На маленькой таблице чтение
+подряд дешевле любого индекса (раздел <a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a>). А после большой загрузки
+сведения планировщика о том, как распределены значения, устаревают: их
+обновляет не сама вставка, а сбор статистики <code>ANALYZE</code>, и до него оценки строк
+расходятся с данными. Сервер собирает её сам, обычно через минуту-другую после
+большой записи, — так случится с архивом в задаче 9: план, снятый сразу после
+загрузки, и план, снятый через несколько минут, бывают разными. Как устроен этот
+сбор, разбирает узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование».</p>
+<h2 id="4311-индекс-на-живой-таблице-concurrently">4.3.11 Индекс на живой таблице: CONCURRENTLY</h2>
+<p>Индексы этого узла строились на таблицах, в которые никто не пишет. На рабочей
+базе так не бывает: в <code>orders</code> всё время оформляют заказы и меняют статусы.
+Маркетинг просит индекс по промокоду, чтобы считать заказы каждой акции.
+Обычный <code>CREATE INDEX</code> на всё время построения не пускает в таблицу запись:
+изменения строк ждут, пока индекс не будет готов (как сессии ждут друг друга,
+см. узел <a class="xref" href="4.2-locks-isolation.html">4.2</a>). Построение внутри транзакции растягивает ожидание до её конца.
+Ниже две сессии <code>psql</code> в двух окнах: строки <code>[A]</code> набирают в первом,
+<code>[B]</code> — во втором, сверху вниз; строка со стрелкой — пояснение, а не команда:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] CREATE INDEX orders_promo_code_idx ON orders (promo_code);
+[B] BEGIN;
+[B] UPDATE orders SET status = 'paid' WHERE order_id = 19;
+      ← B висит: индекс уже построен, но таблицу A держит до конца транзакции
+[A] COMMIT;
+[B] UPDATE 1
+      ← B ожила, когда A зафиксировала транзакцию
+[B] ROLLBACK;
+[A] DROP INDEX orders_promo_code_idx;</code></pre>
+<p>Сессия A не меняла ни одной строки, а B всё равно ждала: построение держит
+не строки, а всю таблицу. На таблице в миллионы строк индекс строится
+минутами, и все эти минуты новые заказы не оформляются. B откатила свою
+запись, чтобы заказ 19 остался в прежнем статусе, а A удалила индекс:
+следующая расшифровка построит его иначе.</p>
+<p>Слово <code>CONCURRENTLY</code> строит индекс, не останавливая запись. Платит оно
+временем: сервер ждёт, пока завершатся транзакции, которые пишут в таблицу,
+и проходит её дважды, — но чтение и запись строк при этом не задерживает:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] UPDATE orders SET status = 'paid' WHERE order_id = 19;
+[B] CREATE INDEX CONCURRENTLY orders_promo_code_idx ON orders (promo_code);
+      ← B ждёт: транзакция A пишет в orders
+[A] UPDATE orders SET status = 'paid' WHERE order_id = 39;
+[A] UPDATE 1
+      ← A пишет дальше и не ждёт
+[A] ROLLBACK;
+[B] CREATE INDEX
+      ← построение закончилось, когда транзакция A завершилась
+[B] DROP INDEX CONCURRENTLY orders_promo_code_idx;</code></pre>
+<p>Ждёт теперь не запись, а построение. Транзакция A начала писать раньше, чем
+появился индекс, и о нём не знает: её изменения в индекс не попали бы. Поэтому B
+дожидается конца A и только потом читает таблицу. Пока B ждала, A записала ещё
+одну строку, и эта запись прошла без ожидания. Индекс готов, когда команда
+вернула <code>CREATE INDEX</code>. Удаляют такой индекс тоже без остановки запросов
+к таблице — <code>DROP INDEX CONCURRENTLY</code>. Построение ждёт и долгих транзакций базы,
+даже читавших другие таблицы; кто их держит, показывает узел <a class="xref" href="../8-admin/8.3-diagnostics.html">8.3</a> части
+«Администрирование».</p>
+<p>У <code>CONCURRENTLY</code> два ограничения, и оба сервер называет сам. Первое: внутри
+транзакции это слово не работает.</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+meridian=*# CREATE INDEX CONCURRENTLY orders_promo_code_idx ON orders (promo_code);
+ERROR:  25001: CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+meridian=!# ROLLBACK;
+ROLLBACK</code></pre>
+<p>Тот же код <code>25001</code>, что у <code>CREATE DATABASE</code> в разделе <a class="xref" href="4.1-transactions.html#416-%D0%BF%D1%80%D0%B0%D0%BA%D1%82%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">4.1.6</a>. Построению нужно
+несколько собственных транзакций, которые оно фиксирует по ходу работы, а внутри
+чужой их не открыть. Поэтому миграции, которые выполняют все свои команды в
+одной транзакции, строят такие индексы отдельным шагом.</p>
+<p>Второе: сорвавшееся построение оставляет индекс после себя. Маркетинг хочет
+правило «промокод — один раз на клиента» и строит под него уникальный индекс,
+тоже без остановки записи:</p>
+<pre><code class="language-sql">CREATE UNIQUE INDEX CONCURRENTLY orders_client_promo_uq
+    ON orders (client_id, promo_code);</code></pre>
+<pre><code class="language-text">ERROR:  23505: could not create unique index "orders_client_promo_uq"
+DETAIL:  Key (client_id, promo_code)=(16, MERIDIAN10) is duplicated.</code></pre>
+<p>Правило в данных уже нарушено: клиент 16 дважды заказал с промокодом
+<code>MERIDIAN10</code>. Обычный <code>CREATE UNIQUE INDEX</code> на этой ошибке не оставил бы ничего,
+его отмена была бы полной. <code>CONCURRENTLY</code> успел зафиксировать запись об индексе
+в каталоге до того, как наткнулся на дубль, и она осталась. Каталог <code>pg_index</code>
+хранит по строке на каждый индекс: <code>indexrelid</code> — номер самого индекса,
+<code>indrelid</code> — номер его таблицы. Приведение <code>::regclass</code> печатает такой номер
+именем, а <code>'orders'::regclass</code> даёт номер таблицы по её имени. Признак
+<code>indisvalid</code> говорит, годен ли индекс к работе, а <code>indisready</code> — обновляет ли
+его сервер при записи в таблицу:</p>
+<pre><code class="language-sql">SELECT indexrelid::regclass AS index_name, indisready, indisvalid
+FROM pg_index
+WHERE indrelid = 'orders'::regclass AND NOT indisvalid;</code></pre>
+<pre><code class="language-text">+------------------------+------------+------------+
+|       index_name       | indisready | indisvalid |
++------------------------+------------+------------+
+| orders_client_promo_uq | f          | f          |
++------------------------+------------+------------+</code></pre>
+<p>Индекс недействителен: планировщик его не берёт, но имя он занимает, а в выводе
+<code>\d orders</code> у него стоит пометка <code>INVALID</code>. Здесь построение сорвалось на первом
+проходе по таблице, и <code>indisready</code> тоже ложный. Сорвись оно позже — по
+тайм-ауту, по отмене, на дубле, записанном уже во время построения, — и
+недействительный индекс окажется готов к записи: сервер обновляет его при каждом
+изменении строк, а уникальный такой индекс уже отказывает дублям с <code>23505</code> от
+своего имени. Поэтому смотрят оба признака, а недостроенный индекс удаляют
+сразу. Самая коварная ошибка здесь — повторить построение «на всякий случай» с
+оговоркой <code>IF NOT EXISTS</code>:</p>
+<pre><code class="language-sql">CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS orders_client_promo_uq
+    ON orders (client_id, promo_code);</code></pre>
+<pre><code class="language-text">NOTICE:  42P07: relation "orders_client_promo_uq" already exists, skipping</code></pre>
+<p>Сервер увидел имя в каталоге и ничего не построил, а скрипт миграции, который
+не читает уведомлений, сочтёт, что индекс есть. Он и есть — недействительный.
+Поэтому после каждого построения с <code>CONCURRENTLY</code> проверяют <code>pg_index</code>,
+а недостроенное удаляют:</p>
+<pre><code class="language-sql">DROP INDEX CONCURRENTLY orders_client_promo_uq;</code></pre>
+<p>Строить заново имеет смысл, только когда данные приведены в порядок. Дубли,
+из-за которых правило не легло, находит группировка:</p>
+<pre><code class="language-sql">SELECT client_id, promo_code, count(*) AS orders
+FROM orders
+WHERE promo_code IS NOT NULL
+GROUP BY client_id, promo_code
+HAVING count(*) &gt; 1
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+------------+--------+
+| client_id | promo_code | orders |
++-----------+------------+--------+
+|        16 | MERIDIAN10 |      2 |
+|        80 | MERIDIAN10 |      2 |
++-----------+------------+--------+</code></pre>
+<p>Сервер назвал первый встреченный дубль, а их два. Какой из повторных заказов
+законен, решает маркетинг, а не база; индекс строят, когда решение принято.
+Испорченный или разросшийся индекс пересобирают тем же способом —
+<code>REINDEX INDEX CONCURRENTLY</code> строит копию рядом и подменяет ею старый, не
+останавливая записи. Сорвавшаяся пересборка тоже оставляет след —
+недействительную копию с именем <code>&lt;имя&gt;_ccnew</code>; её находит тот же запрос к
+<code>pg_index</code>, и её удаляют.</p>
+<h2 id="4312-индекс-на-внешнем-ключе">4.3.12 Индекс на внешнем ключе</h2>
+<p>Внешний ключ сервер проверяет с двух сторон. Новая строка дочерней таблицы
+ищет своего родителя — по его первичному ключу, и индекс для этого есть всегда
+(раздел <a class="xref" href="#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a>). А удаление родителя ищет его детей — по колонке ссылки
+в дочерней таблице, и индекса на ней сервер не строит. В «Меридиане» под
+ключами, которые ссылаются на заказы, индексы уже есть, поэтому разницу покажем
+на своей таблице: точки маршрута заказа, по сорок на каждый заказ.</p>
+<pre><code class="language-sql">CREATE TABLE order_track (
+    point_id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    order_id    integer NOT NULL REFERENCES orders (order_id) ON DELETE CASCADE,
+    point_no    integer NOT NULL,
+    battery_pct smallint NOT NULL
+);
+
+INSERT INTO order_track (order_id, point_no, battery_pct)
+SELECT o.order_id, g.n, 100 - g.n
+FROM orders AS o
+JOIN generate_series(1, 40) AS g(n) ON true
+ORDER BY o.order_id, g.n;
+
+ANALYZE order_track;</code></pre>
+<p>Условие <code>ON true</code> верно для любой пары строк, поэтому к каждому заказу
+приставлены все сорок номеров точек. Точки вставлены по порядку заказов, как
+их пишет настоящий журнал маршрута, и точки одного заказа лежат рядом,
+на одной-двух страницах. Последняя команда, <code>ANALYZE</code>, собирает статистику новой
+таблицы сразу: иначе сервер собрал бы её сам через минуту-другую (раздел
+<a class="xref" href="#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>), и планы у вас могли бы разойтись с напечатанными. Саму команду
+разбирает узел <a class="xref" href="../8-admin/8.2-vacuum-bloat.html">8.2</a> части «Администрирование».</p>
+<p>Индексы таблицы показывает <code>\d</code>:</p>
+<pre><code class="language-text">meridian=# \d order_track
+Indexes:
+    "order_track_pkey" PRIMARY KEY, btree (point_id)
+Foreign-key constraints:
+    "order_track_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE</code></pre>
+<p>Под <code>Indexes:</code> один индекс — первичного ключа. Ключ на <code>orders</code> есть, а индекса
+под ним нет. Точки маршрута заказов клиента 8:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT o.order_id, t.point_no, t.battery_pct
+FROM orders AS o
+JOIN order_track AS t ON t.order_id = o.order_id
+WHERE o.client_id = 8;</code></pre>
+<pre><code class="language-text">Hash Join  (cost=9.38..343.52 rows=280 width=10) (actual time=0.079..1.299 rows=280.00 loops=1)
+  Hash Cond: (t.order_id = o.order_id)
+  -&gt;  Seq Scan on order_track t  (cost=0.00..287.60 rows=17560 width=10) (actual time=0.005..0.647 rows=17560.00 loops=1)
+  -&gt;  Hash  (cost=9.29..9.29 rows=7 width=4) (actual time=0.017..0.018 rows=7.00 loops=1)
+        Buckets: 1024  Batches: 1  Memory Usage: 9kB
+        -&gt;  Bitmap Heap Scan on orders o  (cost=4.20..9.29 rows=7 width=4) (actual time=0.009..0.012 rows=7.00 loops=1)
+              Recheck Cond: (client_id = 8)
+              Heap Blocks: exact=4
+              -&gt;  Bitmap Index Scan on orders_client_id_idx  (cost=0.00..4.20 rows=7 width=0) (actual time=0.004..0.004 rows=7.00 loops=1)
+                    Index Cond: (client_id = 8)
+                    Index Searches: 1
+Planning Time: 0.207 ms
+Execution Time: 1.322 ms</code></pre>
+<p>Это соединение хешированием, <code>Hash Join</code>, и работает оно в два хода. Сначала
+сервер читает меньшую сторону — семь заказов клиента — и строит по ней в памяти
+хеш-таблицу: это узел <code>Hash</code> и всё, что под ним. Строка <code>Buckets</code> под <code>Hash</code>
+говорит, на сколько ячеек разбита хеш-таблица и сколько памяти она заняла,
+а <code>Heap Blocks</code> у <code>Bitmap Heap Scan</code> — сколько страниц таблицы он прочитал:
+семь заказов клиента лежат на четырёх. Затем сервер читает вторую сторону
+подряд и для каждой её строки ищет пару в хеш-таблице. Вторая сторона — вся
+<code>order_track</code>: у <code>Seq Scan</code> факт <code>rows=17560.00</code> ради 280 точек ответа. Найти
+точки нужного заказа иначе, чем чтением подряд, серверу нечем.</p>
+<p>Удаление заказа проверяет ключ с другой стороны. Разбор с <code>ANALYZE</code> выполняет
+команду по-настоящему, поэтому удаление разбирают внутри транзакции и тут же
+откатывают (узел <a class="xref" href="4.1-transactions.html">4.1</a>):</p>
+<pre><code class="language-sql">BEGIN;
+EXPLAIN (ANALYZE, BUFFERS OFF) DELETE FROM orders WHERE order_id = 19;
+ROLLBACK;</code></pre>
+<pre><code class="language-text">Delete on orders  (cost=0.27..8.29 rows=0 width=0) (actual time=0.083..0.084 rows=0.00 loops=1)
+  -&gt;  Index Scan using orders_pkey on orders  (cost=0.27..8.29 rows=1 width=6) (actual time=0.007..0.008 rows=1.00 loops=1)
+        Index Cond: (order_id = 19)
+        Index Searches: 1
+Planning Time: 0.042 ms
+Trigger for constraint order_items_order_id_fkey: time=0.226 calls=1
+Trigger for constraint deliveries_order_id_fkey: time=0.042 calls=1
+Trigger for constraint payments_order_id_fkey: time=0.098 calls=1
+Trigger for constraint order_track_order_id_fkey: time=0.539 calls=1
+Execution Time: 1.034 ms</code></pre>
+<p>План удаления короток: удаляемый заказ нашёл <code>Index Scan</code> по первичному ключу, а
+сам узел <code>Delete</code> строк наверх не отдаёт — без <code>RETURNING</code> отдавать нечего, —
+поэтому у него <code>rows=0.00</code>. Под планом четыре строки <code>Trigger for constraint</code>,
+по одной на каждый внешний ключ, который ссылается на <code>orders</code>. Это и есть
+проверки ключа: <code>ON DELETE CASCADE</code> ищет в каждой дочерней таблице строки
+удалённого заказа и удаляет их. У трёх таблиц схемы под ключом стоит индекс, а у
+<code>order_track</code> его нет, и её проверка — чтение всей таблицы — самая долгая из
+четырёх: <code>time=0.539</code> против <code>0.042</code>–<code>0.226</code> у соседей. По одному замеру времена
+обычно не сравнивают, но здесь разница не от разброса: соседи берут строки
+заказа по индексу, а <code>order_track</code> читают целиком. Времена у вас будут свои,
+соотношение — того же порядка; число проверок, <code>calls=1</code>, не плавает.</p>
+<p>Индекс под внешний ключ строят сами:</p>
+<pre><code class="language-sql">CREATE INDEX order_track_order_id_idx ON order_track (order_id);
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT o.order_id, t.point_no, t.battery_pct
+FROM orders AS o
+JOIN order_track AS t ON t.order_id = o.order_id
+WHERE o.client_id = 8;</code></pre>
+<pre><code class="language-text">Nested Loop  (cost=4.49..71.00 rows=280 width=10) (actual time=0.021..0.105 rows=280.00 loops=1)
+  -&gt;  Bitmap Heap Scan on orders o  (cost=4.20..9.29 rows=7 width=4) (actual time=0.012..0.015 rows=7.00 loops=1)
+        Recheck Cond: (client_id = 8)
+        Heap Blocks: exact=4
+        -&gt;  Bitmap Index Scan on orders_client_id_idx  (cost=0.00..4.20 rows=7 width=0) (actual time=0.005..0.005 rows=7.00 loops=1)
+              Index Cond: (client_id = 8)
+              Index Searches: 1
+  -&gt;  Index Scan using order_track_order_id_idx on order_track t  (cost=0.29..8.42 rows=40 width=10) (actual time=0.007..0.010 rows=40.00 loops=7)
+        Index Cond: (order_id = o.order_id)
+        Index Searches: 7
+Planning Time: 0.292 ms
+Execution Time: 0.126 ms</code></pre>
+<p>План другой — вложенный цикл, <code>Nested Loop</code>. Внешняя сторона — те же семь
+заказов, а внутренняя часть, <code>Index Scan</code> по новому индексу, выполняется
+по разу на каждый заказ: <code>loops=7</code>. У такого узла <code>rows=40.00</code> — среднее
+за один проход, а не итог: сорок точек на заказ, всего 7 × 40 = 280. Сколько
+раз сервер спускался в индекс, говорит строка <code>Index Searches: 7</code>. Всю таблицу
+он больше не читает: на каждый заказ — один спуск в индекс и одна-две страницы.
+По тому же индексу идёт теперь и проверка <code>order_track</code> при удалении заказа;
+во что она обходится без индекса на восемнадцати заказах, покажет задача 12.</p>
+<p>Какой узел соединения взять, планировщик решает по оценкам, как и способ
+доступа. Вложенный цикл хорош, когда внешних строк мало, а внутреннюю часть
+находит индекс; хеш — когда соединяются большие доли таблиц. Третий способ,
+соединение слиянием, <code>Merge Join</code>, идёт по двум сторонам, уже упорядоченным
+по ключу, — так сливают в одну две отсортированные стопки карточек. Его сервер
+берёт, когда порядок достаётся даром, например из двух индексов, а ответ и
+нужен в этом порядке:</p>
+<pre><code class="language-sql">EXPLAIN SELECT o.order_id, t.point_no
+FROM orders AS o
+JOIN order_track AS t ON t.order_id = o.order_id
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">Merge Join  (cost=0.56..702.14 rows=17560 width=8)
+  Merge Cond: (o.order_id = t.order_id)
+  -&gt;  Index Only Scan using orders_pkey on orders o  (cost=0.27..30.86 rows=439 width=4)
+  -&gt;  Index Scan using order_track_order_id_idx on order_track t  (cost=0.29..450.69 rows=17560 width=8)</code></pre>
+<p>Обе стороны пришли из индексов уже по порядку <code>order_id</code>: заказы — из индекса
+первичного ключа, точки — из нового индекса внешнего ключа. Сливая их, сервер
+отдаёт ответ сразу в нужном порядке, без сортировки.</p>
+<p>Отсюда правило: <strong>под внешний ключ индекс строят сами</strong>, если родителей удаляют
+или по ключу соединяют таблицы, а ни один готовый индекс не начинается
+с колонки ссылки (составной годится, раздел <a class="xref" href="#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a>). В схеме «Меридиана» так
+сделано у пятнадцати ключей из восемнадцати: <code>orders_client_id_idx</code>,
+<code>order_items_order_id_idx</code> и другие индексы созданы явно. Без индекса остались
+<code>deliveries.courier_id</code> — индекс под запросы курьера подбирает задача 8 — и
+ссылки на родителя в справочниках хабов и категорий: в них около десятка
+строк, и прочитать таблицу целиком дешевле (раздел <a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a>). Таблица
+<code>order_track</code> и её индекс нужны вопросам и задачам ниже, и убирают их решения.</p>
+<h2 id="4313-разбор-ошибок">4.3.13 Разбор ошибок</h2>
+<p><strong>Индекс с таким именем уже есть.</strong></p>
+<pre><code class="language-sql">CREATE INDEX orders_status_idx ON orders (status);</code></pre>
+<pre><code class="language-text">ERROR:  42P07: relation "orders_status_idx" already exists</code></pre>
+<p>Код <code>42P07</code> — тот же, что для таблиц: для сервера индекс тоже отношение.
+Имена индексов и таблиц живут в общем пространстве имён.</p>
+<p><strong>Индекс на несуществующей колонке.</strong></p>
+<pre><code class="language-sql">CREATE INDEX orders_order_date_idx ON orders (order_date);</code></pre>
+<pre><code class="language-text">ERROR:  42703: column "order_date" does not exist</code></pre>
+<p>Код <code>42703</code>. Колонка называется <code>placed_at</code>: моменты событий в «Меридиане»
+названы по образцу <code>&lt;событие&gt;_at</code> (<code>placed_at</code>, <code>recorded_at</code>), и другой
+колонки с датой заказа в схеме нет. Имя сверяют со схемой (<code>\d orders</code>), а не
+с памятью.</p>
+<p><strong>Индекс по выражению, которое зависит от настроек сеанса.</strong></p>
+<pre><code class="language-sql">CREATE INDEX orders_placed_day_idx ON orders ((placed_at::date));</code></pre>
+<pre><code class="language-text">ERROR:  42P17: functions in index expression must be marked IMMUTABLE</code></pre>
+<p>Код <code>42P17</code>. Выражение в индексе обязано давать для одной и той же строки
+одно и то же значение всегда, иначе найденное по индексу разойдётся
+с таблицей. Приведение момента к дате этого не обещает: какие это сутки,
+зависит от часового пояса сеанса (узел <a class="xref" href="../2-sql/2.4-dates.html">2.4</a> части «Сложные запросы»), и один
+момент в Москве и в UTC может прийтись на разные даты. Приведение сервер
+выполняет функцией, которая помечена как зависящая от настроек, — отсюда
+слово «functions» в сообщении. Лечение — то же, что в разделе <a class="xref" href="#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>:
+условие по дате записывают диапазоном моментов, и его обслуживает обычный
+индекс по <code>placed_at</code>.</p>
+<h2 id="4314-уборка">4.3.14 Уборка</h2>
+<p>Индексы разделов <a class="xref" href="#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a> и <a class="xref" href="#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a> задачам не нужны, и глава убирает их сама.
+Два из них раздел <a class="xref" href="#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a> уже удалил; строки с ними подстрахуют того, кто
+прошёл раздел не до конца, а оговорка <code>IF EXISTS</code> делает уборку безопасной
+при повторе.</p>
+<pre><code class="language-sql">DROP INDEX IF EXISTS clients_email_lower_idx;
+DROP INDEX IF EXISTS drone_telemetry_altitude_idx;
+DROP INDEX IF EXISTS drone_telemetry_drone_time_cov_idx;
+DROP INDEX IF EXISTS orders_promo_code_idx;
+DROP INDEX IF EXISTS orders_client_promo_uq;</code></pre>
+<p>Три индекса разделов <a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a>–<a class="xref" href="#437-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.7</a> и таблица <code>order_track</code> раздела <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>
+вместе с её индексом остаются в базе намеренно: на них опираются вопросы
+и задачи ниже. Три индекса и таблицу <code>order_track</code> убирают решения — раздел
+«Уборка» в конце разбора задач. Если задачи не решаете, выполните эту уборку
+сразу после главы: следующие узлы начинаются с базы без этих индексов и без
+<code>order_track</code>.</p>
+<h2 id="4315-проверьте-себя">4.3.15 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/4.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Частичный индекс раздела <a class="xref" href="#437-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.7</a> хранит замеры с зарядом ниже 20.
+Запрос ниже отличается от запроса того раздела одним знаком: он ищет у дрона 7
+замеры с зарядом не выше 20. Возьмёт ли сервер частичный индекс и почему?
+В какой строке плана окажется условие на заряд?</p>
+<pre><code class="language-sql">EXPLAIN SELECT telemetry_id, drone_id, battery_pct
+FROM drone_telemetry
+WHERE battery_pct &lt;= 20 AND drone_id = 7;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/4.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Отчёт подставляет номер дрона из параметра, который приходит
+дробным числом. Индекс по <code>drone_id</code> в схеме есть, а панель по-прежнему
+тормозит. Найдите в запросе то, что мешает индексу, и исправьте условие.</p>
+<pre><code class="language-sql">EXPLAIN SELECT recorded_at, battery_pct
+FROM drone_telemetry
+WHERE drone_id = 7.0;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/4.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a> пять последних заказов сервер взял с конца
+индекса <code>orders_placed_at_idx</code>. Запрос ниже просит пять последних отменённых
+заказов. Пойдёт ли сервер тем же путём — с конца индекса по времени — или
+отберёт отменённые и отсортирует их сам? Почему?</p>
+<pre><code class="language-sql">EXPLAIN SELECT order_id, placed_at
+FROM orders
+WHERE status = 'cancelled'
+ORDER BY placed_at DESC
+LIMIT 5;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/4.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-4">Вопрос 4</a>.</strong> Индекс <code>order_track_order_id_idx</code> из раздела <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a> на месте.
+Запрос ниже соединяет заказы хаба 7 с их точками маршрута. Каким узлом сервер
+соединит таблицы? Выберет ли он тот же узел для самого загруженного хаба?</p>
+<pre><code class="language-sql">EXPLAIN SELECT o.order_id, t.point_no, t.battery_pct
+FROM orders AS o
+JOIN order_track AS t ON t.order_id = o.order_id
+WHERE o.hub_id = 7;</code></pre>
+<p><a href="../../solutions/4.3.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="4316-задачи">4.3.16 Задачи</h2>
+<ol>
+<li>Посмотрите планы двух запросов к <code>orders</code>: «все заказы клиента 1» и «все
+заказы хаба 1». Индекс есть и у <code>client_id</code>, и у <code>hub_id</code>. Какой способ
+доступа выбран в каждом случае и почему они разные?</li>
+<li>Для того из двух запросов задачи 1, где индекс не взят, найдите хаб,
+у которого заказов меньше всего, и посмотрите план того же запроса для него.
+Возьмёт ли планировщик индекс сам? Сравните оценки строк и стоимости
+с планом по хабу 1 и объясните, от чего зависит выбор.</li>
+<li>Посмотрите план запроса «замеры за 18 августа с 09:00 до 10:00 по Москве
+на высоте больше 100 метров» к <code>drone_telemetry</code>. Одно условие окажется
+в <code>Index Cond</code>, другое — в <code>Filter</code>. Объясните, почему они разошлись и какие
+строки сервер прочитал зря.</li>
+<li>В схеме уже есть индекс <code>clients_city_idx</code>. Посмотрите план запроса
+«клиенты из Москвы» и объясните, почему индекс не выбран. Затем
+с <code>enable_seqscan = off</code> убедитесь, что индекс работоспособен, и сравните
+оценки стоимости двух планов: откуда у плана через индекс ненулевая
+стартовая стоимость, если у <code>Seq Scan</code> она равна нулю?</li>
+<li>Создайте составной индекс на <code>orders (hub_id, status)</code> и посмотрите планы
+двух запросов — «отменённые заказы хаба 2» и просто «отменённые заказы».
+В каком из них взят составной индекс, а в каком —
+<code>orders_status_idx</code>? Почему для второго запроса планировщик предпочёл
+одноколоночный индекс, хотя колонка <code>status</code> есть и в составном?</li>
+<li>Постройте частичный индекс на <code>orders (placed_at)</code> только для отменённых
+заказов и посмотрите план запроса «отменённые заказы, размещённые с 1 июня
+2026». Подходят ему и <code>orders_status_idx</code>, и <code>orders_placed_at_idx</code>: какой
+индекс выбран и почему в <code>Index Cond</code> осталось одно условие из двух?
+Возьмёт ли тот же частичный индекс запрос «все заказы, размещённые с 1 июня
+2026»?</li>
+<li>После задач 5 и 6 найдите все индексы таблицы <code>orders</code> через
+<code>\d orders</code>. Какие из них создали мы, а какие появились сами?</li>
+<li>Диспетчер смотрит доставки курьера 18 за август 2026 года по моменту
+отправки, <code>dispatched_at</code>; индекс <code>deliveries_courier_id_idx</code> из раздела
+<a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a> на месте. Подберите индекс под этот запрос и докажите планом
+с <code>EXPLAIN ANALYZE</code>, почему одиночный индекс по курьеру здесь проигрывает:
+сколько записей отдаёт каждый индекс и сколько страниц таблицы читает
+сервер.</li>
+<li>Телеметрию прошедших рейсов «Меридиан» складывает в архив: 200 000
+замеров, дописанных день за днём, — в файле таблицы строки лежат строго
+по возрастанию даты. Архив читают сутками («все замеры за 15 марта
+2026 года»), а места на архивном сервере мало: под индексы отведено
+не больше ста килобайт. Соберите такой архив (<code>generate_series</code>
+из узла <a class="xref" href="../3-write/3.1-dml.html">3.1</a>), постройте по дате два индекса — обычный и тот, что
+рассчитан ровно на физически упорядоченные данные, — и сравните их
+размеры друг с другом и с размером таблицы (размер отношения показывает
+<code>pg_relation_size</code>, читаемые единицы — <code>pg_size_pretty</code>). Лишний удалите,
+а для оставшегося покажите планом с <code>EXPLAIN ANALYZE</code>, что он
+работоспособен, и сколько страниц таблицы он на деле позволил не читать.
+Планы снимайте сразу после загрузки (раздел <a class="xref" href="#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>).</li>
+<li>Служба поддержки ищет клиента по адресу почты, продиктованному
+по телефону, — с заглавными буквами или без. Постройте индекс, который
+обслужит такой поиск и заодно не пустит в базу второй адрес,
+отличающийся от уже записанного только регистром. Проверьте то и другое:
+планом поиска клиента по адресу <code>B.Orlov@Meridian.example</code> и попыткой
+сменить адрес клиента 3 на <code>B.Orlov@meridian.example</code>.</li>
+<li>Отдел заказов вводит правило: у клиента не больше одного заказа, который
+оформлен, но ещё не оплачен (статус <code>created</code>). Запишите его уникальным
+частичным индексом и постройте индекс, не останавливая оформление
+заказов. Если построение сорвётся, найдите заказы, которые ему помешали,
+и наведите порядок: недостроенного индекса в базе остаться не должно.</li>
+<li>Отдел заказов удаляет отменённые заказы вместе с их точками маршрута
+из раздела <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>. Разберите это удаление через <code>EXPLAIN ANALYZE</code>
+внутри транзакции с откатом дважды: с индексом <code>order_track_order_id_idx</code>
+и без него (индекс удалите внутри той же транзакции — откат его вернёт).
+Сколько проверок ключа выполнил сервер для <code>order_track</code> и что читала
+каждая из них в первом и во втором случае?</li>
+<li>Итоговая задача: запись, ключи, отчёт и индекс. Мастерская «Меридиана»
+ведёт журнал обслуживания дронов: номер цикла и износ батареи
+в процентах. Создайте таблицу журнала с номером из счётчика,
+ссылкой на дрона, которая при удалении дрона уносит его записи,
+проверкой, что цикл положительный, а износ — от 0 до 100,
+и уникальностью пары «дрон, цикл». Загрузите по 60 циклов на каждый
+дрон с износом «номер цикла плюс номер дрона» и повторите загрузку так,
+чтобы дублей не появилось. Одной транзакцией исправьте две ошибки
+мастерской: в цикле 50 износ дрона 4 занижен на 10, а дрона 14
+на столько же завышен, — и покажите исправленные строки. Постройте отчёт:
+хабы, где циклов с износом от 60 % набралось не меньше 15, по убыванию
+их числа. Нужен ли таблице отдельный индекс под внешний ключ? Ответ
+подтвердите планом с <code>EXPLAIN ANALYZE</code> для износа дрона 7 по циклам.
+Части «Сложные запросы» задача не касается, как и представлений
+(узел <a class="xref" href="../3-write/3.5-views.html">3.5</a>) и проектирования схемы (узел <a class="xref" href="../3-write/3.6-schema-design.html">3.6</a>) части «Изменение данных
+и структура». Контроль: 5 строк, в сумме 104.</li>
+</ol>
+<h2 id="4317-коротко">4.3.17 Коротко</h2>
+<ul>
+<li><code>EXPLAIN</code> показывает намерение, а <code>EXPLAIN ANALYZE</code> выполняет запрос и ставит
+рядом с оценкой факт: <code>actual time</code>, строки и <code>loops</code>, поэтому изменение
+разбирают внутри <code>BEGIN</code> и <code>ROLLBACK</code> (разделы <a class="xref" href="#431-explain-%D1%87%D1%82%D0%BE-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BE%D0%B1%D0%B8%D1%80%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C">4.3.1</a> и <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</li>
+<li>Индекс — вариант для планировщика, а не ускорение: на маленькой таблице
+и при большой доле строк <code>Seq Scan</code> дешевле, а платят за индекс при каждой
+записи (разделы <a class="xref" href="#432-seq-scan-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">4.3.2</a> и <a class="xref" href="#439-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D0%B0">4.3.9</a>).</li>
+<li><code>Index Cond</code> — до лишних строк не дошли, <code>Filter</code> — прочитали и выбросили;
+индекс отдаёт строки в своём порядке, и <code>LIMIT</code> читает только первые
+(разделы <a class="xref" href="#433-index-scan-%D0%BE%D0%B1%D1%80%D0%B0%D1%89%D0%B5%D0%BD%D0%B8%D0%B5-%D1%87%D0%B5%D1%80%D0%B5%D0%B7-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.3</a> и <a class="xref" href="#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a>).</li>
+<li>В составном индексе колонка равенства идёт раньше колонки диапазона; частичный
+годится, только если его условие следует из запроса (разделы <a class="xref" href="#436-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BD%D1%8B%D0%B5-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82">4.3.6</a> и <a class="xref" href="#437-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D1%8B%D0%B9-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81">4.3.7</a>).</li>
+<li>Условие с вычислением над колонкой индекс по колонке не обслужит:
+вычисление переносят к константе или индексируют выражение (раздел <a class="xref" href="#4310-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B5-%D0%B2%D0%B7%D1%8F%D0%BB%D0%B8">4.3.10</a>).</li>
+<li><code>CREATE INDEX CONCURRENTLY</code> не останавливает запись, но в транзакции
+не работает, а сорвавшись, оставляет недействительный индекс (раздел <a class="xref" href="#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a>).</li>
+<li>Для <code>REFERENCES</code> индекса нет: без него удаление родителя читает дочернюю
+таблицу целиком, соединение — тоже (<code>Hash Join</code>), а с индексом при малом числе
+внешних строк идёт <code>Nested Loop</code> (раздел <a class="xref" href="#4312-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B2%D0%BD%D0%B5%D1%88%D0%BD%D0%B5%D0%BC-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5">4.3.12</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Индексы этого узла вместе с блокировками (см. узел <a class="xref" href="4.2-locks-isolation.html">4.2</a>) нужны узлу <strong><a class="xref" href="../7-dev/7.4-robust-crud.html">7.4</a>
+Надёжная запись</strong> части «Разработка приложений». Узел <strong><a class="xref" href="../6-data/6.4-text-search.html">6.4</a> Поиск по тексту</strong>
+части «Инженерия данных» строит индекс GIN под поиск по словам, а узел <strong><a class="xref" href="../9-sec/9.7-rls-perimeter.html">9.7</a>
+Периметр доступа</strong> части «Безопасность» — индекс по выражению. Глубже в планы
+уходит узел <strong><a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a></strong> части «Администрирование»: буферы, повторы под кэшем
+и почему оценка расходится с фактом.</p>
+<p>Этим узлом кончаются четыре части основ и вводный курс; задача 13 этого узла —
+итоговая работа курса. Дальше идут направления, первое по порядку чтения — часть
+«Аналитика» с узла <a class="xref" href="../5-bi/5.1-windows.html">5.1</a>; какие части нужны вашей роли, показывает оглавление,
+раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>».</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="4.2-locks-isolation.html">← 4.2 Блокировки и уровни изоляции</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/4.3.html">Решения задач</a> <a class="next" href="../5-bi/5.1-windows.html">5.1 Оконные функции →</a></nav>
+</body>
+</html>

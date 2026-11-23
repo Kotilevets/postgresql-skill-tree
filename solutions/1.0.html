@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 1.0 «Как устроены данные: таблица, строка, ключ, первый запрос» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/1-core/1.0-data-model.html">← Глава 1.0 Как устроены данные</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-10-как-устроены-данные-таблица-строка-ключ-первый-запрос">Решения к узлу 1.0 «Как устроены данные: таблица, строка, ключ, первый запрос»</h1>
+<p>Глава 1.0 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/1-core/1.0-data-model.html#108-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">1.0.8</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: ячейка пуста у трёх аккумуляторов и двух креплений, и в ней не напечатано
+ничего, а не ноль; у преобразователя <code>NM-8001</code> — 0,90.</p>
+<pre><code class="language-sql">SELECT article, title, power_draw_wt
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+---------------+
+| article |           title           | power_draw_wt |
++---------+---------------------------+---------------+
+| NM-1001 | Синапс-3 Базовый          |          4.50 |
+| NM-1002 | Синапс-4 Базовый          |          4.10 |
+| NM-1003 | Синапс-4 Лайт             |          3.20 |
+| NM-2001 | Кортекс-5 Про             |         11.80 |
+| NM-2002 | Кортекс-5 Ультра          |         15.40 |
+| NM-2003 | Кортекс-6 Инженер         |         14.90 |
+| NM-2004 | Кортекс-6 Аналитик        |         13.60 |
+| NM-3001 | Виталис-2 Кардио          |          6.30 |
+| NM-3002 | Виталис-3 Нейро           |          7.10 |
+| NM-3003 | Виталис-4 Реаби           |          8.00 |
+| NM-4001 | Оптик-2 Ночной            |          5.60 |
+| NM-4002 | Оптик-3 Спектр            |          6.90 |
+| NM-4003 | Оптик-4 Телескоп          |          8.20 |
+| NM-5001 | Эхо-2 Шумодав             |          2.40 |
+| NM-5002 | Эхо-3 Диапазон            |          3.10 |
+| NM-6001 | Тактус-1 Перчатка         |          1.80 |
+| NM-6002 | Тактус-2 Полный контур    |          4.70 |
+| NM-6003 | Тактус-3 Хирург           |          9.50 |
+| NM-7001 | Ячейка-А12                |               |
+| NM-7002 | Ячейка-А24 Долгая         |               |
+| NM-7003 | Ячейка-А48 Экстрим        |               |
+| NM-8001 | Преобразователь ПК-9      |          0.90 |
+| NM-9001 | Крепление КР-2 Затылочное |               |
+| NM-9002 | Крепление КР-5 Височное   |               |
++---------+---------------------------+---------------+</code></pre>
+<p>Пустых ячеек пять: у аккумуляторов-«ячеек» <code>NM-7001</code>, <code>NM-7002</code>, <code>NM-7003</code>
+и у креплений <code>NM-9001</code> и <code>NM-9002</code> — у них, как сказано в разделе <a class="xref" href="../book/1-core/1.0-data-model.html#103-%D1%82%D0%B8%D0%BF-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">1.0.3</a>,
+потребление не измеряют. В пустой ячейке <code>psql</code> не печатает ничего: это не
+ноль, а отсутствие значения, как у <code>parent_hub_id</code> хаба <code>MSK-CENTRAL</code>
+в разделе <a class="xref" href="../book/1-core/1.0-data-model.html#102-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B0">1.0.2</a>. Описание таблицы говорит только, где пустота разрешена, а где
+она есть на самом деле, показывают данные: у преобразователя потребление
+измерено. Перечитать: раздел <a class="xref" href="../book/1-core/1.0-data-model.html#103-%D1%82%D0%B8%D0%BF-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">1.0.3</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: сервер ответит кодом <code>42601</code>: после <code>FROM</code> нет имени таблицы,
+и стрелка встанет под точкой с запятой.</p>
+<pre><code class="language-sql">SELECT article, title FROM;</code></pre>
+<pre><code class="language-text">ERROR:  42601: syntax error at or near ";"
+LINE 1: SELECT article, title FROM;
+                                  ^</code></pre>
+<p>После <code>FROM</code> сервер ждёт имя таблицы, а встречает точку с запятой — конец
+запроса. Заметил он ошибку на ней, поэтому стрелка стоит под точкой с запятой,
+хотя ошибка сделана раньше: имя таблицы пропущено перед ней. Это тот случай,
+когда место под стрелкой стоит чуть позже места ошибки: смотрите и на слово
+под стрелкой, и на то, что перед ним. С именем таблицы запрос выполнится —
+<code>SELECT article, title FROM neuromodules;</code>. Перечитать: раздел <a class="xref" href="../book/1-core/1.0-data-model.html#107-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.0.7</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: у хаба 4 — <code>NSK-SIBERIA</code> и «Новосибирск», у хаба 9 — <code>NSK-ACADEM</code>
+и «Новосибирск»: хабы разные, а город один.</p>
+<pre><code class="language-sql">SELECT hub_id, code, city
+FROM hubs;</code></pre>
+<pre><code class="language-text">+--------+-------------+-----------------+
+| hub_id |    code     |      city       |
++--------+-------------+-----------------+
+|      1 | MSK-CENTRAL | Москва          |
+|      2 | SPB-NORTH   | Санкт-Петербург |
+|      3 | EKB-URAL    | Екатеринбург    |
+|      4 | NSK-SIBERIA | Новосибирск     |
+|      5 | MSK-SOUTH   | Москва          |
+|      6 | SPB-VASILEO | Санкт-Петербург |
+|      7 | SPB-NEVSKY  | Санкт-Петербург |
+|      8 | EKB-VIZ     | Екатеринбург    |
+|      9 | NSK-ACADEM  | Новосибирск     |
++--------+-------------+-----------------+</code></pre>
+<p>В рамке раздела <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a> у <code>DR-NSK-0001</code> в колонке <code>hub_id</code> стоит 4,
+у <code>DR-NSK-0003</code> — 9. Это внешний ключ: он повторяет значение первичного ключа
+<code>hubs.hub_id</code>, а первичный ключ у каждой строки свой, поэтому по номеру
+находится ровно один хаб. Город на это не годится: в ответе выше нет города
+с одним хабом, «Новосибирск» стоит у двух, и по городу не понять, к какому
+из них приписан дрон. Ссылке нужна колонка, которая однозначно называет
+строку, — первичный ключ; код, город и вместимость хаба записаны один раз,
+в таблице хабов. Собрать дрона и город его хаба одним запросом научит
+узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>. Перечитать: раздел <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: первичный ключ — <code>order_id</code>; ссылок две: <code>client_id</code> ведёт на клиента,
+оформившего заказ, а <code>hub_id</code> — на хаб, который его обслуживает.</p>
+<p>Описание таблицы показывает метакоманда <code>\d</code> с её именем:</p>
+<pre><code class="language-text">meridian=# \d orders
+                                        Table "public.orders"
++--------------+--------------------------+-----------+----------+----------------------------------+
+|    Column    |           Type           | Collation | Nullable |             Default              |
++--------------+--------------------------+-----------+----------+----------------------------------+
+| order_id     | integer                  |           | not null | generated by default as identity |
+| client_id    | integer                  |           | not null |                                  |
+| hub_id       | integer                  |           | not null |                                  |
+| status       | order_status             |           | not null | 'created'::order_status          |
+| total_amount | numeric(12,2)            |           | not null | 0.00                             |
+| promo_code   | text                     |           |          |                                  |
+| placed_at    | timestamp with time zone |           | not null |                                  |
+| updated_at   | timestamp with time zone |           | not null |                                  |
++--------------+--------------------------+-----------+----------+----------------------------------+
+Indexes:
+    "orders_pkey" PRIMARY KEY, btree (order_id)
+    "orders_client_id_idx" btree (client_id)
+    "orders_hub_id_idx" btree (hub_id)
+    "orders_placed_at_idx" btree (placed_at)
+    "orders_status_idx" btree (status)
+Check constraints:
+    "orders_total_nonneg_chk" CHECK (total_amount &gt;= 0::numeric)
+Foreign-key constraints:
+    "orders_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(client_id) ON DELETE RESTRICT
+    "orders_hub_id_fkey" FOREIGN KEY (hub_id) REFERENCES hubs(hub_id) ON DELETE RESTRICT
+Referenced by:
+    TABLE "deliveries" CONSTRAINT "deliveries_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
+    TABLE "order_items" CONSTRAINT "order_items_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
+    TABLE "payments" CONSTRAINT "payments_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE</code></pre>
+<p>Первичный ключ — <code>order_id</code>: о нём говорит строка <code>orders_pkey</code> в разделе
+<code>Indexes</code>, и номер новому заказу выдаёт сервер (колонка <code>Default</code>). Ссылок
+у заказа две, обе в разделе <code>Foreign-key constraints</code>: <code>client_id</code> — кто
+оформил заказ (таблица <code>clients</code>), <code>hub_id</code> — какой хаб его обслуживает
+(таблица <code>hubs</code>). Обе обязательны: пометка в <code>Nullable</code> не даёт оставить их
+пустыми, и заказ без клиента или без хаба в базу не попадёт.</p>
+<p>Раздел <code>Referenced by</code> отвечает на обратный вопрос: на заказ ссылаются
+доставка, позиции и платежи. Тип <code>timestamp with time zone</code> у <code>placed_at</code> —
+полное имя того самого <code>timestamptz</code>, момента времени.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: пустыми бывают <code>drone_id</code>, <code>courier_id</code>, <code>distance_km</code>, <code>dispatched_at</code> и
+<code>delivered_at</code>; без дрона доставку везёт курьер, и тогда заполнен <code>courier_id</code> —
+если доставка уже не стоит в очереди.</p>
+<pre><code class="language-text">meridian=# \d deliveries
+                                      Table "public.deliveries"
++---------------+--------------------------+-----------+----------+----------------------------------+
+|    Column     |           Type           | Collation | Nullable |             Default              |
++---------------+--------------------------+-----------+----------+----------------------------------+
+| delivery_id   | integer                  |           | not null | generated by default as identity |
+| order_id      | integer                  |           | not null |                                  |
+| drone_id      | integer                  |           |          |                                  |
+| courier_id    | integer                  |           |          |                                  |
+| status        | delivery_status          |           | not null | 'queued'::delivery_status        |
+| distance_km   | numeric(6,2)             |           |          |                                  |
+| dispatched_at | timestamp with time zone |           |          |                                  |
+| delivered_at  | timestamp with time zone |           |          |                                  |
++---------------+--------------------------+-----------+----------+----------------------------------+
+Indexes:
+    "deliveries_pkey" PRIMARY KEY, btree (delivery_id)
+    "deliveries_drone_id_idx" btree (drone_id)
+    "deliveries_order_id_key" UNIQUE CONSTRAINT, btree (order_id)
+    "deliveries_status_idx" btree (status)
+Check constraints:
+    "deliveries_carrier_chk" CHECK (drone_id IS NOT NULL OR courier_id IS NOT NULL OR status = 'queued'::delivery_status)
+    "deliveries_dates_order_chk" CHECK (delivered_at IS NULL OR dispatched_at IS NULL OR delivered_at &gt;= dispatched_at)
+Foreign-key constraints:
+    "deliveries_courier_id_fkey" FOREIGN KEY (courier_id) REFERENCES employees(employee_id) ON DELETE SET NULL
+    "deliveries_drone_id_fkey" FOREIGN KEY (drone_id) REFERENCES drones(drone_id) ON DELETE SET NULL
+    "deliveries_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE</code></pre>
+<p>Пустыми бывают пять колонок — те, у которых в <code>Nullable</code> ничего не стоит:
+<code>drone_id</code>, <code>courier_id</code>, <code>distance_km</code>, <code>dispatched_at</code> и <code>delivered_at</code>.
+Моменты отправки и вручения пусты, пока доставку не отправили и не вручили.</p>
+<p>Доставка без дрона законна потому, что дрон — не единственный, кто возит
+заказы: ссылка <code>courier_id</code> ведёт на сотрудника, курьера. Какая из двух
+ссылок должна быть заполнена, говорит проверка <code>deliveries_carrier_chk</code>:
+заполнен дрон, или курьер, или доставка ещё стоит в очереди (<code>queued</code>) и
+исполнителя у неё пока нет. Значит, у доставки без дрона заполнен курьер,
+если она уже не в очереди.</p>
+<p>Ещё одна строка стоит внимания: <code>deliveries_order_id_key</code> в разделе
+<code>Indexes</code> запрещает повтор <code>order_id</code>. Это и есть связь «один к одному» из
+раздела <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>: у заказа не больше одной доставки.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: на клиентов по ключу <code>client_id</code> ссылаются четыре таблицы: биометрические
+шаблоны, события на сайте, заказы и подписки; сама таблица клиентов ни на кого
+не ссылается.</p>
+<p>Кто ссылается на таблицу, перечисляет раздел <code>Referenced by</code> её описания.
+Длинное описание можно читать с конца — нужный раздел стоит последним:</p>
+<pre><code class="language-text">meridian=# \d clients
+                                        Table "public.clients"
++---------------+--------------------------+-----------+----------+----------------------------------+
+|    Column     |           Type           | Collation | Nullable |             Default              |
++---------------+--------------------------+-----------+----------+----------------------------------+
+| client_id     | integer                  |           | not null | generated by default as identity |
+| external_ref  | text                     |           | not null |                                  |
+| display_name  | text                     |           | not null |                                  |
+| email         | text                     |           | not null |                                  |
+| phone         | text                     |           |          |                                  |
+| city          | text                     |           | not null |                                  |
+| tier          | client_tier              |           | not null | 'basic'::client_tier             |
+| is_active     | boolean                  |           | not null | true                             |
+| registered_at | timestamp with time zone |           | not null |                                  |
++---------------+--------------------------+-----------+----------+----------------------------------+
+Indexes:
+    "clients_pkey" PRIMARY KEY, btree (client_id)
+    "clients_city_idx" btree (city)
+    "clients_email_key" UNIQUE CONSTRAINT, btree (email)
+    "clients_external_ref_key" UNIQUE CONSTRAINT, btree (external_ref)
+    "clients_registered_at_idx" btree (registered_at)
+Check constraints:
+    "clients_email_format_chk" CHECK (email ~~ '%@%'::text)
+Referenced by:
+    TABLE "biometric_scans" CONSTRAINT "biometric_scans_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(client_id) ON DELETE CASCADE
+    TABLE "events" CONSTRAINT "events_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(client_id) ON DELETE CASCADE
+    TABLE "orders" CONSTRAINT "orders_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(client_id) ON DELETE RESTRICT
+    TABLE "subscriptions" CONSTRAINT "subscriptions_client_id_fkey" FOREIGN KEY (client_id) REFERENCES clients(client_id) ON DELETE CASCADE</code></pre>
+<p>На клиентов ссылаются четыре таблицы: биометрические шаблоны
+(<code>biometric_scans</code>), события на сайте (<code>events</code>), заказы (<code>orders</code>) и
+подписки (<code>subscriptions</code>). Раздела <code>Foreign-key constraints</code> у <code>clients</code>
+нет: сама таблица клиентов ни на кого не ссылается.</p>
+<p>Окончания строк тоже говорят о многом. У заказов стоит <code>RESTRICT</code>: клиента,
+у которого есть заказы, удалить не дадут — история продаж важнее. У трёх
+остальных — <code>CASCADE</code>: при удалении клиента его события, подписки и
+биометрические шаблоны удалятся вместе с ним.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: корневые — «Нейроинтерфейсы», «Сенсорика», «Энергетика» и «Аксессуары»:
+ссылка на родителя у них пуста.</p>
+<p>Все категории — это все строки таблицы <code>module_categories</code>. Порядок строк
+задачи не важен: корневые категории ищут по пустой ячейке, а не по месту
+в списке.</p>
+<pre><code class="language-sql">SELECT *
+FROM module_categories;</code></pre>
+<pre><code class="language-text">+-------------+--------------------+--------------+---------------------------+
+| category_id | parent_category_id |     code     |           name            |
++-------------+--------------------+--------------+---------------------------+
+|           1 |                    | neuro        | Нейроинтерфейсы           |
+|           2 |                  1 | neuro-base   | Базовые импланты          |
+|           3 |                  1 | neuro-pro    | Профессиональные импланты |
+|           4 |                  1 | neuro-med    | Медицинские импланты      |
+|           5 |                    | sense        | Сенсорика                 |
+|           6 |                  5 | sense-vision | Зрение                    |
+|           7 |                  5 | sense-audio  | Слух                      |
+|           8 |                  5 | sense-touch  | Тактильные модули         |
+|           9 |                    | power        | Энергетика                |
+|          10 |                  9 | power-cells  | Аккумуляторы              |
+|          11 |                  9 | power-conv   | Преобразователи           |
+|          12 |                    | gear         | Аксессуары                |
+|          13 |                 12 | gear-mount   | Крепления                 |
++-------------+--------------------+--------------+---------------------------+</code></pre>
+<p>Корневых категорий четыре — те, у которых <code>parent_category_id</code> пуст:
+«Нейроинтерфейсы», «Сенсорика», «Энергетика» и «Аксессуары». Остальные
+подчинены им: номер в <code>parent_category_id</code> — ссылка на родителя в той же
+таблице, как у хабов в разделе <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>. «Зрение» (родитель 5) — подкатегория
+«Сенсорики». Отобрать одни корневые строки запросом научит узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>: пустые
+значения требуют особого условия.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: по шагам жизни заказа — <code>created</code>, <code>paid</code>, <code>assembling</code>, <code>in_transit</code>,
+<code>delivered</code>, <code>cancelled</code> и <code>returned</code>; слово не из списка сервер в колонку
+<code>status</code> не запишет.</p>
+<p>Значения перечисления показывает <code>\dT+</code> с именем типа:</p>
+<pre><code class="language-text">meridian=# \dT+ order_status
+                                            List of data types
++--------+--------------+---------------+------+------------+----------+-------------------+-------------+
+| Schema |     Name     | Internal name | Size |  Elements  |  Owner   | Access privileges | Description |
++--------+--------------+---------------+------+------------+----------+-------------------+-------------+
+| public | order_status | order_status  | 4    | created   +| postgres |                   |             |
+|        |              |               |      | paid      +|          |                   |             |
+|        |              |               |      | assembling+|          |                   |             |
+|        |              |               |      | in_transit+|          |                   |             |
+|        |              |               |      | delivered +|          |                   |             |
+|        |              |               |      | cancelled +|          |                   |             |
+|        |              |               |      | returned   |          |                   |             |
++--------+--------------+---------------+------+------------+----------+-------------------+-------------+</code></pre>
+<p>Семь значений: заказ создан (<code>created</code>), оплачен (<code>paid</code>), собирается
+(<code>assembling</code>), в пути (<code>in_transit</code>), доставлен (<code>delivered</code>), отменён
+(<code>cancelled</code>) или возвращён (<code>returned</code>). Другого статуса у заказа быть
+не может: слово не из списка сервер в колонку <code>status</code> не запишет. Новый
+заказ получает <code>created</code> — это видно по колонке <code>Default</code> в описании
+<code>orders</code> из задачи 1.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: журнал ни на кого не ссылается, и на него не ссылается никто, хотя
+первичный ключ <code>log_id</code> у него есть; <code>actor</code> записан текстом, потому что журнал
+обязан помнить и тех, кого в базе нет или уже нет.</p>
+<pre><code class="language-text">meridian=# \d access_log
+                                     Table "public.access_log"
++-------------+--------------------------+-----------+----------+----------------------------------+
+|   Column    |           Type           | Collation | Nullable |             Default              |
++-------------+--------------------------+-----------+----------+----------------------------------+
+| log_id      | bigint                   |           | not null | generated by default as identity |
+| actor       | text                     |           | not null |                                  |
+| action      | text                     |           | not null |                                  |
+| object_name | text                     |           | not null |                                  |
+| client_ip   | inet                     |           |          |                                  |
+| succeeded   | boolean                  |           | not null |                                  |
+| occurred_at | timestamp with time zone |           | not null |                                  |
++-------------+--------------------------+-----------+----------+----------------------------------+
+Indexes:
+    "access_log_pkey" PRIMARY KEY, btree (log_id)
+    "access_log_actor_idx" btree (actor)
+    "access_log_occurred_at_idx" btree (occurred_at)</code></pre>
+<p>Ни раздела <code>Foreign-key constraints</code>, ни раздела <code>Referenced by</code>: журнал
+ни на кого не ссылается, и на него не ссылается никто. Первичный ключ у
+него есть — <code>log_id</code>; тип <code>bigint</code> — целое число шире <code>integer</code>, для таблиц,
+которые растут без конца.</p>
+<p>Автор обращения записан текстом, потому что журнал обязан помнить то, чего
+в базе уже нет — или никогда не было. Ссылка на сотрудника не дала бы
+записать попытку незнакомца: такого сотрудника в базе нет, и сервер отверг
+бы строку. Она привязала бы журнал и к судьбе сотрудника: с <code>RESTRICT</code>
+нельзя было бы удалить сотрудника, оставившего след в журнале, с <code>CASCADE</code>
+его следы исчезли бы вместе с ним. Журнал, который можно так подчистить,
+ничего не доказывает. Поэтому <code>actor</code> — просто имя учётной записи, а журнал
+стоит особняком.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: 16 строк — по одной на дрона: <code>SELECT</code> выбирает колонки, а не строки, и
+без условия отбора сервер возвращает каждую строку таблицы.</p>
+<p>Строк будет столько же, сколько дронов в таблице, — все. <code>SELECT</code> выбирает
+колонки, а не строки: условия отбора в запросе нет (его вводит узел <a class="xref" href="../book/1-core/1.2-where.html">1.2</a>), и
+сервер возвращает каждую строку <code>drones</code>, оставляя в ней две колонки.</p>
+<pre><code class="language-sql">SELECT serial_no, status
+FROM drones;</code></pre>
+<pre><code class="language-text">+-------------+----------------+
+|  serial_no  |     status     |
++-------------+----------------+
+| DR-MSK-0001 | idle           |
+| DR-MSK-0002 | in_flight      |
+| DR-MSK-0003 | charging       |
+| DR-MSK-0004 | idle           |
+| DR-MSK-0005 | in_flight      |
+| DR-MSK-0006 | maintenance    |
+| DR-SPB-0001 | idle           |
+| DR-SPB-0002 | in_flight      |
+| DR-SPB-0003 | charging       |
+| DR-SPB-0004 | idle           |
+| DR-EKB-0001 | idle           |
+| DR-EKB-0002 | in_flight      |
+| DR-EKB-0003 | decommissioned |
+| DR-NSK-0001 | idle           |
+| DR-NSK-0002 | charging       |
+| DR-NSK-0003 | idle           |
++-------------+----------------+</code></pre>
+<p>Шестнадцать строк — столько же, сколько в рамке раздела <a class="xref" href="../book/1-core/1.0-data-model.html#104-%D0%BA%D0%BB%D1%8E%D1%87-%D0%B8-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B0">1.0.4</a>, где из той же
+таблицы брались другие колонки. Число строк ответа задаёт таблица в <code>FROM</code>,
+а список в <code>SELECT</code> решает только, какие колонки показать.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/1-core/1.0-data-model.html">← Глава 1.0 Как устроены данные</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

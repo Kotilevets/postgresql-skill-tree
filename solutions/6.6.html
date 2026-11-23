@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 6.6 «Секционирование таблиц: RANGE, LIST, HASH» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/6-data/6.6-partitioning.html">← Глава 6.6 Секционирование таблиц</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-10">Задача 10</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-11">Задача 11</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-66-секционирование-таблиц-range-list-hash">Решения к узлу 6.6 «Секционирование таблиц: RANGE, LIST, HASH»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе с уборкой <a class="xref" href="../book/6-data/6.6-partitioning.html#6613-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">6.6.13</a>.
+Из таблиц главы в ней остались журнал <code>telemetry_log</code> с пятью секциями
+(<code>before</code>, <code>s1</code>, <code>s2</code>, <code>s3</code>, <code>s4</code>) — его читает задача 10 — и суточная копия
+<code>telemetry_daily</code> из <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a> — её читает задача 9; остальные копии уборка
+удалила. Задачи строят собственные таблицы, а раздел «Уборка» в конце файла
+удаляет их вместе с журналом и суточной копией.</p>
+<p>Задачи 2 и 3 работают с копией <code>telemetry_hourly</code> из задачи 1, задачи 6 и 7 —
+с той же копией и её секцией из задачи 3; остальные берутся отдельно.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/6-data/6.6-partitioning.html#6614-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.6.14</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: план назовёт все четыре секции копии, хотя номера лежат в одной;
+с условием на сам ключ их останется две.</p>
+<pre><code class="language-sql">EXPLAIN SELECT count(*) AS readings
+FROM telemetry_daily
+WHERE telemetry_id BETWEEN 1 AND 400;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=272.02..272.03 rows=1 width=8)
+  -&gt;  Append  (cost=0.00..271.01 rows=403 width=0)
+        -&gt;  Seq Scan on telemetry_daily_0816 telemetry_daily_1  (cost=0.00..9.00 rows=1 width=0)
+              Filter: ((telemetry_id &gt;= 1) AND (telemetry_id &lt;= 400))
+        -&gt;  Seq Scan on telemetry_daily_0817 telemetry_daily_2  (cost=0.00..9.00 rows=1 width=0)
+              Filter: ((telemetry_id &gt;= 1) AND (telemetry_id &lt;= 400))
+        -&gt;  Seq Scan on telemetry_daily_0818 telemetry_daily_3  (cost=0.00..9.00 rows=400 width=0)
+              Filter: ((telemetry_id &gt;= 1) AND (telemetry_id &lt;= 400))
+        -&gt;  Seq Scan on telemetry_daily_rest telemetry_daily_4  (cost=0.00..242.00 rows=1 width=0)
+              Filter: ((telemetry_id &gt;= 1) AND (telemetry_id &lt;= 400))</code></pre>
+<p>Секции копии разрезаны по <code>recorded_at</code>, а условие говорит только о номерах
+замеров. Отсекает секции сервер ещё при построении плана, сравнивая условие
+с их границами, а границы объявлены на моментах, и условие о номерах с ними
+не сравнить. Поэтому в плане все четыре секции. Статистика при этом знает, где
+номера лежат: у секции 18 августа оценка <code>rows=400</code>, у остальных — одна строка,
+меньше которой план не оценивает. Но оценка лишь выбирает способ чтения,
+а прочитать каждую секцию сервер всё равно обязан. Где номера лежат на деле:</p>
+<pre><code class="language-sql">SELECT tableoid::regclass AS section,
+       count(*)           AS rows
+FROM telemetry_daily
+WHERE telemetry_id BETWEEN 1 AND 400
+GROUP BY tableoid
+ORDER BY tableoid::regclass::text;</code></pre>
+<pre><code class="language-text">+----------------------+------+
+|       section        | rows |
++----------------------+------+
+| telemetry_daily_0818 |  400 |
++----------------------+------+</code></pre>
+<p>Все номера — замеры 18 августа, но узнать это сервер может, только прочитав
+остальные секции. Отсечению нужно условие на сам ключ, и для этих суток
+это то же условие, каким книга отбирает 18 августа повсюду:</p>
+<pre><code class="language-sql">EXPLAIN SELECT count(*) AS readings
+FROM telemetry_daily
+WHERE telemetry_id BETWEEN 1 AND 400
+  AND recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=282.01..282.02 rows=1 width=8)
+  -&gt;  Append  (cost=0.00..281.00 rows=401 width=0)
+        -&gt;  Seq Scan on telemetry_daily_0818 telemetry_daily_1  (cost=0.00..10.00 rows=400 width=0)
+              Filter: ((telemetry_id &gt;= 1) AND (telemetry_id &lt;= 400) AND (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone))
+        -&gt;  Seq Scan on telemetry_daily_rest telemetry_daily_2  (cost=0.00..269.00 rows=1 width=0)
+              Filter: ((telemetry_id &gt;= 1) AND (telemetry_id &lt;= 400) AND (recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Секций в плане две — суточная и секция по умолчанию, как у той же выгрузки
+в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>. Перечитать: раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>deliveries</code> = 401, <code>dispatched</code> = 395 — секции не найдут шесть строк.</p>
+<pre><code class="language-sql">SELECT count(*) AS deliveries,
+       count(dispatched_at) AS dispatched
+FROM deliveries;</code></pre>
+<pre><code class="language-text">+------------+------------+
+| deliveries | dispatched |
++------------+------------+
+|        401 |        395 |
++------------+------------+</code></pre>
+<p>Диапазон не покрывает пустоту: пустое значение не больше и не меньше любой
+границы, и строку с пустым ключом примет только секция по умолчанию. Сколько
+таких строк, показывает разность двух счётов: <code>count(*)</code> считает все строки,
+а <code>count(dispatched_at)</code> — только непустые значения колонки, это правило
+узла <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>. На деле переливка не загрузит и остальные строки: первая же строка
+с пустым ключом оборвёт весь <code>INSERT</code>, как в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6612-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.6.12</a>. Перечитать:
+раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6612-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.6.12</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: полуденный замер ляжет в <code>telemetry_log_s4</code>, а замеру ровно в три часа
+дня секции нет.</p>
+<pre><code class="language-sql">SELECT t.relid::regclass                  AS section,
+       pg_get_expr(c.relpartbound, c.oid) AS bounds
+FROM pg_partition_tree('telemetry_log') AS t
+JOIN pg_class AS c ON c.oid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+----------------------+--------------------------------------------------------------------------+
+|       section        |                                  bounds                                  |
++----------------------+--------------------------------------------------------------------------+
+| telemetry_log_before | FOR VALUES FROM (MINVALUE) TO ('2026-08-18 03:00:00+00')                 |
+| telemetry_log_s1     | FOR VALUES FROM ('2026-08-18 03:00:00+00') TO ('2026-08-18 06:00:00+00') |
+| telemetry_log_s2     | FOR VALUES FROM ('2026-08-18 06:00:00+00') TO ('2026-08-18 09:00:00+00') |
+| telemetry_log_s3     | FOR VALUES FROM ('2026-08-18 09:00:00+00') TO ('2026-08-18 12:00:00+00') |
+| telemetry_log_s4     | FOR VALUES FROM ('2026-08-18 12:00:00+00') TO ('2026-08-18 15:00:00+00') |
++----------------------+--------------------------------------------------------------------------+</code></pre>
+<p>Нижняя граница входит в секцию, верхняя — нет. Полдень — верхняя граница
+<code>telemetry_log_s3</code> и нижняя <code>telemetry_log_s4</code>, и замер ляжет в
+<code>telemetry_log_s4</code>: так в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#663-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%80%D0%B0%D0%B7%D1%8A%D0%B5%D0%B7%D0%B6%D0%B0%D1%8E%D1%82%D1%81%D1%8F-%D1%81%D0%B0%D0%BC%D0%B8">6.6.3</a> замер ровно в шесть утра лёг во вторую
+секцию, а не в первую. Три часа дня — верхняя граница <code>telemetry_log_s4</code>,
+а следующей секции нет: открытый край <code>telemetry_log_after</code> журнал отсоединил
+в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a> и взамен завёл только отрезок до трёх часов. Такую вставку
+сервер отвергнет, как в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a>, — поэтому секции и заводят вперёд
+с запасом. Перечитать: раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#662-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B8%D1%85-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D1%8B">6.6.2</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: пустых нет ни одной: у <code>telemetry_hourly_h03</code> — 40, у
+<code>telemetry_hourly_h10</code> — 21, в полных часах — по 56 и 57 замеров.</p>
+<p>Копия строится тем же способом, что <code>telemetry_log</code> в <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a>: сначала объявление
+структуры с хвостом <code>PARTITION BY RANGE (recorded_at)</code>, потом секции. Шаг —
+час, отрезок с 03:00 до 11:00, значит секций ровно восемь: 03–04, 04–05 и так
+далее до 10–11. Границы записаны так, как советует <a class="xref" href="../book/6-data/6.6-partitioning.html#662-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B8%D1%85-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D1%8B">6.6.2</a> — конец предыдущего
+часа дословно повторяется началом следующего, и полуоткрытый интервал сам
+разводит пограничные строки. Как и журнал в <a class="xref" href="../book/6-data/6.6-partitioning.html#663-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%80%D0%B0%D0%B7%D1%8A%D0%B5%D0%B7%D0%B6%D0%B0%D1%8E%D1%82%D1%81%D1%8F-%D1%81%D0%B0%D0%BC%D0%B8">6.6.3</a>, копия берёт последние
+сутки — 400 замеров 18 августа: более ранних суток часовые секции не покрывают.</p>
+<p>Ответ на вопрос задачи получить обычной группировкой по <code>tableoid</code> нельзя:
+<code>GROUP BY</code> показывает только те секции, в которых что-то лежит, — так в <a class="xref" href="../book/6-data/6.6-partitioning.html#664-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8B%D0%B5-%D0%BA%D1%80%D0%B0%D1%8F-minvalue-%D0%B8-maxvalue">6.6.4</a> из
+вывода пропала пустая <code>telemetry_log_after</code>. Пустые секции надо взять из другого
+источника: <code>pg_partition_tree</code> перечисляет все секции независимо от данных, а
+счётчик строк присоединяется к нему внешним соединением. <code>coalesce</code> превращает
+отсутствие пары в ноль. Условие <code>t.isleaf</code> отсекает саму секционированную
+таблицу — строк она не хранит.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_hourly (
+    telemetry_id  bigint,
+    drone_id      integer,
+    recorded_at   timestamptz,
+    battery_pct   smallint,
+    altitude_m    numeric(7,2),
+    metrics       jsonb
+) PARTITION BY RANGE (recorded_at);
+
+CREATE TABLE telemetry_hourly_h03 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 03:00:00+00') TO ('2026-08-18 04:00:00+00');
+CREATE TABLE telemetry_hourly_h04 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 04:00:00+00') TO ('2026-08-18 05:00:00+00');
+CREATE TABLE telemetry_hourly_h05 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 05:00:00+00') TO ('2026-08-18 06:00:00+00');
+CREATE TABLE telemetry_hourly_h06 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 06:00:00+00') TO ('2026-08-18 07:00:00+00');
+CREATE TABLE telemetry_hourly_h07 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 07:00:00+00') TO ('2026-08-18 08:00:00+00');
+CREATE TABLE telemetry_hourly_h08 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 08:00:00+00') TO ('2026-08-18 09:00:00+00');
+CREATE TABLE telemetry_hourly_h09 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 09:00:00+00') TO ('2026-08-18 10:00:00+00');
+CREATE TABLE telemetry_hourly_h10 PARTITION OF telemetry_hourly
+    FOR VALUES FROM ('2026-08-18 10:00:00+00') TO ('2026-08-18 11:00:00+00');
+
+INSERT INTO telemetry_hourly
+SELECT * FROM drone_telemetry
+WHERE recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';
+
+SELECT t.relid::regclass    AS section,
+       coalesce(s.rows, 0)  AS rows
+FROM pg_partition_tree('telemetry_hourly') AS t
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+----------------------+------+
+|       section        | rows |
++----------------------+------+
+| telemetry_hourly_h03 |   40 |
+| telemetry_hourly_h04 |   56 |
+| telemetry_hourly_h05 |   57 |
+| telemetry_hourly_h06 |   56 |
+| telemetry_hourly_h07 |   57 |
+| telemetry_hourly_h08 |   56 |
+| telemetry_hourly_h09 |   57 |
+| telemetry_hourly_h10 |   21 |
++----------------------+------+</code></pre>
+<p>Пустых секций <strong>нет ни одной</strong>. Смена шла непрерывно с 03:18 до 10:21, а
+показания снимались примерно раз в минуту: отдельные минуты выпадают, и
+в полном часе набирается 56–57 строк из 60 возможных. Пропуски одиночные —
+самый длинный перерыв между показаниями равен двум минутам, — поэтому
+в каждый из восьми часов что-то попало. Крайние секции беднее остальных
+не потому, что в них дыра, а потому что смена началась в середине четвёртого
+часа и оборвалась в середине одиннадцатого: в <code>telemetry_hourly_h03</code> 40 строк
+из 42 возможных минут, в <code>telemetry_hourly_h10</code> — 21 из 22.</p>
+<p>Ожидание «часть секций окажется пустой» естественно, но проверять его надо
+именно этим запросом. Группировка по <code>tableoid</code> вернула бы те же восемь строк
+и создала бы ложное впечатление, что пустых секций не бывает в принципе.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: у <code>telemetry_hourly_h10</code> — 21; границы печатает <code>pg_get_expr</code>
+из <code>pg_class</code>, а пустые секции бережёт внешнее соединение.</p>
+<p>Разбор продолжает задачу 1: копия <code>telemetry_hourly</code> создана там,
+и без неё запрос ниже не выполнится.</p>
+<p>Границы секции хранит не <code>pg_partition_tree</code>, а системный каталог <code>pg_class</code>,
+в колонке <code>relpartbound</code> и в разобранном виде — об этом раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#668-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B5%D0%B2%D1%8B%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B2%D0%B8%D0%B4-%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%B0">6.6.8</a>.
+<code>pg_get_expr</code> печатает их обратно текстом <code>FOR VALUES ...</code>. Соединение идёт
+по <code>oid</code>: у <code>pg_partition_tree</code> идентификатор секции лежит в <code>relid</code>, а
+в <code>pg_class</code> — в <code>oid</code>.</p>
+<p>Отличие от запроса <a class="xref" href="../book/6-data/6.6-partitioning.html#668-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B5%D0%B2%D1%8B%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B2%D0%B8%D0%B4-%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%B0">6.6.8</a> в том, что здесь к дереву присоединены ещё и данные.
+Соединение с <code>pg_class</code> внутреннее — строка в каталоге есть у каждой таблицы;
+соединение со счётчиком строк внешнее — данных у секции может не быть.
+Перепутать эти два соединения местами и есть типичная ошибка: <code>JOIN</code> со
+счётчиком выбросит пустые секции, и таблица снова окажется неполной.</p>
+<pre><code class="language-sql">SELECT t.relid::regclass                  AS section,
+       coalesce(s.rows, 0)                AS rows,
+       pg_get_expr(c.relpartbound, c.oid) AS bounds
+FROM pg_partition_tree('telemetry_hourly') AS t
+JOIN pg_class AS c ON c.oid = t.relid
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+----------------------+------+--------------------------------------------------------------------------+
+|       section        | rows |                                  bounds                                  |
++----------------------+------+--------------------------------------------------------------------------+
+| telemetry_hourly_h03 |   40 | FOR VALUES FROM ('2026-08-18 03:00:00+00') TO ('2026-08-18 04:00:00+00') |
+| telemetry_hourly_h04 |   56 | FOR VALUES FROM ('2026-08-18 04:00:00+00') TO ('2026-08-18 05:00:00+00') |
+| telemetry_hourly_h05 |   57 | FOR VALUES FROM ('2026-08-18 05:00:00+00') TO ('2026-08-18 06:00:00+00') |
+| telemetry_hourly_h06 |   56 | FOR VALUES FROM ('2026-08-18 06:00:00+00') TO ('2026-08-18 07:00:00+00') |
+| telemetry_hourly_h07 |   57 | FOR VALUES FROM ('2026-08-18 07:00:00+00') TO ('2026-08-18 08:00:00+00') |
+| telemetry_hourly_h08 |   56 | FOR VALUES FROM ('2026-08-18 08:00:00+00') TO ('2026-08-18 09:00:00+00') |
+| telemetry_hourly_h09 |   57 | FOR VALUES FROM ('2026-08-18 09:00:00+00') TO ('2026-08-18 10:00:00+00') |
+| telemetry_hourly_h10 |   21 | FOR VALUES FROM ('2026-08-18 10:00:00+00') TO ('2026-08-18 11:00:00+00') |
++----------------------+------+--------------------------------------------------------------------------+</code></pre>
+<p>Такая таблица — рабочий отчёт о состоянии разрезанного журнала: видно и
+расписание секций, и то, как по нему разошлись данные. По ней сразу заметны
+две беды — дыра в расписании (границы соседних секций не совпадают) и секция,
+в которую всё стекает.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: счёт — 0, секция пуста; зато запоздавшие 11950, 11975 и 12000 легли
+в <code>telemetry_hourly_before</code>, а без неё вставка отказала бы.</p>
+<p>Копия из задачи 1 закрывает отрезок с 03:00 до 11:00, а всё, что раньше, для
+неё не существует. Добавим нижний край по образцу <a class="xref" href="../book/6-data/6.6-partitioning.html#664-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8B%D0%B5-%D0%BA%D1%80%D0%B0%D1%8F-minvalue-%D0%B8-maxvalue">6.6.4</a>: <code>FROM (MINVALUE)</code>
+до начала первого часа. Верхнюю границу пишем ту же, что стоит началом
+<code>telemetry_hourly_h03</code>, — иначе секции пересекутся и сервер откажет с <code>42P17</code>.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_hourly_before PARTITION OF telemetry_hourly
+    FOR VALUES FROM (MINVALUE) TO ('2026-08-18 03:00:00+00');
+
+SELECT count(*) AS rows FROM telemetry_hourly_before;</code></pre>
+<pre><code class="language-text">+------+
+| rows |
++------+
+|    0 |
++------+</code></pre>
+<p>Секция пуста — все сутки 18 августа уложились в восемь часовых секций.</p>
+<p>Зачем она тогда нужна? Затем, что пустота секции — свойство сегодняшних данных,
+а не правило. Секция без строк ничего не стоит: это отдельный файл нулевой
+длины, чтения он не добавляет. А без неё любая запись, оказавшаяся раньше трёх
+часов, не сохранится, а упадёт с ошибкой 23514 из <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a> — и упадёт не на
+разработчике, а на рабочем приёмнике телеметрии. Причины для «слишком старой»
+записи будничные: дрон отдал накопленный за час буфер после потери связи, часы
+на борту ушли назад, оператор дозагрузил вчерашнюю выгрузку.</p>
+<p>Проверим на такой запоздавшей партии: дозагрузим в копию три последних
+показания предыдущих суток — 17 августа с 10:19 до 10:21. Все они лежат
+за пределами часовых секций.</p>
+<pre><code class="language-sql">INSERT INTO telemetry_hourly
+SELECT * FROM drone_telemetry
+WHERE recorded_at &gt;= TIMESTAMPTZ '2026-08-17 10:19:00+00'
+  AND recorded_at &lt; TIMESTAMPTZ '2026-08-18 00:00:00+00';
+
+SELECT telemetry_id,
+       recorded_at,
+       tableoid::regclass AS section
+FROM telemetry_hourly
+WHERE recorded_at &lt; TIMESTAMPTZ '2026-08-18 03:00:00+00'
+ORDER BY recorded_at;</code></pre>
+<pre><code class="language-text">+--------------+------------------------+-------------------------+
+| telemetry_id |      recorded_at       |         section         |
++--------------+------------------------+-------------------------+
+|        11950 | 2026-08-17 10:19:00+00 | telemetry_hourly_before |
+|        11975 | 2026-08-17 10:20:00+00 | telemetry_hourly_before |
+|        12000 | 2026-08-17 10:21:00+00 | telemetry_hourly_before |
++--------------+------------------------+-------------------------+</code></pre>
+<p>Строки приняты. От секции по умолчанию (<a class="xref" href="../book/6-data/6.6-partitioning.html#665-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E-%D0%B8-%D0%B5%D1%91-%D1%86%D0%B5%D0%BD%D0%B0">6.6.5</a>) такой край отличается тем,
+что границы у него объявлены явно: понятно, что именно в него попадает,
+и его всегда можно отсоединить целиком.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у <code>clients_msk</code> — 119, у <code>clients_spb</code> — 61; клиента из нового города
+сервер отвергнет кодом <code>23514</code>: значения нет ни в одной секции списка.</p>
+<p>Город — не диапазон, а перечень значений, поэтому здесь <code>PARTITION BY LIST</code>
+из <a class="xref" href="../book/6-data/6.6-partitioning.html#666-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%81%D0%BF%D0%B8%D1%81%D0%BA%D1%83">6.6.6</a>. В <code>clients</code> четыре города, на каждый — своя секция. Копия берёт
+только те колонки, которые нужны для разбора; ключ разрезания <code>city</code>
+в неё входить обязан.</p>
+<pre><code class="language-sql">CREATE TABLE clients_by_city (
+    client_id     integer,
+    display_name  text,
+    city          text,
+    tier          client_tier
+) PARTITION BY LIST (city);
+
+CREATE TABLE clients_msk PARTITION OF clients_by_city
+    FOR VALUES IN ('Москва');
+CREATE TABLE clients_spb PARTITION OF clients_by_city
+    FOR VALUES IN ('Санкт-Петербург');
+CREATE TABLE clients_ekb PARTITION OF clients_by_city
+    FOR VALUES IN ('Екатеринбург');
+CREATE TABLE clients_nsk PARTITION OF clients_by_city
+    FOR VALUES IN ('Новосибирск');
+
+INSERT INTO clients_by_city
+SELECT client_id, display_name, city, tier FROM clients;
+
+SELECT tableoid::regclass AS section,
+       count(*)           AS clients
+FROM clients_by_city
+GROUP BY tableoid
+ORDER BY tableoid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------------+---------+
+|   section   | clients |
++-------------+---------+
+| clients_ekb |      60 |
+| clients_msk |     119 |
+| clients_nsk |      60 |
+| clients_spb |      61 |
++-------------+---------+</code></pre>
+<p>Триста клиентов разошлись по четырём городам. Теперь ответ на вопрос
+задачи: новый хаб — это новый город, а нового города в списке нет.</p>
+<pre><code class="language-sql">INSERT INTO clients_by_city
+VALUES (900, 'Пробный клиент', 'Казань', 'basic');</code></pre>
+<pre><code class="language-text">ERROR:  23514: no partition of relation "clients_by_city" found for row
+DETAIL:  Partition key of the failing row contains (city) = (Казань).</code></pre>
+<p>Та же ошибка, что в <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a>, и по той же причине: значение ключа не объявлено
+ни одной секцией. Разница между разрезанием по диапазону и по списку здесь
+принципиальная. Диапазон замыкается <code>MINVALUE</code> и <code>MAXVALUE</code> раз и навсегда:
+любое значение времени куда-нибудь да попадёт. Список замкнуть нельзя —
+множество городов не перечисляется заранее, и каждый новый город требует
+<code>CREATE TABLE ... PARTITION OF</code> до первой вставки.</p>
+<p>Отсюда правило: по списку разрезают то, что меняется по решению людей и редко,
+— стадии заказа, типы событий, страны присутствия. География отделений
+на растущем рынке к такому не относится, и если разрезать по ней всё же надо,
+секция по умолчанию из <a class="xref" href="../book/6-data/6.6-partitioning.html#665-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E-%D0%B8-%D0%B5%D1%91-%D1%86%D0%B5%D0%BD%D0%B0">6.6.5</a> становится не роскошью, а обязательным
+предохранителем — с тем самым условием, что попадание в неё разбирают
+как инцидент.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: дерево из 7 строк; у <code>deliveries_done</code> — 1 и <code>f</code>: своих строк у неё
+нет, их делят две доли хеша — 162 и 198 переданных доставок.</p>
+<p>Первый уровень — <code>LIST</code> по <code>status</code>. В типе <code>delivery_status</code> шесть состояний,
+а в данных встречаются четыре: ни одной доставки сейчас нет в <code>dispatched</code>
+и <code>failed</code>. Ниже секции получают только встречающиеся значения — так дерево
+короче. В настоящей схеме так оставлять нельзя: первая доставка, ушедшая
+в <code>dispatched</code>, упадёт с 23514, как новая стадия заказа в <a class="xref" href="../book/6-data/6.6-partitioning.html#666-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%81%D0%BF%D0%B8%D1%81%D0%BA%D1%83">6.6.6</a>, поэтому
+секции заводят всем шести состояниям. Второй уровень навешивается на ту
+секцию, которая этого стоит: <code>handed_over</code> — 360 доставок из 401,
+остальные три встречающихся состояния мелкие. Приём тот же, что в <a class="xref" href="../book/6-data/6.6-partitioning.html#668-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B5%D0%B2%D1%8B%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B2%D0%B8%D0%B4-%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%B0">6.6.8</a>:
+<code>PARTITION OF</code> с хвостом <code>PARTITION BY</code>.</p>
+<p>Ключ второго уровня — <code>drone_id</code>. Разрезать по нему диапазонами бессмысленно:
+номера дронов ничего не упорядочивают, и отбрасывать дронов «постарше»
+никто не будет. Остаётся <code>HASH</code> из <a class="xref" href="../book/6-data/6.6-partitioning.html#667-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%85%D0%B5%D1%88%D1%83">6.6.7</a> — ровные доли. Важно, что
+<code>drone_id</code> в <code>deliveries</code> заполнен не у всех: часть доставок отдана курьеру.
+Для <code>RANGE</code> это была бы ошибка 23514 из разбора ошибок главы, а <code>HASH</code>
+пустое значение принимает и кладёт его в долю с остатком 0.</p>
+<pre><code class="language-sql">CREATE TABLE deliveries_part (
+    delivery_id  integer,
+    order_id     integer,
+    drone_id     integer,
+    status       delivery_status,
+    distance_km  numeric(6,2)
+) PARTITION BY LIST (status);
+
+CREATE TABLE deliveries_queued PARTITION OF deliveries_part
+    FOR VALUES IN ('queued');
+
+CREATE TABLE deliveries_flying PARTITION OF deliveries_part
+    FOR VALUES IN ('in_flight');
+
+CREATE TABLE deliveries_returned PARTITION OF deliveries_part
+    FOR VALUES IN ('returned_to_hub');
+
+CREATE TABLE deliveries_done PARTITION OF deliveries_part
+    FOR VALUES IN ('handed_over')
+    PARTITION BY HASH (drone_id);
+
+CREATE TABLE deliveries_done_0 PARTITION OF deliveries_done
+    FOR VALUES WITH (MODULUS 2, REMAINDER 0);
+
+CREATE TABLE deliveries_done_1 PARTITION OF deliveries_done
+    FOR VALUES WITH (MODULUS 2, REMAINDER 1);
+
+INSERT INTO deliveries_part
+SELECT delivery_id, order_id, drone_id, status, distance_km FROM deliveries;
+
+SELECT t.level,
+       t.relid::regclass                  AS section,
+       t.parentrelid::regclass            AS parent,
+       t.isleaf,
+       pg_get_expr(c.relpartbound, c.oid) AS bounds
+FROM pg_partition_tree('deliveries_part') AS t
+JOIN pg_class AS c ON c.oid = t.relid
+ORDER BY t.level, t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------+---------------------+-----------------+--------+------------------------------------------+
+| level |       section       |     parent      | isleaf |                  bounds                  |
++-------+---------------------+-----------------+--------+------------------------------------------+
+|     0 | deliveries_part     |                 | f      |                                          |
+|     1 | deliveries_done     | deliveries_part | f      | FOR VALUES IN ('handed_over')            |
+|     1 | deliveries_flying   | deliveries_part | t      | FOR VALUES IN ('in_flight')              |
+|     1 | deliveries_queued   | deliveries_part | t      | FOR VALUES IN ('queued')                 |
+|     1 | deliveries_returned | deliveries_part | t      | FOR VALUES IN ('returned_to_hub')        |
+|     2 | deliveries_done_0   | deliveries_done | t      | FOR VALUES WITH (modulus 2, remainder 0) |
+|     2 | deliveries_done_1   | deliveries_done | t      | FOR VALUES WITH (modulus 2, remainder 1) |
++-------+---------------------+-----------------+--------+------------------------------------------+</code></pre>
+<p>Дерево несимметрично, и это нормально: у <code>deliveries_done</code> признак <code>isleaf</code>
+снят, своих строк она не хранит и передаёт их двум долям, а три остальные
+секции первого уровня — листья. Границы второго уровня напечатаны строчными
+буквами (<code>modulus 2, remainder 0</code>): каталог хранит разобранное определение,
+а не набранный текст, — то же самое наблюдение, что в <a class="xref" href="../book/6-data/6.6-partitioning.html#668-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B5%D0%B2%D1%8B%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B2%D0%B8%D0%B4-%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%B0">6.6.8</a>.</p>
+<p>Посмотрим, куда легли строки и как на это повлияли незаполненные <code>drone_id</code>.</p>
+<pre><code class="language-sql">SELECT tableoid::regclass AS section,
+       count(*)           AS deliveries,
+       count(drone_id)    AS with_drone
+FROM deliveries_part
+GROUP BY tableoid
+ORDER BY tableoid::regclass::text;</code></pre>
+<pre><code class="language-text">+---------------------+------------+------------+
+|       section       | deliveries | with_drone |
++---------------------+------------+------------+
+| deliveries_done_0   |        162 |        119 |
+| deliveries_done_1   |        198 |        198 |
+| deliveries_flying   |         21 |         17 |
+| deliveries_queued   |          6 |          2 |
+| deliveries_returned |         14 |          9 |
++---------------------+------------+------------+</code></pre>
+<p>Триста шестьдесят переданных доставок разошлись на 162 и 198. Ровных долей
+здесь ждать не стоит: хеш делит не строки, а значения ключа, а дронов
+у переданных доставок полтора десятка, и каждый уносит в свою долю все свои
+доставки. Заполненные <code>drone_id</code> — их 317 — хеш разложил как 119 и 198: ровные
+части <code>HASH</code> даёт на многих различных значениях ключа, а не на горсти.
+Сорок три незаполненных <code>drone_id</code> попали в долю с остатком 0 все разом,
+потому что пустое значение всегда даёт один и тот же остаток, — и неровные
+119 и 198 превратились в куда более ровные 162 и 198.</p>
+<p>Вышло так случайно, и полагаться на это нельзя: <code>NULL</code> не размазывается
+по долям, а целиком садится в одну. На других данных та же особенность даст
+не сглаживание, а перекос, поэтому колонка с большой долей пустоты — плохой
+ключ для <code>HASH</code>.</p>
+<p>Стоит ли такое дерево городить в жизни? На четырёхстах доставках — нет,
+и раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#668-%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE%D1%83%D1%80%D0%BE%D0%B2%D0%BD%D0%B5%D0%B2%D1%8B%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B2%D0%B8%D0%B4-%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%B0">6.6.8</a> об этом прямо предупреждает: каждый уровень умножает число
+секций. Второй уровень оправдан, когда оба ключа участвуют в отборе постоянно
+и вместе.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: после <code>DETACH</code> в копии 8 секций и 363 замера, в отсоединённой таблице
+целы все 40; границы, не покрывающие её строк, — код <code>23514</code>, а уже часа,
+но со всеми строками, сервер примет и оставит дыру в расписании.</p>
+<p>Отсоединение разбирается в <a class="xref" href="../book/6-data/6.6-partitioning.html#669-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B0%D1%80%D0%BE%D0%B3%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%BE%D0%B9">6.6.9</a>. Отсоединим первый час копии — секцию,
+созданную в задаче 1, и посмотрим на журнал: сколько в нём осталось секций
+и строк.</p>
+<pre><code class="language-sql">ALTER TABLE telemetry_hourly DETACH PARTITION telemetry_hourly_h03;
+
+SELECT count(*)                      AS sections,
+       sum(coalesce(s.rows, 0))      AS rows
+FROM pg_partition_tree('telemetry_hourly') AS t
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf;</code></pre>
+<pre><code class="language-text">+----------+------+
+| sections | rows |
++----------+------+
+|        8 |  363 |
++----------+------+</code></pre>
+<p>Было девять секций и 403 строки (400 замеров 18 августа плюс три запоздавшие
+из задачи 3), стало восемь и 363. Сорока строк первого часа в копии больше нет.
+Целы ли они — вопрос к самой отсоединённой таблице; после <code>DETACH</code> она
+самостоятельная и отвечает за себя.</p>
+<pre><code class="language-sql">SELECT count(*)         AS kept,
+       min(recorded_at) AS first_at,
+       max(recorded_at) AS last_at
+FROM telemetry_hourly_h03;</code></pre>
+<pre><code class="language-text">+------+------------------------+------------------------+
+| kept |        first_at        |        last_at         |
++------+------------------------+------------------------+
+|   40 | 2026-08-18 03:18:00+00 | 2026-08-18 03:59:00+00 |
++------+------------------------+------------------------+</code></pre>
+<p>Все сорок на месте, ни одна строка не переписывалась: <code>DETACH</code> меняет запись
+в каталоге, а не файл.</p>
+<p>Теперь вопрос задачи: что будет, если присоединить секцию обратно с другими
+границами? Ответ зависит от того, какими именно, и исходов три.</p>
+<p>Границы, пересекающие соседнюю секцию, отбиваются так же, как в <a class="xref" href="../book/6-data/6.6-partitioning.html#6612-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.6.12</a>, —
+ошибкой <code>42P17</code>, и проверка эта чисто «бумажная», по расписанию секций.
+Границы, никого не задевающие, но не покрывающие собственные строки таблицы,
+проходят дальше — и упираются в сами данные. Объявим полчаса с половины
+четвёртого: свободный участок 03:00–04:00 такие границы не покидают, но
+двенадцать строк с 03:18 по 03:29 в них не помещаются.</p>
+<pre><code class="language-sql">ALTER TABLE telemetry_hourly ATTACH PARTITION telemetry_hourly_h03
+    FOR VALUES FROM ('2026-08-18 03:30:00+00') TO ('2026-08-18 04:00:00+00');</code></pre>
+<pre><code class="language-text">ERROR:  23514: partition constraint of relation "telemetry_hourly_h03" is violated by some row</code></pre>
+<p>Это и есть та проверка, о которой говорилось в конце <a class="xref" href="../book/6-data/6.6-partitioning.html#6612-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.6.12</a>: присоединяя
+таблицу, сервер читает её целиком и сверяет каждую строку с объявленными
+границами. Здесь она отработала за мгновение, на рабочем журнале это долгое
+чтение — но всё равно чтение, а не переливка.</p>
+<p>Третий исход самый коварный. Границы, которые умещаются в свободный участок и
+накрывают все сорок строк, — скажем, с 03:15 до 04:00, — сервер примет без
+возражений: обе проверки пройдены. В расписании при этом останется дыра с 03:00
+до 03:15, и первое же показание из неё упадёт с 23514, как в <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a>.</p>
+<p>Возвращаем секцию с правильными границами — теми же, с какими она была создана.</p>
+<pre><code class="language-sql">ALTER TABLE telemetry_hourly ATTACH PARTITION telemetry_hourly_h03
+    FOR VALUES FROM ('2026-08-18 03:00:00+00') TO ('2026-08-18 04:00:00+00');
+
+SELECT t.relid::regclass   AS section,
+       coalesce(s.rows, 0) AS rows
+FROM pg_partition_tree('telemetry_hourly') AS t
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------------------------+------+
+|         section         | rows |
++-------------------------+------+
+| telemetry_hourly_before |    3 |
+| telemetry_hourly_h03    |   40 |
+| telemetry_hourly_h04    |   56 |
+| telemetry_hourly_h05    |   57 |
+| telemetry_hourly_h06    |   56 |
+| telemetry_hourly_h07    |   57 |
+| telemetry_hourly_h08    |   56 |
+| telemetry_hourly_h09    |   57 |
+| telemetry_hourly_h10    |   21 |
++-------------------------+------+</code></pre>
+<p>Журнал снова целиком на месте. Полезное следствие: границы отсоединённой
+секции нигде не записаны — после <code>DETACH</code> таблица о них не помнит, и при
+возврате их приходится называть заново. Расписание секций стоит хранить
+не только в голове дежурного.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: после <code>DELETE</code> у <code>telemetry_hourly_h04</code> — 0 и 16 384: место ждёт
+обслуживания; секция <code>telemetry_hourly_h05</code> после <code>DROP TABLE</code> ушла с файлом.</p>
+<p>Разбор продолжает задачи 1 и 3: журнал <code>telemetry_hourly</code> с часовыми
+секциями <code>telemetry_hourly_h04</code> и <code>telemetry_hourly_h05</code> создан в задаче 1,
+секция <code>telemetry_hourly_before</code> с тремя запоздавшими замерами — в задаче 3.</p>
+<p>Оба способа удаляют одни и те же строки, но по-разному обходятся с местом,
+которое эти строки занимали. Чтобы разница была видна, посмотрим на размер
+файлов секций до вмешательства: <code>pg_relation_size</code> возвращает размер таблицы
+в байтах.</p>
+<pre><code class="language-sql">SELECT t.relid::regclass       AS section,
+       coalesce(s.rows, 0)     AS rows,
+       pg_relation_size(t.relid) AS bytes
+FROM pg_partition_tree('telemetry_hourly') AS t
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------------------------+------+-------+
+|         section         | rows | bytes |
++-------------------------+------+-------+
+| telemetry_hourly_before |    3 |  8192 |
+| telemetry_hourly_h03    |   40 |  8192 |
+| telemetry_hourly_h04    |   56 | 16384 |
+| telemetry_hourly_h05    |   57 | 16384 |
+| telemetry_hourly_h06    |   56 | 16384 |
+| telemetry_hourly_h07    |   57 | 16384 |
+| telemetry_hourly_h08    |   56 | 16384 |
+| telemetry_hourly_h09    |   57 | 16384 |
+| telemetry_hourly_h10    |   21 |  8192 |
++-------------------------+------+-------+</code></pre>
+<p>Размер кратен 8192 байтам: сервер отмеряет файл страницами по восемь
+килобайт. Час из 56–57 показаний занимает две страницы.</p>
+<p>Первый способ — выбросить секцию целиком.</p>
+<pre><code class="language-sql">DROP TABLE telemetry_hourly_h05;
+
+SELECT t.relid::regclass       AS section,
+       coalesce(s.rows, 0)     AS rows,
+       pg_relation_size(t.relid) AS bytes
+FROM pg_partition_tree('telemetry_hourly') AS t
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------------------------+------+-------+
+|         section         | rows | bytes |
++-------------------------+------+-------+
+| telemetry_hourly_before |    3 |  8192 |
+| telemetry_hourly_h03    |   40 |  8192 |
+| telemetry_hourly_h04    |   56 | 16384 |
+| telemetry_hourly_h06    |   56 | 16384 |
+| telemetry_hourly_h07    |   57 | 16384 |
+| telemetry_hourly_h08    |   56 | 16384 |
+| telemetry_hourly_h09    |   57 | 16384 |
+| telemetry_hourly_h10    |   21 |  8192 |
++-------------------------+------+-------+</code></pre>
+<p>Строки <code>telemetry_hourly_h05</code> в выводе нет вовсе: секция исчезла из дерева
+вместе со своим файлом. Как и <code>TRUNCATE</code> из раздела <a class="xref" href="../book/3-write/3.3-ddl.html#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a>, <code>DROP TABLE</code> на
+строки не смотрит: место освободилось сразу и полностью, а работы сервер
+проделал столько же, сколько на удаление одного файла, — строки он даже не
+читал.</p>
+<p>Второй способ — вычистить час построчно.</p>
+<pre><code class="language-sql">DELETE FROM telemetry_hourly_h04;
+
+SELECT t.relid::regclass       AS section,
+       coalesce(s.rows, 0)     AS rows,
+       pg_relation_size(t.relid) AS bytes
+FROM pg_partition_tree('telemetry_hourly') AS t
+LEFT JOIN (SELECT tableoid, count(*) AS rows
+           FROM telemetry_hourly
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------------------------+------+-------+
+|         section         | rows | bytes |
++-------------------------+------+-------+
+| telemetry_hourly_before |    3 |  8192 |
+| telemetry_hourly_h03    |   40 |  8192 |
+| telemetry_hourly_h04    |    0 | 16384 |
+| telemetry_hourly_h06    |   56 | 16384 |
+| telemetry_hourly_h07    |   57 | 16384 |
+| telemetry_hourly_h08    |   56 | 16384 |
+| telemetry_hourly_h09    |   57 | 16384 |
+| telemetry_hourly_h10    |   21 |  8192 |
++-------------------------+------+-------+</code></pre>
+<p>Строк ноль — байтов по-прежнему 16 384. Это и есть «мусор в файлах таблицы»
+из тикета MER-2140. Механика знакома по разделу <a class="xref" href="../book/3-write/3.3-ddl.html#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a>: <code>DELETE</code> проходит
+по строкам и помечает каждую как удалённую, а освободившееся место
+возвращается не сразу. Позже сервер переиспользует его под новые строки той же
+секции, а полностью пустые страницы в конце файла отрежет, но сделает это
+обслуживание, а не сам <code>DELETE</code>. Почему строку нельзя стереть сразу и что это
+за обслуживание, разбирает узел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html">8.2</a>. Плюс к тому каждая удалённая строка —
+это работа: чтение страницы, пометка строки, запись в журнал предзаписи.
+Миллион строк — миллион таких записей.</p>
+<p>В этом выводе видны оба исхода: опустошённая <code>telemetry_hourly_h04</code> осталась
+в дереве, по-прежнему занимает 16 384 байта и по-прежнему требует
+обслуживания, а <code>telemetry_hourly_h05</code> из вывода пропала: её размер
+сравнивать уже не с чем, и в этом вся разница.</p>
+<p>Отсюда ответ на первый пункт тикета: удалять сутки телеметрии надо не
+условием по времени, а отбрасыванием секции — и ради скорости самой операции,
+и ради места на диске. Осторожный порядок — сначала <code>DETACH</code> (задача 6),
+проверить, что журнал без секции выглядит правильно, выгрузить её в архив
+и только потом <code>DROP TABLE</code>.</p>
+<p>Оговорка: равными эти способы становятся, когда удалять надо не всю секцию,
+а её часть — например, конкретного дрона за все сутки. Тогда <code>DELETE</code>
+безальтернативен, и разрезание журнала по времени в этом не помогает.
+Расписание секций всегда выбирают под то, как данные будут выбывать.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: у <code>events_2025</code> — 159, у <code>events_2026</code> — 2057, у <code>events_2027</code> — 0:
+событий 2027 года нет, пустая секция — заготовка на будущее.</p>
+<p><code>occurred_at</code> — момент времени, годы идут подряд, значит <code>PARTITION BY RANGE</code>.
+Границы года пишутся как полночь первого января: <code>FROM ('2026-01-01 …') TO ('2027-01-01 …')</code>. Верхняя граница года — это начало следующего года,
+и она в секцию не входит; событие ровно в новогоднюю полночь попадёт
+в наступивший год, а не в прошедший.</p>
+<p>Показать «все три года разошлись» группировкой по <code>tableoid</code> не выйдет: год
+без событий из вывода пропадёт, как пустая секция в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#664-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8B%D0%B5-%D0%BA%D1%80%D0%B0%D1%8F-minvalue-%D0%B8-maxvalue">6.6.4</a>. Берём
+связку из дерева секций — все листья плюс внешнее соединение со счётчиком.</p>
+<pre><code class="language-sql">CREATE TABLE events_by_year (
+    event_id     bigint,
+    client_id    integer,
+    event_type   text,
+    occurred_at  timestamptz,
+    payload      jsonb
+) PARTITION BY RANGE (occurred_at);
+
+CREATE TABLE events_2025 PARTITION OF events_by_year
+    FOR VALUES FROM ('2025-01-01 00:00:00+00') TO ('2026-01-01 00:00:00+00');
+
+CREATE TABLE events_2026 PARTITION OF events_by_year
+    FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
+
+CREATE TABLE events_2027 PARTITION OF events_by_year
+    FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2028-01-01 00:00:00+00');
+
+INSERT INTO events_by_year SELECT * FROM events;
+
+SELECT t.relid::regclass              AS section,
+       coalesce(s.rows, 0)            AS rows,
+       coalesce(s.first_at::text, '') AS first_at,
+       coalesce(s.last_at::text, '')  AS last_at
+FROM pg_partition_tree('events_by_year') AS t
+LEFT JOIN (SELECT tableoid,
+                  count(*)          AS rows,
+                  min(occurred_at)  AS first_at,
+                  max(occurred_at)  AS last_at
+           FROM events_by_year
+           GROUP BY tableoid) AS s ON s.tableoid = t.relid
+WHERE t.isleaf
+ORDER BY t.relid::regclass::text;</code></pre>
+<pre><code class="language-text">+-------------+------+------------------------+------------------------+
+|   section   | rows |        first_at        |        last_at         |
++-------------+------+------------------------+------------------------+
+| events_2025 |  159 | 2025-01-14 10:12:00+00 | 2025-12-30 21:44:00+00 |
+| events_2026 | 2057 | 2026-01-01 05:43:00+00 | 2026-08-21 23:00:00+00 |
+| events_2027 |    0 |                        |                        |
++-------------+------+------------------------+------------------------+</code></pre>
+<p>Все 2216 событий разошлись без ошибки 23514, и границы соблюдены: последнее
+событие 2025 года — 30 декабря, первое событие 2026 года — 1 января.</p>
+<p>Третья секция пуста, и это ответ на вторую половину задачи. Событий
+2027 года в <code>events</code> нет и быть не может: опорный момент датасета —
+25 августа 2026, журнал обрывается 21 августа. Пустая секция здесь
+не признак ошибки, а заготовка на будущее — та самая норма, о которой
+говорит <a class="xref" href="../book/6-data/6.6-partitioning.html#664-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8B%D0%B5-%D0%BA%D1%80%D0%B0%D1%8F-minvalue-%D0%B8-maxvalue">6.6.4</a>. И ровно ради такого случая в задаче 1 понадобился
+<code>pg_partition_tree</code>: группировка по <code>tableoid</code> вернула бы две строки,
+и «третий год потерялся» выглядело бы как ошибка разрезания.</p>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: с <code>&lt;</code> — <code>Seq Scan</code> одной секции <code>telemetry_daily_0818</code>; с <code>&lt;=</code> над ней
+<code>Append</code> и <code>telemetry_daily_rest</code>: полночь следующих суток — лишь в умолчании.</p>
+<p>Разбор читает суточную копию <code>telemetry_daily</code> из раздела <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>: её оставила
+уборка главы.</p>
+<p>Сутки 18 августа — это моменты от полуночи 18-го до полуночи 19-го, причём
+сама полночь 19-го уже относится к следующим суткам. Так же устроены границы
+секций (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#662-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B8%D1%85-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D1%8B">6.6.2</a>): нижняя включается, верхняя — нет. Значит, условие
+пишется парой <code>&gt;=</code> и <code>&lt;</code>:</p>
+<pre><code class="language-sql">EXPLAIN SELECT count(*) AS readings
+FROM telemetry_daily
+WHERE recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND recorded_at &lt;  TIMESTAMPTZ '2026-08-19 00:00:00+00';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=10.00..10.01 rows=1 width=8)
+  -&gt;  Seq Scan on telemetry_daily_0818 telemetry_daily  (cost=0.00..9.00 rows=400 width=0)
+        Filter: ((recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt; '2026-08-19 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Сервер прочитает одну секцию, и узла <code>Append</code> в плане нет вовсе: склеивать
+нечего, и <code>telemetry_daily_0818</code> читается напрямую. Секция по умолчанию ушла
+потому, что условие целиком лежит внутри границ одной объявленной секции:
+моментов, которые могли бы оказаться в умолчании, оно не захватывает. Оценка
+всего запроса — 10.01 против 226.02 у открытого условия из раздела <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>,
+в двадцать с лишним раз меньше.</p>
+<p>Теперь верхняя граница через <code>&lt;=</code>:</p>
+<pre><code class="language-sql">EXPLAIN SELECT count(*) AS readings
+FROM telemetry_daily
+WHERE recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND recorded_at &lt;= TIMESTAMPTZ '2026-08-19 00:00:00+00';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=254.01..254.02 rows=1 width=8)
+  -&gt;  Append  (cost=0.00..253.00 rows=401 width=0)
+        -&gt;  Seq Scan on telemetry_daily_0818 telemetry_daily_1  (cost=0.00..9.00 rows=400 width=0)
+              Filter: ((recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt;= '2026-08-19 00:00:00+00'::timestamp with time zone))
+        -&gt;  Seq Scan on telemetry_daily_rest telemetry_daily_2  (cost=0.00..242.00 rows=1 width=0)
+              Filter: ((recorded_at &gt;= '2026-08-18 00:00:00+00'::timestamp with time zone) AND (recorded_at &lt;= '2026-08-19 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>Секция по умолчанию вернулась из-за одного-единственного момента — ровно
+полуночи 19 августа. Он не принадлежит <code>telemetry_daily_0818</code>, потому что
+верхняя граница в секцию не входит, а секции на 19-е нет. Строка с таким
+моментом могла бы лежать только в умолчании, и сервер снова собирается
+прочитать все его двадцать семь суток. Один лишний знак в условии сделал
+запрос в двадцать пять раз дороже — и ни одной лишней строки в ответе не дал бы:
+на полночь показаний нет. Поэтому сутки и любые другие отрезки времени
+записывают полуоткрытым диапазоном — так же, как границы секций.</p>
+<h2 id="задача-10">Задача 10</h2>
+<p>Ответ: все три пункта закрыты: сутки отбрасывают отсоединением и удалением
+секции; выгрузку за смену план сводит к её секциям — в секции s2 журнала
+169 замеров из 12 000; архив — отсоединённая секция.</p>
+<p>Тикет MER-2140 содержит три пункта, и узел закрывает все три: первый и третий —
+отсоединением секций, второй — отсечением секций в плане запроса.</p>
+<p><strong>Пункт 1, «удалить старые записи нечем».</strong> Закрыт полностью. Разрезав журнал
+по времени, сутки телеметрии отбрасывают одной командой: <code>DETACH PARTITION</code>
+выводит секцию из журнала, <code>DROP TABLE</code> удаляет её файл. Ни одна строка
+при этом не читается, и, как показала задача 7, место освобождается сразу,
+а не остаётся мусором в файлах. Условие тикета «одной командой, а не миллионом
+<code>DELETE</code>» выполнено буквально. На живом журнале секцию отсоединяют формой
+<code>DETACH PARTITION … CONCURRENTLY</code> (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>), чтобы не останавливать приём
+телеметрии.</p>
+<p><strong>Пункт 3, «хранить сутки, остальное в архив».</strong> Закрыт тем же механизмом,
+причём без выгрузки и удаления построчно: в <a class="xref" href="../book/6-data/6.6-partitioning.html#669-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B0%D1%80%D0%BE%D0%B3%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%BE%D0%B9">6.6.9</a> одна команда <code>DETACH</code> вывела
+из журнала все двадцать девять старых суток. После <code>DETACH</code> секция становится
+самостоятельной таблицей со всеми своими строками (задача 6): её можно
+выгрузить в архив в удобное время, а можно вернуть обратно <code>ATTACH PARTITION</code>.
+Архивирование перестаёт быть переливкой данных и становится изменением
+записи в каталоге.</p>
+<p><strong>Пункт 2, «выгрузка за смену читает весь журнал».</strong> Закрыт отсечением секций.
+Строки смены 18 августа физически лежат в трёх своих секциях, и читать ради
+них весь журнал больше не требуется.</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM telemetry_log)    AS whole_log,
+       (SELECT count(*) FROM telemetry_log_s2) AS one_section;</code></pre>
+<pre><code class="language-text">+-----------+-------------+
+| whole_log | one_section |
++-----------+-------------+
+|     12000 |         169 |
++-----------+-------------+</code></pre>
+<p>Отрезок с шести до девяти — это 169 строк из 12 000, меньше полутора процентов
+журнала, хотя он хранит всего тридцать суток; за год доля была бы ещё меньше.
+Но «не требуется» и «не читает» — разные утверждения. Обращаясь к секции
+по имени, читатель отвечает за выбор секции сам, а это неудобно и хрупко:
+запрос за этой сменой пришлось бы вручную собирать из трёх секций — <code>s1</code>,
+<code>s2</code> и <code>s3</code> — и переписывать всякий раз, как журнал разрежут иначе.
+Правильный запрос пишут к журналу целиком, с условием по <code>recorded_at</code>, —
+и тогда лишние секции отбрасывает сервер, ещё при построении плана.</p>
+<p>Обычный <code>SELECT</code> этого не покажет: он возвращает одни и те же строки, сколько
+бы секций сервер ни открыл. Проверяет это план запроса. В разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>
+план выгрузки последних суток назвал из четырёх секций суточной копии две,
+а в задаче 9 — одну. Так что руководителю платформы ответ такой: все три
+пункта закрыты, и каждый проверяем — места на диске (задача 7), каталога
+(<a class="xref" href="../book/6-data/6.6-partitioning.html#669-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B0%D1%80%D0%BE%D0%B3%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%BE%D0%B9">6.6.9</a>) и плана (<a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>). Для тех, кто пишет выгрузки, из пункта 2 следуют
+два правила: условие ставят на сам ключ разрезания, без приведения к дате,
+и замыкают с обеих сторон — <code>&gt;=</code> и <code>&lt;</code>. Запрос с открытым концом читает секцию
+по умолчанию, даже пустую: в план её ставят границы секций, а не то, что в ней
+лежит.</p>
+<h2 id="задача-11">Задача 11</h2>
+<p>Ответ: ключ на <code>order_id</code> — код <code>0A000</code>, на паре с <code>placed_at</code> принят: повтор
+в квартале — код <code>23505</code>, тот же номер в другом квартале проходит; после
+отсоединения первого квартала у <code>orders_quarterly_q2</code> — 174.</p>
+<p>Копия строится как журнал в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a>: объявление с хвостом
+<code>PARTITION BY RANGE (placed_at)</code>, затем секции. Ключ объявим сразу
+в <code>CREATE TABLE</code> и так, как он объявлен у <code>orders</code>, — на одном <code>order_id</code>:</p>
+<pre><code class="language-sql">CREATE TABLE orders_quarterly (
+    order_id      integer PRIMARY KEY,
+    client_id     integer,
+    total_amount  numeric(12,2),
+    placed_at     timestamptz
+) PARTITION BY RANGE (placed_at);</code></pre>
+<pre><code class="language-text">ERROR:  0A000: unique constraint on partitioned table must include all partitioning columns
+DETAIL:  PRIMARY KEY constraint on table "orders_quarterly" lacks column "placed_at" which is part of the partition key.</code></pre>
+<p>Отказ тот же, что в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>, только теперь на <code>CREATE TABLE</code>, и копия не
+создана вовсе. Неповторимость ключа сервер проверяет по индексу, а у
+секционированной таблицы это отдельный индекс в каждой секции: повтор номера
+в двух разных кварталах не увидел бы ни один из них. Сервер примет ключ,
+в который входит колонка разрезания, — пару <code>order_id</code> и <code>placed_at</code>. Секции
+заведём после ключа, все четыре квартала: заказы кончаются августом,
+и четвёртый останется пустым — его заводят вперёд, как секции в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>.
+Индекс по клиенту построим, когда копия уже наполнена:</p>
+<pre><code class="language-sql">CREATE TABLE orders_quarterly (
+    order_id      integer,
+    client_id     integer,
+    total_amount  numeric(12,2),
+    placed_at     timestamptz,
+    PRIMARY KEY (order_id, placed_at)
+) PARTITION BY RANGE (placed_at);
+
+CREATE TABLE orders_quarterly_q1 PARTITION OF orders_quarterly
+    FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-04-01 00:00:00+00');
+CREATE TABLE orders_quarterly_q2 PARTITION OF orders_quarterly
+    FOR VALUES FROM ('2026-04-01 00:00:00+00') TO ('2026-07-01 00:00:00+00');
+CREATE TABLE orders_quarterly_q3 PARTITION OF orders_quarterly
+    FOR VALUES FROM ('2026-07-01 00:00:00+00') TO ('2026-10-01 00:00:00+00');
+CREATE TABLE orders_quarterly_q4 PARTITION OF orders_quarterly
+    FOR VALUES FROM ('2026-10-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
+
+INSERT INTO orders_quarterly
+SELECT order_id, client_id, total_amount, placed_at FROM orders;
+
+CREATE INDEX orders_quarterly_client_idx ON orders_quarterly (client_id);
+
+SELECT tablename, indexname
+FROM pg_indexes
+WHERE tablename LIKE 'orders_quarterly%'
+ORDER BY tablename, indexname;</code></pre>
+<pre><code class="language-text">+---------------------+-----------------------------------+
+|      tablename      |             indexname             |
++---------------------+-----------------------------------+
+| orders_quarterly    | orders_quarterly_client_idx       |
+| orders_quarterly    | orders_quarterly_pkey             |
+| orders_quarterly_q1 | orders_quarterly_q1_client_id_idx |
+| orders_quarterly_q1 | orders_quarterly_q1_pkey          |
+| orders_quarterly_q2 | orders_quarterly_q2_client_id_idx |
+| orders_quarterly_q2 | orders_quarterly_q2_pkey          |
+| orders_quarterly_q3 | orders_quarterly_q3_client_id_idx |
+| orders_quarterly_q3 | orders_quarterly_q3_pkey          |
+| orders_quarterly_q4 | orders_quarterly_q4_client_id_idx |
+| orders_quarterly_q4 | orders_quarterly_q4_pkey          |
++---------------------+-----------------------------------+</code></pre>
+<p>У родителя два индекса — ключ и <code>orders_quarterly_client_idx</code>, у каждой из
+четырёх секций — по копии того и другого, и у пустой четвёртой тоже. Копию
+ключа секция получила в момент создания, а индекс по клиенту сервер построил
+во всех четырёх секциях сам, по одной команде на родителе. Квартал следующего
+года, заведённый <code>PARTITION OF</code>, получит оба индекса так же, без отдельных
+команд.</p>
+<p><strong>Что ключ гарантирует.</strong> Повтор заказа в том же квартале сервер не пропустит:</p>
+<pre><code class="language-sql">INSERT INTO orders_quarterly
+SELECT order_id, client_id, total_amount, placed_at
+FROM orders
+WHERE order_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "orders_quarterly_q1_pkey"
+DETAIL:  Key (order_id, placed_at)=(1, 2026-01-09 01:00:00+00) already exists.</code></pre>
+<p>Повтор поймала копия ключа в секции первого квартала — её имя и стоит
+в сообщении. Тот же номер с другим моментом ляжет в другую секцию, и сверять его
+там не с чем. Проверим это в транзакции, которую тут же откатим, — вставим
+заказ 1 ещё раз, с моментом во втором квартале:</p>
+<pre><code class="language-sql">BEGIN;
+
+INSERT INTO orders_quarterly
+SELECT order_id, client_id, total_amount, TIMESTAMPTZ '2026-04-09 01:00:00+00'
+FROM orders
+WHERE order_id = 1;
+
+SELECT order_id, placed_at, tableoid::regclass AS section
+FROM orders_quarterly
+WHERE order_id = 1
+ORDER BY placed_at;
+
+ROLLBACK;</code></pre>
+<pre><code class="language-text">+----------+------------------------+---------------------+
+| order_id |       placed_at        |       section       |
++----------+------------------------+---------------------+
+|        1 | 2026-01-09 01:00:00+00 | orders_quarterly_q1 |
+|        1 | 2026-04-09 01:00:00+00 | orders_quarterly_q2 |
++----------+------------------------+---------------------+</code></pre>
+<p>Два заказа с номером 1 в двух кварталах, и ключ промолчал: неповторимой он
+держит пару «номер и момент», а не номер. Повторов в копии не будет, пока номера
+приходят из самой <code>orders</code>, где ключ стоит на одном <code>order_id</code>; если в копию
+пишет кто-то ещё, за номером следит он, как сказано в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>.</p>
+<p>Первый квартал закрыт, и бухгалтерия уносит его в архив, а копия тем временем
+принимает заказы текущего квартала и ждёт заказов следующего. Отсоединяем формой
+из того же раздела — без остановки записи и вне транзакции:</p>
+<pre><code class="language-sql">ALTER TABLE orders_quarterly DETACH PARTITION orders_quarterly_q1 CONCURRENTLY;
+
+SELECT tableoid::regclass AS section,
+       count(*)           AS orders
+FROM orders_quarterly
+GROUP BY tableoid
+ORDER BY tableoid::regclass::text;</code></pre>
+<pre><code class="language-text">+---------------------+--------+
+|       section       | orders |
++---------------------+--------+
+| orders_quarterly_q2 |    174 |
+| orders_quarterly_q3 |    114 |
++---------------------+--------+</code></pre>
+<p>Отсоединение в два шага прошло потому, что у копии нет секции по умолчанию:
+с ней сервер отказал бы ошибкой <code>55000</code>, как суточной копии в разделе <a class="xref" href="../book/6-data/6.6-partitioning.html#6612-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.6.12</a>.
+В копии остались три квартала — пустой четвёртый группировка не показала, —
+а первый стал обычной таблицей и унёс с собой оба индекса:</p>
+<pre><code class="language-sql">SELECT indexname
+FROM pg_indexes
+WHERE tablename = 'orders_quarterly_q1'
+ORDER BY indexname;</code></pre>
+<pre><code class="language-text">+-----------------------------------+
+|             indexname             |
++-----------------------------------+
+| orders_quarterly_q1_client_id_idx |
+| orders_quarterly_q1_pkey          |
++-----------------------------------+</code></pre>
+<p>В архиве квартал остаётся с ключом и индексом по клиенту: строить их заново
+не нужно.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задачи построили пять секционированных копий — <code>telemetry_hourly</code>,
+<code>clients_by_city</code>, <code>deliveries_part</code>, <code>events_by_year</code> и <code>orders_quarterly</code>, — а
+журнал <code>telemetry_log</code> и суточную копию <code>telemetry_daily</code> глава оставила для
+вопросов самопроверки и задач 10 и 9. Удаляем их через родителей: секции, в том
+числе второй уровень <code>deliveries_part</code>, уходят вместе с ними. Две таблицы
+названы отдельно: <code>telemetry_hourly_h03</code> — на случай, если задача 6 остановилась
+между <code>DETACH</code> и <code>ATTACH</code>, и тогда эта таблица живёт сама по себе и с журналом
+не уйдёт; <code>orders_quarterly_q1</code> задача 11 отсоединила нарочно. <code>IF EXISTS</code>
+пропускает то, чего нет, поэтому команды безопасны и при повторе, и после любой
+одной задачи. Если вы назвали таблицы задач иначе, удалите свои под их именами.
+Если задачи вы не решаете, выполните уборку сразу после главы.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS
+    telemetry_hourly,
+    telemetry_hourly_h03,
+    clients_by_city,
+    deliveries_part,
+    events_by_year,
+    orders_quarterly,
+    orders_quarterly_q1,
+    telemetry_log,
+    telemetry_daily;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/6-data/6.6-partitioning.html">← Глава 6.6 Секционирование таблиц</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.2 Условия в выражениях: CASE, COALESCE — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="2.1-full-cross-union.html">← 2.1 FULL и CROSS JOIN, UNION</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/2.2.html">Решения задач</a> <a class="next" href="2.3-subqueries-cte.html">2.3 Подзапросы и CTE →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1355">Тикет MER-1355</a></li>
+<li><a href="#221-case-%D0%B2%D0%B5%D1%82%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D0%B8">2.2.1 CASE: ветвление в выражении</a></li>
+<li><a href="#222-case-%D1%81-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D1%8F%D0%BC%D0%B8">2.2.2 CASE с условиями</a></li>
+<li><a href="#223-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-case-%D0%B1%D0%B5%D0%B7-else">2.2.3 Ловушка: CASE без ELSE</a></li>
+<li><a href="#224-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%BD%D0%B0%D1%8F-%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%86%D0%B8%D1%8F-%D1%81%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0">2.2.4 Условная агрегация: сводная таблица</a></li>
+<li><a href="#225-coalesce-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D0%BD%D0%B5%D0%BF%D1%83%D1%81%D1%82%D0%BE%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">2.2.5 COALESCE: первое непустое значение</a></li>
+<li><a href="#226-nullif-greatest-%D0%B8-least">2.2.6 NULLIF, GREATEST и LEAST</a></li>
+<li><a href="#227-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.2.7 Разбор ошибок</a></li>
+<li><a href="#228-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">2.2.8 Проверьте себя</a></li>
+<li><a href="#229-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">2.2.9 Задачи</a></li>
+<li><a href="#2210-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">2.2.10 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="22-условия-в-выражениях-case-coalesce">2.2 Условия в выражениях: CASE, COALESCE</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 2 · Сложные запросы → <strong>2.2</strong><br>
+<strong>Требует:</strong> <a href="2.1-full-cross-union.html">2.1</a><br>
+<strong>Открывает:</strong> <a href="2.3-subqueries-cte.html">2.3</a> Подзапросы и CTE<br>
+<strong>Навыки узла:</strong> <code>CASE</code> · <code>COALESCE</code> · <code>NULLIF</code> · <code>GREATEST</code> · <code>LEAST</code> ·
+условная агрегация</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1355">Тикет MER-1355</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1355
+ОТ:         Отдел отчётности
+КОМУ:       Аналитик
+ПРИОРИТЕТ:  повышенный
+
+Отчёт по заказам уходит руководству, а в колонке статуса стоят
+in_transit и assembling. Переведите на человеческий язык.
+
+Ещё нужна сводка по хабам: в строке хаб, в колонках — доставлено,
+отменено, возвраты. Сейчас это три отдельных отчёта.
+
+И уберите из выгрузок пустые ячейки: бухгалтерия считает их ошибкой
+выгрузки, а не отсутствием данных.</code></pre>
+<p>До сих пор запрос мог только достать значение из таблицы или посчитать его
+арифметикой. Этот узел добавляет в выражения ветвление: значение в выдаче
+теперь зависит от условия.</p>
+<h2 id="221-case-ветвление-в-выражении">2.2.1 CASE: ветвление в выражении</h2>
+<p><code>CASE</code> — это не оператор и не команда, а <strong>выражение</strong>: он возвращает значение
+и потому может стоять везде, где допустимо значение. В <code>SELECT</code>, в <code>WHERE</code>,
+в <code>ORDER BY</code>, внутри агрегатной функции.</p>
+<p>У него две формы. Первая сравнивает одно выражение с набором значений:</p>
+<pre><code class="language-sql">SELECT o.order_id, o.status,
+       CASE o.status
+           WHEN 'created'    THEN 'Оформлен'
+           WHEN 'paid'       THEN 'Оплачен'
+           WHEN 'assembling' THEN 'На сборке'
+           WHEN 'in_transit' THEN 'В пути'
+           WHEN 'delivered'  THEN 'Доставлен'
+           WHEN 'cancelled'  THEN 'Отменён'
+           WHEN 'returned'   THEN 'Возврат'
+           ELSE 'неизвестный статус'
+       END AS "статус"
+FROM orders AS o
+WHERE o.order_id BETWEEN 1 AND 8
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+------------+-----------+
+| order_id |   status   |  статус   |
++----------+------------+-----------+
+|        1 | delivered  | Доставлен |
+|        2 | cancelled  | Отменён   |
+|        3 | delivered  | Доставлен |
+|        4 | in_transit | В пути    |
+|        5 | cancelled  | Отменён   |
+|        6 | delivered  | Доставлен |
+|        7 | in_transit | В пути    |
+|        8 | returned   | Возврат   |
++----------+------------+-----------+</code></pre>
+<p>Первое требование тикета закрыто. Такую форму называют простой: после <code>CASE</code>
+стоит выражение, после каждого <code>WHEN</code> — значение для сравнения на равенство.
+Все семь статусов перечислены явно, а ветка <code>ELSE</code> оставлена на случай, когда
+в данных появится статус, которого в списке нет; почему это важно — в разделе
+<a class="xref" href="#223-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-case-%D0%B1%D0%B5%D0%B7-else">2.2.3</a>.</p>
+<h2 id="222-case-с-условиями">2.2.2 CASE с условиями</h2>
+<p>Вторая форма мощнее: после <code>WHEN</code> стоит не значение, а целое условие — любое,
+какое можно написать в <code>WHERE</code>.</p>
+<pre><code class="language-sql">SELECT CASE
+           WHEN o.total_amount &lt; 50000  THEN 'малый'
+           WHEN o.total_amount &lt; 200000 THEN 'средний'
+           ELSE 'крупный'
+       END AS "сегмент",
+       count(*) AS "заказов",
+       round(avg(o.total_amount)) AS "средний чек"
+FROM orders AS o
+GROUP BY 1
+ORDER BY "заказов" DESC;</code></pre>
+<pre><code class="language-text">+---------+---------+-------------+
+| сегмент | заказов | средний чек |
++---------+---------+-------------+
+| малый   |     224 |       24102 |
+| средний |     160 |       75217 |
+| крупный |      55 |      424224 |
++---------+---------+-------------+</code></pre>
+<p>Два важных момента.</p>
+<p><strong>Условия проверяются сверху вниз, и побеждает первое истинное.</strong> Заказ на
+40 000 ₽ подходит и под первое условие, и под второе, но получает «малый»,
+потому что первое условие сработало раньше. Именно поэтому во втором <code>WHEN</code>
+не нужно писать <code>total_amount &gt;= 50000</code> — до него доходят только те, кто не
+прошёл первую проверку. Перепутаете порядок условий — и ветка «малый»
+не сработает ни разу: все двести двадцать четыре малых заказа уйдут
+в «средние», и ошибки при этом не будет.</p>
+<p><strong><code>GROUP BY 1</code> группирует по первой колонке <code>SELECT</code>.</strong> Это сокращение спасает
+от дублирования всего выражения <code>CASE</code> во второй раз. По лестнице узла <a class="xref" href="../1-core/1.5-group-by.html">1.5</a>
+группировка идёт раньше, чем вычисляется <code>SELECT</code>, поэтому номер колонки
+выдачи в <code>GROUP BY</code> — отступление от лестницы, узел <a class="xref" href="../1-core/1.5-group-by.html">1.5</a>, раздел <a class="xref" href="../1-core/1.5-group-by.html#155-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">1.5.5</a>: так
+разрешает PostgreSQL, это его расширение стандарта. Пользуйтесь им осторожно:
+добавите колонку в начало <code>SELECT</code> — и группировка незаметно поедет. В отчёте,
+который живёт долго, лучше повторить выражение полностью.</p>
+<h2 id="223-ловушка-case-без-else">2.2.3 Ловушка: CASE без ELSE</h2>
+<p>Если ни одно условие не сработало, а <code>ELSE</code> не написан, <code>CASE</code> возвращает
+<code>NULL</code> — без ошибки и без предупреждения.</p>
+<pre><code class="language-sql">SELECT o.order_id, o.status,
+       CASE
+           WHEN o.status = 'delivered' THEN 'Доставлен'
+           WHEN o.status = 'cancelled' THEN 'Отменён'
+       END AS "статус"
+FROM orders AS o
+WHERE o.order_id BETWEEN 4 AND 7
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+------------+-----------+
+| order_id |   status   |  статус   |
++----------+------------+-----------+
+|        4 | in_transit |           |
+|        5 | cancelled  | Отменён   |
+|        6 | delivered  | Доставлен |
+|        7 | in_transit |           |
++----------+------------+-----------+</code></pre>
+<p>У заказов 4 и 7 со статусом <code>in_transit</code> колонка «статус» пуста, и в отчёте
+это выглядит как потеря данных. Правило простое: <strong>пишите <code>ELSE</code>
+всегда</strong>, даже если уверены, что все случаи перечислены. Значение вроде
+<code>'прочее'</code> или <code>'неизвестный статус'</code> в отчёте полезнее пустой ячейки — и сразу
+покажет, что в данных появился статус, которого вы не ждали.</p>
+<h2 id="224-условная-агрегация-сводная-таблица">2.2.4 Условная агрегация: сводная таблица</h2>
+<p>Самое ценное применение <code>CASE</code> — внутри агрегатной функции. Приём позволяет
+развернуть строки в колонки и закрывает второе требование тикета:</p>
+<pre><code class="language-sql">SELECT h.code AS "хаб",
+       count(*) AS "всего",
+       sum(CASE WHEN o.status = 'delivered' THEN 1 ELSE 0 END) AS "доставлено",
+       sum(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END) AS "отменено",
+       sum(CASE WHEN o.status = 'returned'  THEN 1 ELSE 0 END) AS "возвраты"
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+GROUP BY h.code
+ORDER BY "всего" DESC, h.code
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+-------------+-------+------------+----------+----------+
+|     хаб     | всего | доставлено | отменено | возвраты |
++-------------+-------+------------+----------+----------+
+| MSK-CENTRAL |    85 |         71 |        6 |        2 |
+| MSK-SOUTH   |    75 |         60 |        3 |        2 |
+| EKB-VIZ     |    55 |         47 |        2 |        0 |
+| NSK-ACADEM  |    48 |         38 |        1 |        4 |
+| EKB-URAL    |    40 |         33 |        2 |        1 |
++-------------+-------+------------+----------+----------+</code></pre>
+<p>Механика такая: <code>CASE</code> для каждой строки выдаёт единицу или ноль, а <code>sum</code>
+складывает эти единицы внутри группы. Получается счётчик по условию.</p>
+<p>Три отдельных отчёта свернулись в один. Этот приём — основа почти любой
+управленческой сводки, и в части «Аналитика» он встретится ещё не раз. У него
+есть более короткая запись через <code>FILTER</code>, её разбирает узел <a class="xref" href="../5-bi/5.4-funnels-cohorts.html">5.4</a>.</p>
+<h2 id="225-coalesce-первое-непустое-значение">2.2.5 COALESCE: первое непустое значение</h2>
+<p><code>COALESCE</code> принимает список выражений и возвращает первое непустое. Это третье
+требование тикета — убрать пустые ячейки из выгрузок:</p>
+<pre><code class="language-sql">SELECT m.article, m.title,
+       m.power_draw_wt        AS "как есть",
+       COALESCE(m.power_draw_wt, 0) AS "coalesce"
+FROM neuromodules AS m
+WHERE m.article IN ('NM-1001', 'NM-7001', 'NM-9001', 'NM-4001')
+ORDER BY m.article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+----------+----------+
+| article |           title           | как есть | coalesce |
++---------+---------------------------+----------+----------+
+| NM-1001 | Синапс-3 Базовый          |     4.50 |     4.50 |
+| NM-4001 | Оптик-2 Ночной            |     5.60 |     5.60 |
+| NM-7001 | Ячейка-А12                |          |        0 |
+| NM-9001 | Крепление КР-2 Затылочное |          |        0 |
++---------+---------------------------+----------+----------+</code></pre>
+<p>Подстановка обязана быть того же типа, что и колонка: числовой колонке —
+число, текстовой — текст. У клиентов телефон хранится текстом, поэтому вместо
+пустоты можно подставить слово:</p>
+<pre><code class="language-sql">SELECT c.client_id, c.display_name,
+       COALESCE(c.phone, 'не указан') AS "телефон"
+FROM clients AS c
+WHERE c.phone IS NULL
+ORDER BY c.client_id
+LIMIT 3;</code></pre>
+<pre><code class="language-text">+-----------+--------------+-----------+
+| client_id | display_name |  телефон  |
++-----------+--------------+-----------+
+|         3 | Вера Ильина  | не указан |
+|         6 | Егор Павлов  | не указан |
+|        12 | Никита Седов | не указан |
++-----------+--------------+-----------+</code></pre>
+<p>Аргументов может быть сколько угодно: если <code>a</code>, <code>b</code> и <code>c</code> — текст,
+<code>COALESCE(a, b, c, 'нет данных')</code> вернёт первое непустое из четырёх. А вот
+написать <code>COALESCE(m.power_draw_wt, 'нет данных')</code> нельзя: число словом без
+приведения типов не заменить, и такой запрос упадёт с ошибкой, которую мы
+разберём в разделе <a class="xref" href="#227-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.2.7</a>. Число сначала приводят к тексту — приведением из
+узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a>, — и тогда все аргументы одного типа:</p>
+<pre><code class="language-sql">SELECT m.article,
+       COALESCE(m.power_draw_wt::text, 'нет данных') AS "потребление, Вт"
+FROM neuromodules AS m
+WHERE m.article IN ('NM-1001', 'NM-7001', 'NM-9001', 'NM-4001')
+ORDER BY m.article;</code></pre>
+<pre><code class="language-text">+---------+-----------------+
+| article | потребление, Вт |
++---------+-----------------+
+| NM-1001 | 4.50            |
+| NM-4001 | 5.60            |
+| NM-7001 | нет данных      |
+| NM-9001 | нет данных      |
++---------+-----------------+</code></pre>
+<p>Числа стали текстом — в рамке они прижаты к левому краю, как всякий текст.
+Платят за это тем, что колонка теперь текстовая: складывать и усреднять её
+уже нельзя, а упорядочиваться она будет как текст, а не как число. Поэтому
+такая подстановка годится для выгрузки, которую читает человек.</p>
+<p>И здесь же — предостережение, которое важнее самой функции. Подставляя ноль
+вместо <code>NULL</code>, вы делаете отчёт красивее, но меняете смысл. Крепления
+и аккумуляторы — не потребители: у них <code>NULL</code> значит «неприменимо» (узел <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>).
+Ноль превращает их в потребителей с нулевой мощностью. Если такую колонку
+потом усреднить, они войдут в расчёт и занизят среднее, тогда как <code>NULL</code> был
+бы корректно пропущен — мы разбирали это в узле <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a>.</p>
+<p>Правило: <strong><code>COALESCE</code> — для показа, а не для расчётов.</strong> В выгрузке для
+бухгалтерии замените пустоту в текстовой колонке на «нет данных», в числовой —
+на ноль, если это оговорено с получателем отчёта. В формуле, которая считает
+среднее, оставьте <code>NULL</code> в покое.</p>
+<h2 id="226-nullif-greatest-и-least">2.2.6 NULLIF, GREATEST и LEAST</h2>
+<p>Три родственные функции, которые часто идут рядом с <code>COALESCE</code>.</p>
+<p><code>NULLIF(a, b)</code> возвращает <code>NULL</code>, если аргументы равны, и первый аргумент
+в остальных случаях. Звучит странно, пока не увидишь главное применение —
+защиту от деления на ноль:</p>
+<pre><code class="language-sql">SELECT m.article, m.title, m.stock_qty,
+       round(m.price / NULLIF(m.stock_qty, 0), 2) AS "цена на единицу остатка"
+FROM neuromodules AS m
+WHERE m.article IN ('NM-2003', 'NM-2004', 'NM-9001')
+ORDER BY m.article;</code></pre>
+<pre><code class="language-text">+---------+---------------------------+-----------+-------------------------+
+| article |           title           | stock_qty | цена на единицу остатка |
++---------+---------------------------+-----------+-------------------------+
+| NM-2003 | Кортекс-6 Инженер         |         0 |                         |
+| NM-2004 | Кортекс-6 Аналитик        |         9 |                32888.89 |
+| NM-9001 | Крепление КР-2 Затылочное |       640 |                    7.34 |
++---------+---------------------------+-----------+-------------------------+</code></pre>
+<p>У «Кортекс-6 Инженер» остаток нулевой. Без <code>NULLIF</code> запрос упал бы с ошибкой
+деления на ноль (код <code>22012</code>, раздел <a class="xref" href="#227-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.2.7</a>) и не вернул бы ничего — включая две
+исправные строки.
+С <code>NULLIF</code> знаменатель превращается в <code>NULL</code>, деление на <code>NULL</code> даёт <code>NULL</code>,
+и строка спокойно попадает в отчёт с пустой ячейкой.</p>
+<p><code>GREATEST</code> и <code>LEAST</code> возвращают наибольший и наименьший из аргументов. Их легко
+спутать с <code>max</code> и <code>min</code>, но разница принципиальна: <strong><code>max</code> работает по строкам
+таблицы, <code>GREATEST</code> — по колонкам одной строки</strong>. <code>GREATEST(a, b, c)</code> сравнивает
+три значения внутри строки; <code>max(a)</code> сравнивает значения <code>a</code> во всех строках
+группы.</p>
+<p>Типичное применение — ограничить значение снизу или сверху. Пусть на витрину
+магазина выставляется не больше пяти единиц позиции, а дозаказывать нужно
+до десяти:</p>
+<pre><code class="language-sql">SELECT m.article, m.stock_qty,
+       LEAST(m.stock_qty, 5)          AS "на витрину",
+       GREATEST(10 - m.stock_qty, 0)  AS "дозаказать"
+FROM neuromodules AS m
+WHERE m.article IN ('NM-2003', 'NM-2004', 'NM-9001')
+ORDER BY m.article;</code></pre>
+<pre><code class="language-text">+---------+-----------+------------+------------+
+| article | stock_qty | на витрину | дозаказать |
++---------+-----------+------------+------------+
+| NM-2003 |         0 |          0 |         10 |
+| NM-2004 |         9 |          5 |          1 |
+| NM-9001 |       640 |          5 |          0 |
++---------+-----------+------------+------------+</code></pre>
+<p><code>LEAST</code> не даёт числу подняться выше пяти, <code>GREATEST</code> не пускает разность
+<code>10 - stock_qty</code> в минус: при остатке 640 дозаказывать нечего, и вместо
+<code>-630</code> в отчёте стоит ноль.</p>
+<p>С <code>NULL</code> эти функции ведут себя не так, как арифметика: <code>NULL</code> среди аргументов
+пропускается, <code>GREATEST(NULL, 5)</code> вернёт <code>5</code>, а <code>NULL</code> получится, только если
+все аргументы <code>NULL</code>. Это отступление от стандарта SQL: по стандарту <code>GREATEST</code>
+и <code>LEAST</code> возвращают <code>NULL</code>, если пуст хотя бы один аргумент, и некоторые
+другие СУБД так и поступают. Рассчитывать на пропуск стоит только
+в PostgreSQL.</p>
+<h2 id="227-разбор-ошибок">2.2.7 Разбор ошибок</h2>
+<p>Все ветки <code>CASE</code> должны возвращать совместимые типы. Смешаете число и строку —
+получите ошибку:</p>
+<pre><code class="language-sql">SELECT CASE
+           WHEN stock_qty &gt; 0 THEN stock_qty
+           ELSE 'нет на складе'
+       END AS остаток
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type integer: "нет на складе"
+LINE 3:            ELSE 'нет на складе'
+                        ^</code></pre>
+<p>Разберём, что произошло. Тип всего выражения <code>CASE</code> сервер выбирает по веткам с
+известным типом: если типы разные, как у целого и дробного числа, берётся общий.
+Литерал в кавычках без указания типа в этом выборе не участвует и потом
+подстраивается под результат. Здесь известный тип один — <code>integer</code> у
+<code>stock_qty</code>, поэтому <code>'нет на складе'</code> пытаются прочитать как целое число. Не
+выходит, и ошибка приходит не как несовпадение типов, а как <strong>неверный формат
+ввода</strong> — код <code>22P02</code>, тот самый, что мы видели в узле <a class="xref" href="../1-core/1.2-where.html">1.2</a> при сравнении цены со
+словом. Поменять ветки местами не поможет: ошибка будет той же.</p>
+<p>Лечится это тем же приведением типов из узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a>: ветке <code>stock_qty</code> нужен
+<code>::text</code>, и тогда обе ветки — текст.</p>
+<pre><code class="language-sql">SELECT article,
+       CASE
+           WHEN stock_qty &gt; 0 THEN stock_qty::text
+           ELSE 'нет на складе'
+       END AS остаток
+FROM neuromodules
+WHERE article IN ('NM-2003', 'NM-2004', 'NM-9001')
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------------+
+| article |    остаток    |
++---------+---------------+
+| NM-2003 | нет на складе |
+| NM-2004 | 9             |
+| NM-9001 | 640           |
++---------+---------------+</code></pre>
+<p>Но прежде чем лечить, подумайте, нужно ли: колонка, где вперемешку числа
+и слова, дальше не суммируется и не усредняется — для сервера это уже текст.</p>
+<p>Та же логика действует и в <code>COALESCE</code> — все аргументы приводятся к одному типу:</p>
+<pre><code class="language-sql">SELECT COALESCE(NULL, 5, 'семь');</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type integer: "семь"
+LINE 1: SELECT COALESCE(NULL, 5, 'семь');
+                                 ^</code></pre>
+<p>А вот <code>COALESCE(NULL, 5, 7.5)</code> отработает и вернёт <code>5</code>: целое и дробное числа
+совместимы, сервер приведёт их к общему числовому типу. Правило одно на обе
+функции: следите, чтобы все ветки и все аргументы были одного типа.</p>
+<p>Последняя ошибка — та, от которой в разделе <a class="xref" href="#226-nullif-greatest-%D0%B8-least">2.2.6</a> защищал <code>NULLIF</code>. Тот же
+расчёт без него:</p>
+<pre><code class="language-sql">SELECT m.article, round(m.price / m.stock_qty, 2) AS "цена на единицу остатка"
+FROM neuromodules AS m
+WHERE m.article IN ('NM-2003', 'NM-2004', 'NM-9001')
+ORDER BY m.article;</code></pre>
+<pre><code class="language-text">ERROR:  22012: division by zero</code></pre>
+<p>Код <code>22012</code> — деление на ноль. Строки <code>LINE</code> у него нет: ошибка случилась
+не при разборе запроса, а при вычислении строки с нулевым остатком.</p>
+<h2 id="228-проверьте-себя">2.2.8 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/2.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Отменённые заказы по хабам посчитали запросом ниже, и колонка
+«отменено» в каждой строке совпала с колонкой «всего». Найдите ошибку. Какое
+правило узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a> о том, что считает <code>count</code>, здесь сработало, и как исправить
+запрос?</p>
+<pre><code class="language-sql">SELECT h.code AS "хаб",
+       count(*) AS "всего",
+       count(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END) AS "отменено"
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+GROUP BY h.code
+ORDER BY "всего" DESC, h.code
+LIMIT 3;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/2.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Модули ниже взяты из раздела <a class="xref" href="#225-coalesce-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D0%BD%D0%B5%D0%BF%D1%83%D1%81%D1%82%D0%BE%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">2.2.5</a>: у одних потребление
+измерено, у других колонка пуста. Предскажите, что покажет колонка
+«потребление» в каждой строке, затем выполните запрос. Какое правило узла <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>
+решает исход?</p>
+<pre><code class="language-sql">SELECT m.article, m.power_draw_wt,
+       CASE m.power_draw_wt
+           WHEN NULL THEN 'не измерено'
+           ELSE 'измерено'
+       END AS "потребление"
+FROM neuromodules AS m
+WHERE m.article IN ('NM-1001', 'NM-7001', 'NM-9001')
+ORDER BY m.article;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/2.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В выгрузке для бухгалтерии пустой промокод решили заменить
+нулём, и сервер отказался выполнять запрос. Тем же кодом <code>22P02</code>, что
+в разделе <a class="xref" href="#227-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.2.7</a>, или другим? Почему и как исправить запрос?</p>
+<pre><code class="language-sql">SELECT o.order_id, o.total_amount,
+       COALESCE(o.promo_code, 0) AS "промокод"
+FROM orders AS o
+WHERE o.order_id BETWEEN 8 AND 10
+ORDER BY o.order_id;</code></pre>
+<p><a href="../../solutions/2.2.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="229-задачи">2.2.9 Задачи</h2>
+<ol>
+<li>Выведите список нейромодулей с колонкой «сертификация», где вместо <code>t</code> и <code>f</code>
+стоят «сертифицирован» и «не сертифицирован». Контроль: 24 строки;
+у <code>NM-2004</code> — «не сертифицирован».</li>
+<li>Разбейте каталог на три ценовые группы: до 20 000 ₽, до 100 000 ₽ и дороже.
+Посчитайте число позиций в каждой. Контроль: 3 строки, в сумме 24.</li>
+<li>Постройте сводку по клиентам: в строке город, в колонках — число клиентов
+уровня <code>basic</code>, <code>plus</code> и <code>premium</code>. Контроль: 4 строки;
+у «Екатеринбург» — 53, 2 и 5.</li>
+<li>Выведите клиентов с колонкой «контакт»: телефон, а если он не указан —
+электронная почта. Контроль: у клиента 1 — «+79001110001»; у клиента 3 —
+«v.ilina@meridian.example».</li>
+<li>Посчитайте среднее энергопотребление по каталогу двумя способами: как есть
+и подставив ноль вместо пустоты через <code>COALESCE</code>. Объясните разницу
+в результатах и скажите, какой из них правильный.</li>
+<li>Уберите из запроса раздела <a class="xref" href="#221-case-%D0%B2%D0%B5%D1%82%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D0%B8">2.2.1</a> ветку <code>WHEN 'returned'</code> вместе с <code>ELSE</code>
+и снимите фильтр по <code>order_id</code>. Сколько строк получили пустоту и почему
+именно столько?</li>
+<li>Выведите для каждого заказа отношение суммы к числу позиций, защитившись
+от деления на ноль. Контроль: у заказа 8 — 3 и 326 433,33.</li>
+<li>Что вернут для креплений (<code>article LIKE 'NM-9%'</code>)
+<code>GREATEST(power_draw_wt, 1)</code> и <code>max(power_draw_wt)</code>? Объясните оба ответа.</li>
+</ol>
+<h2 id="2210-коротко">2.2.10 Коротко</h2>
+<ul>
+<li><code>CASE</code> — выражение: простая форма сравнивает значение после <code>CASE</code>
+с каждой веткой на равенство, форма с условиями проверяет условия сверху
+вниз, и побеждает первое истинное (разделы <a class="xref" href="#221-case-%D0%B2%D0%B5%D1%82%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D0%B8">2.2.1</a> и <a class="xref" href="#222-case-%D1%81-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D1%8F%D0%BC%D0%B8">2.2.2</a>).</li>
+<li>Строка, не попавшая ни в одну ветку, без <code>ELSE</code> получает пустоту — без
+ошибки и без предупреждения, поэтому <code>ELSE</code> пишут всегда (разделы <a class="xref" href="#221-case-%D0%B2%D0%B5%D1%82%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D0%B8">2.2.1</a>
+и <a class="xref" href="#223-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-case-%D0%B1%D0%B5%D0%B7-else">2.2.3</a>).</li>
+<li><code>CASE</code> внутри <code>sum</code>, выдающий единицу или ноль, превращает сумму группы
+в счётчик по условию и разворачивает строки в колонки сводки (раздел <a class="xref" href="#224-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%BD%D0%B0%D1%8F-%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%86%D0%B8%D1%8F-%D1%81%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0">2.2.4</a>).</li>
+<li><code>COALESCE</code> возвращает первый непустой аргумент, и подстановка обязана быть
+того же типа, что колонка; она годится для показа, а в расчёте среднего ноль
+вместо пустоты исказит результат (раздел <a class="xref" href="#225-coalesce-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D0%BD%D0%B5%D0%BF%D1%83%D1%81%D1%82%D0%BE%D0%B5-%D0%B7%D0%BD%D0%B0%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">2.2.5</a>).</li>
+<li><code>NULLIF</code> превращает нулевой знаменатель в пустоту и спасает запрос
+от ошибки деления на ноль; <code>GREATEST</code> и <code>LEAST</code> выбирают значение среди
+колонок одной строки и пропускают пустые аргументы (раздел <a class="xref" href="#226-nullif-greatest-%D0%B8-least">2.2.6</a>).</li>
+<li>Ветки <code>CASE</code> и аргументы <code>COALESCE</code> приводятся к одному типу: литерал
+в кавычках подстраивается под известный тип, и слово вместо числа падает
+с <code>22P02</code>; лечит это приведение <code>::text</code> (раздел <a class="xref" href="#227-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">2.2.7</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Отчёты стали читаемыми, но каждый запрос по-прежнему работает с тем, что лежит
+в таблицах напрямую. Сравнить строку со средним по таблице, отобрать заказы
+клиентов из отдельного списка, разложить сложный расчёт на понятные шаги — всё
+это требует запроса внутри запроса. Следующий узел — <strong>2.3 Подзапросы и CTE</strong> —
+даёт оба инструмента.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="2.1-full-cross-union.html">← 2.1 FULL и CROSS JOIN, UNION</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/2.2.html">Решения задач</a> <a class="next" href="2.3-subqueries-cte.html">2.3 Подзапросы и CTE →</a></nav>
+</body>
+</html>

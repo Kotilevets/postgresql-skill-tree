@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 8.7 «Мониторинг сервера: счётчики, TPS, кэш и учёт запросов» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.7-dba-monitoring.html">← Глава 8.7 Мониторинг сервера</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-87-мониторинг-сервера-счётчики-tps-кэш-и-учёт-запросов">Решения к узлу 8.7 «Мониторинг сервера: счётчики, TPS, кэш и учёт запросов»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава: учебные таблицы и таблицы
+снимков разделов <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>–<a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a> удалены уборкой <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#8710-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">8.7.10</a>; осталось расширение
+<code>pg_buffercache</code> — оно нужно задаче 3 и уходит вместе с таблицами задач в
+разделе «Уборка» в конце файла. Задаче 6 нужен поднятый стенд учёта запросов из
+<a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>.</p>
+<p>Задача 2 даёт нагрузку на пробной таблице <code>beat_probe</code> из задачи 1, остальные
+берутся отдельно, а задача 5 считает по готовым строкам <code>VALUES</code> и счётчиков
+базы не читает. Точку отсчёта задачи 1–4 берут так же, как глава в разделе
+<a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>: отправка запросом к <code>pg_stat_database</code>, снимок счётчиков во
+временную таблицу, работа, снова отправка и разность снимка с текущими
+счётчиками. Статистику не обнуляет ни одна задача. Без явной точки отсчёта ни
+одно из приведённых чисел не воспроизводится. Числа фиксаций ниже — для блоков,
+выполненных подряд, без пауз: окно, растянутое набором руками, соберёт ещё и
+фиксации автоочистки и других клиентов базы, как разбиралось в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a>.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#8711-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.7.11</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: TPS одинаков — 10,0 в обоих интервалах, хотя фиксаций в них 600 и 100.</p>
+<pre><code class="language-sql">SELECT taken_at,
+       xact_commit - lag(xact_commit) OVER (ORDER BY taken_at) AS xacts,
+       round((xact_commit - lag(xact_commit) OVER (ORDER BY taken_at))
+             / extract(epoch FROM taken_at - lag(taken_at) OVER (ORDER BY taken_at)), 1)
+           AS tps
+FROM (VALUES (TIMESTAMPTZ '2026-08-25 10:00:00+00', 41000),
+             (TIMESTAMPTZ '2026-08-25 10:01:00+00', 41600),
+             (TIMESTAMPTZ '2026-08-25 10:01:10+00', 41700)) AS s(taken_at, xact_commit)
+ORDER BY taken_at;</code></pre>
+<pre><code class="language-text">+------------------------+-------+------+
+|        taken_at        | xacts | tps  |
++------------------------+-------+------+
+| 2026-08-25 10:00:00+00 |       |      |
+| 2026-08-25 10:01:00+00 |   600 | 10.0 |
+| 2026-08-25 10:01:10+00 |   100 | 10.0 |
++------------------------+-------+------+</code></pre>
+<p><code>lag()</code> из узла <a class="xref" href="../book/5-bi/5.2-ranks.html">5.2</a> подставляет в строку предыдущий снимок, и разности стоят
+у второго и третьего: у первого снимка предыдущего нет. Фиксаций во втором
+интервале вшестеро меньше, но и длится он вшестеро меньше — десять секунд
+против минуты. Разность фиксаций говорит о нагрузке только вместе с окном,
+за которое набралась, поэтому частное печатают рядом с длиной окна.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: отказ с кодом <code>22012</code>: <code>now()</code> возвращает момент начала транзакции, обе
+метки совпали, и окно между снимками — ноль.</p>
+<pre><code class="language-sql">SELECT (b.xact_commit - a.xact_commit)
+       / extract(epoch FROM b.taken_at - a.taken_at) AS tps
+FROM (VALUES (now(), 41000)) AS a(taken_at, xact_commit)
+CROSS JOIN (VALUES (now(), 41005)) AS b(taken_at, xact_commit);</code></pre>
+<pre><code class="language-text">ERROR:  22012: division by zero</code></pre>
+<p>Внутри одной транзакции <code>now()</code> не меняется: оба снимка получили одну и ту же
+метку, разность меток — нулевой интервал, и деление на его длину в секундах
+падает. Метку снимка ставит <code>clock_timestamp()</code> — время в момент чтения
+счётчиков, а не начала транзакции. Но и с ней снимки, снятые подряд, дают окно
+в доли миллисекунды и частное в тысячи: TPS читают только вместе с длиной окна.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>shared_buffers</code> хранится страницами по <code>8kB</code>, их 16384, а телеметрия
+занимает 300 страниц и поместится в кэш целиком.</p>
+<pre><code class="language-sql">SELECT s.setting::bigint AS buffers, s.unit,
+       pg_relation_size('drone_telemetry') / 8192 AS telemetry_pages
+FROM pg_settings AS s
+WHERE s.name = 'shared_buffers';</code></pre>
+<pre><code class="language-text">+---------+------+-----------------+
+| buffers | unit | telemetry_pages |
++---------+------+-----------------+
+|   16384 | 8kB  |             300 |
++---------+------+-----------------+</code></pre>
+<p>Колонка <code>unit</code> говорит, в чём измерен <code>setting</code>: у <code>shared_buffers</code> это
+страницы по 8 кБ, поэтому кэш и таблицу сравнивают в одних единицах, без
+перевода в байты, — так настройки памяти читал раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#851-%D0%BF%D1%8F%D1%82%D1%8C-%D0%BD%D0%B0%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BA-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.1</a> узла <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a>.
+Телеметрия занимает меньше пятидесятой доли кэша: после первого полного чтения
+её страницы останутся в <code>shared_buffers</code>, и второй проход, как у архива в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a>,
+обойдётся одними попаданиями.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: разность — 12 фиксаций: восемь вставок, две читающие транзакции, снимок и
+отправка; читающие считаются, а <code>SELECT</code> в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a> зафиксировался уже после чтения
+счётчиков — в следующее окно.</p>
+<p>Задача повторяет опыт <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a> с двумя отличиями: транзакций десять, и две из них
+только читают. Снимок и завершающая отправка, как в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a>, выполняются вне явной
+транзакции, а значит каждая — отдельная транзакция и фиксируется, как любая
+другая.</p>
+<p>Таблицу для опыта создаём <strong>до</strong> снимка: <code>CREATE TABLE</code> — тоже транзакция, и
+попади она внутрь интервала, разность показала бы тринадцать. Автоочистку на
+пробной таблице можно не выключать: десяток строк не дотягивает ни до одного её
+порога из узла <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html">8.2</a>.</p>
+<pre><code class="language-sql">CREATE TABLE beat_probe (beat integer);</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE beat_before AS
+SELECT xact_commit, xact_rollback
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">INSERT INTO beat_probe VALUES (1);
+INSERT INTO beat_probe VALUES (2);
+INSERT INTO beat_probe VALUES (3);
+INSERT INTO beat_probe VALUES (4);
+INSERT INTO beat_probe VALUES (5);
+INSERT INTO beat_probe VALUES (6);
+INSERT INTO beat_probe VALUES (7);
+INSERT INTO beat_probe VALUES (8);</code></pre>
+<p>Две читающие транзакции — каждая в своём <code>BEGIN … COMMIT</code>, и ни одна ничего не
+меняет:</p>
+<pre><code class="language-sql">BEGIN;
+SELECT count(*) AS beats FROM beat_probe;
+COMMIT;</code></pre>
+<pre><code class="language-text">+-------+
+| beats |
++-------+
+|     8 |
++-------+</code></pre>
+<pre><code class="language-sql">BEGIN;
+SELECT max(beat) AS last_beat FROM beat_probe;
+COMMIT;</code></pre>
+<pre><code class="language-text">+-----------+
+| last_beat |
++-----------+
+|         8 |
++-----------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT d.xact_commit - b.xact_commit     AS xacts,
+       d.xact_rollback - b.xact_rollback AS rollbacks
+FROM pg_stat_database AS d CROSS JOIN beat_before AS b
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+-------+-----------+
+| xacts | rollbacks |
++-------+-----------+
+|    12 |         0 |
++-------+-----------+</code></pre>
+<p>Фиксаций двенадцать: <strong>читающие транзакции считаются</strong> наравне с пишущими.
+<code>xact_commit</code> отмечает каждую транзакцию, которая завершилась фиксацией, и ему
+безразлично, изменила ли она хоть что-нибудь. Без двух читающих транзакций
+разность была бы десять; остаток сверх восьми вставок и двух чтений — цена
+измерения, снимок и отправка.</p>
+<p>Почему же тогда в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a> читающий <code>SELECT</code> в разность не попал? Он читает
+статистику, пока сам ещё не зафиксирован: его фиксация случается уже после того,
+как строка отдана, и может появиться только в следующем чтении. В <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a> её не
+увидел никто — следующий опыт начался с отправки и нового снимка, и эта фиксация
+осталась до него. Читающий запрос, как и любой другой, в счёт идёт, но всегда в
+чужое число, а не в своё.</p>
+<p>Ошибаются здесь двумя способами. Первый — ждут десяти и решают, что счётчик
+сломан. Второй, более опасный, — забывают отправку: последние транзакции тогда
+ещё не доехали из памяти сеанса до общей статистики (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>), и в быстром
+скрипте вы прочитаете число, которое их не учло. Такое расхождение выглядит как
+ошибка в логике, а на деле это гонка.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: доля откатов — 28,6: 2 отката на 5 фиксаций, из которых полезных три, а
+две — снимок и отправка.</p>
+<p>Нагрузку для интервала даёт <code>beat_probe</code> — таблица из задачи 1, как и просит
+условие; без неё вставки ниже не выполнятся.</p>
+<p>Доля откатов — та же дробь, что и доля успешных фиксаций из <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#874-%D0%BE%D1%82%D0%BA%D0%B0%D1%82-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.7.4</a>, только
+записанная с другой стороны. Считать её по сырым счётчикам нельзя: они помнят
+всё с создания базы, и вчерашний всплеск откатов будет портить сегодняшнее число
+неделю. Нужен интервал — снимок до, снимок после, разность.</p>
+<p>Снимок кладём во временную таблицу. Знаменатель защищаем <code>GREATEST(…, 1)</code>: на
+тихом интервале обе разности могут оказаться нулями, и метрика обязана иметь
+значение и на пустом интервале — иначе повторится ошибка из <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE rollback_before AS
+SELECT xact_commit, xact_rollback
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO beat_probe VALUES (101);
+ROLLBACK;</code></pre>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO beat_probe VALUES (102);
+ROLLBACK;</code></pre>
+<pre><code class="language-sql">INSERT INTO beat_probe VALUES (103);
+INSERT INTO beat_probe VALUES (104);
+INSERT INTO beat_probe VALUES (105);</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT d.xact_commit - b.xact_commit AS commits,
+       d.xact_rollback - b.xact_rollback AS rollbacks,
+       round(100.0 * (d.xact_rollback - b.xact_rollback)
+             / GREATEST(d.xact_commit - b.xact_commit
+                        + d.xact_rollback - b.xact_rollback, 1), 1)
+           AS rollback_pct
+FROM pg_stat_database AS d CROSS JOIN rollback_before AS b
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+---------+-----------+--------------+
+| commits | rollbacks | rollback_pct |
++---------+-----------+--------------+
+|       5 |         2 |         28.6 |
++---------+-----------+--------------+</code></pre>
+<p>Откатов два — ровно столько, сколько мы сделали, и это единственное число в
+строке, которое совпадает с ожиданием буквально. Фиксаций пять при трёх полезных
+вставках, и раскладываются они без остатка: <code>CREATE TEMP TABLE</code> со снимком —
+одна (счётчик она читает до собственной фиксации, поэтому попадает внутрь
+интервала), три <code>INSERT</code> — три, завершающая отправка — ещё одна. Тот же
+наблюдатель в кадре, что и в задаче 1: проведите этот же порядок без вставок и
+откатов, и разность даст ровно две фиксации — снимок и отправку. У вас фиксаций
+может выйти больше: в окно заходят и чужие транзакции — автоочистка, другие
+клиенты (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a>).</p>
+<p>Отсюда главное практическое замечание. Двадцать восемь процентов в этом
+результате — не характеристика «Меридиана», а характеристика нашего опыта:
+интервал слишком короткий, и накладные транзакции сравнимы с полезными. На
+рабочем сервере минутный интервал содержит десятки тысяч транзакций, и вклад
+самого мониторинга уходит в разряд погрешности. Короткий интервал врёт не
+потому, что счётчики плохи, а потому, что делитель мал.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: после холодного и десяти тёплых проходов попаданий 400 на 40 чтений —
+90,9; по формуле нужно 11 проходов: ровно 10 дают 90,0.</p>
+<p>Опыт из <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a>, перенесённый на журнал событий. Порядок тот же: выгнать таблицу
+из <code>shared_buffers</code>, снять её строку <code>pg_statio_user_tables</code>, прочитать таблицу
+холодной, потом читать тёплой и следить за долей за интервал.</p>
+<p>Ответ на вопрос задачи выводится до всякого запроса. Таблица занимает сорок
+страниц. Первый проход даёт сорок чтений и ноль попаданий, каждый следующий —
+ещё сорок попаданий, а знаменатель, как разбиралось в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a>, помнит холодный
+старт весь интервал. После <code>k</code> проходов доля равна <code>(k − 1) / k</code>, и условие
+<code>(k − 1) / k &gt; 0,9</code> даёт <code>k &gt; 10</code>. Значит, одиннадцать проходов: холодный плюс
+десять тёплых. Ровно десять дают не «больше 90 %», а ровно 90 %.</p>
+<p>Одно отличие от <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#877-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BF%D0%BE%D0%BF%D0%B0%D0%B4%D0%B0%D0%BD%D0%B8%D0%B9-%D0%B2-%D0%BA%D1%8D%D1%88">8.7.7</a> — в самом запросе. У архива там индекс появился только
+после замеров по таблице, и <code>count(*)</code> читал таблицу. У журнала событий индексы
+есть, и план считает строки обходом одного из них, не заходя в таблицу:</p>
+<pre><code class="language-sql">EXPLAIN SELECT count(*) FROM events;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=59.06..59.07 rows=1 width=8)
+  -&gt;  Index Only Scan using events_event_type_idx on events  (cost=0.28..53.52 rows=2216 width=0)</code></pre>
+<p><code>Index Only Scan</code> из 8.1 берёт строки из индекса и за видимостью в таблицу не
+ходит, пока карта видимости обещает, что страницы таблицы видны всем, — счётчики
+чтения таблицы увидят разве что страницу самой карты. Поэтому опыт считает
+<code>count(payload)</code>: значение колонки лежит только в таблице, и за ним план идёт
+<code>Seq Scan</code> по всем её страницам.</p>
+<pre><code class="language-sql">SELECT buffers_evicted, buffers_skipped
+FROM pg_buffercache_evict_relation('events');</code></pre>
+<pre><code class="language-text">+-----------------+-----------------+
+| buffers_evicted | buffers_skipped |
++-----------------+-----------------+
+|              44 |               0 |
++-----------------+-----------------+</code></pre>
+<p>Сорок четыре страницы, а не сорок: <code>pg_buffercache_evict_relation</code> выгоняет все
+страницы отношения, включая служебные карты. В счётчики чтения таблицы попадут
+только страницы данных.</p>
+<p>Точка отсчёта — снимок строки журнала событий. Её счётчики помнят все чтения
+книги до этого места, и только разность покажет наши:</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE events_before AS
+SELECT heap_blks_read, heap_blks_hit
+FROM pg_statio_user_tables WHERE relname = 'events';</code></pre>
+<pre><code class="language-sql">SELECT count(payload) AS rows_read FROM events;</code></pre>
+<pre><code class="language-text">+-----------+
+| rows_read |
++-----------+
+|      2216 |
++-----------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT t.heap_blks_read - b.heap_blks_read AS pages_read,
+       t.heap_blks_hit - b.heap_blks_hit   AS pages_hit
+FROM pg_statio_user_tables AS t CROSS JOIN events_before AS b
+WHERE t.relname = 'events';</code></pre>
+<pre><code class="language-text">+------------+-----------+
+| pages_read | pages_hit |
++------------+-----------+
+|         40 |         0 |
++------------+-----------+</code></pre>
+<p>Холодный старт: сорок страниц с диска, ни одного попадания. Теперь десять тёплых
+проходов. Писать один и тот же запрос десять раз подряд незачем — достаточно
+взять список из десяти строк (любые десять замеров телеметрии) и связать с ним
+чтение. Подзапрос, упоминающий колонку внешней строки, выполняется заново для
+каждой строки списка, а значит таблица будет прочитана десять раз.</p>
+<pre><code class="language-sql">SELECT count(*) AS passes,
+       sum((SELECT count(payload) FROM events WHERE g.pass &gt; 0)) AS rows_seen
+FROM (SELECT telemetry_id AS pass FROM drone_telemetry LIMIT 10) AS g;</code></pre>
+<pre><code class="language-text">+--------+-----------+
+| passes | rows_seen |
++--------+-----------+
+|     10 |     22160 |
++--------+-----------+</code></pre>
+<p>22 160 — это 2216 × 10, подтверждение, что проходов действительно было десять, а
+не один.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT pages_read, pages_hit,
+       round(100.0 * pages_hit / (pages_hit + pages_read), 1) AS table_hit_pct
+FROM (SELECT t.heap_blks_read - b.heap_blks_read AS pages_read,
+             t.heap_blks_hit - b.heap_blks_hit   AS pages_hit
+      FROM pg_statio_user_tables AS t CROSS JOIN events_before AS b
+      WHERE t.relname = 'events') AS d;</code></pre>
+<pre><code class="language-text">+------------+-----------+---------------+
+| pages_read | pages_hit | table_hit_pct |
++------------+-----------+---------------+
+|         40 |       400 |          90.9 |
++------------+-----------+---------------+</code></pre>
+<p>Четыреста попаданий на сорок чтений — 90,9 %, как и обещала формула. Проверим её
+на соседних значениях, чтобы граница была видна:</p>
+<pre><code class="language-sql">SELECT k AS passes, round(100.0 * (k - 1) / k, 1) AS hit_pct
+FROM (VALUES (8), (9), (10), (11), (12)) AS t(k)
+ORDER BY k;</code></pre>
+<pre><code class="language-text">+--------+---------+
+| passes | hit_pct |
++--------+---------+
+|      8 |    87.5 |
+|      9 |    88.9 |
+|     10 |    90.0 |
+|     11 |    90.9 |
+|     12 |    91.7 |
++--------+---------+</code></pre>
+<p>Практический смысл этой арифметики — в её медленности. Сорок холодных страниц
+требуют четырёхсот тёплых, чтобы дотянуть долю до девяноста процентов, и никакая
+последующая работа их из знаменателя не уберёт. Именно поэтому доля попаданий за
+всё время работы сервера ничего не говорит о сегодняшнем дне, и на панель она
+попадает только в виде разности двух снимков.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: разность — 3 фиксации: снимок, одна транзакция с пятью поправками и
+отправка; доля успешных — 100,0, окно и TPS у вас свои.</p>
+<p>Опыт из <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a> с одним отличием: пять поправок заряда идут одной транзакцией.
+Точку отсчёта даёт снимок во временной таблице, ответ — разность. В снимок
+кладём обе колонки дроби — фиксации и откаты, чтобы заодно посчитать долю
+успешных фиксаций, — и метку <code>clock_timestamp()</code>, чтобы поделить фиксации на
+измеренное окно.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE batch_before AS
+SELECT xact_commit, xact_rollback, clock_timestamp() AS taken_at
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">BEGIN;
+UPDATE drones SET battery_pct = battery_pct WHERE drone_id = 1;
+UPDATE drones SET battery_pct = battery_pct WHERE drone_id = 2;
+UPDATE drones SET battery_pct = battery_pct WHERE drone_id = 3;
+UPDATE drones SET battery_pct = battery_pct WHERE drone_id = 4;
+UPDATE drones SET battery_pct = battery_pct WHERE drone_id = 5;
+COMMIT;</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<p>Разности и окно считаем в подзапросе — один раз, — а долю и частное над ним: так
+<code>elapsed</code> в строке и делитель в <code>tps</code> — одно и то же число.</p>
+<pre><code class="language-sql">SELECT xacts_between, rollbacks_between,
+       round(100.0 * xacts_between
+             / GREATEST(xacts_between + rollbacks_between, 1), 1) AS commit_pct,
+       elapsed,
+       round(xacts_between / extract(epoch FROM elapsed), 1) AS tps
+FROM (SELECT d.xact_commit - b.xact_commit     AS xacts_between,
+             d.xact_rollback - b.xact_rollback AS rollbacks_between,
+             clock_timestamp() - b.taken_at    AS elapsed
+      FROM pg_stat_database AS d CROSS JOIN batch_before AS b
+      WHERE d.datname = current_database()) AS w;</code></pre>
+<pre><code class="language-text">+---------------+-------------------+------------+-----------------+--------+
+| xacts_between | rollbacks_between | commit_pct |     elapsed     |  tps   |
++---------------+-------------------+------------+-----------------+--------+
+|             3 |                 0 |      100.0 | 00:00:00.002676 | 1121.1 |
++---------------+-------------------+------------+-----------------+--------+</code></pre>
+<p>Окно и частное у вас будут свои: блоки, выполненные подряд, дают окно в
+миллисекунды и огромное частное, набранные руками — секунды и доли единицы.
+Поэтому измеренное окно и стоит в строке рядом с частным: без него частное не с
+чем сравнить.</p>
+<p>Три фиксации против восьми в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>, где одну добавлял сон, и каждая на своём
+месте: снимок <code>CREATE TEMP TABLE</code> (счётчик он читает до собственной фиксации,
+поэтому попадает внутрь интервала), одна транзакция с пятью поправками и
+завершающая отправка. Без транзакции с поправками разность дала бы две.
+Наблюдатель в кадре тот же — две фиксации из трёх, — а полезная работа сжалась с
+пяти фиксаций до одной, хотя команд было столько же.</p>
+<p>Утверждение из <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a> подтвердилось: счётчик считает <strong>транзакции, а не
+команды</strong>. Поэтому TPS сравнивают только между выпусками с одинаковой разбивкой
+работы на транзакции; если разработчики объединили пять команд в одну
+транзакцию, график TPS упадёт впятеро при той же самой нагрузке.</p>
+<p>Доля успешных фиксаций — сто процентов: откатов за интервал не было. Знаменатель
+защищён <code>GREATEST(…, 1)</code> по той же причине, что в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#879-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.7.9</a>: на интервале без единой
+транзакции дробь иначе делила бы на ноль. А число в сто процентов на таком
+коротком отрезке ничего не говорит о здоровье — как разбиралось в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#874-%D0%BE%D1%82%D0%BA%D0%B0%D1%82-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.7.4</a>, ноль
+откатов на живом сервере подозрителен не меньше, чем их лавина.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: окно — 00:10:00, TPS за него — 10,5; подключений в среднем 21,0 при пике
+38, а разность концов окна дала бы одно: <code>numbackends</code> — состояние, его
+усредняют по показаниям.</p>
+<p>Две колонки снимка отвечают на разные вопросы. <code>xact_commit</code> — счётчик: он
+только растёт, и разность концов окна — столько транзакций зафиксировано за
+окно (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>). <code>numbackends</code>, как отмечено в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#871-%D1%81%D1%87%D1%91%D1%82%D1%87%D0%B8%D0%BA-%D0%B8-%D1%81%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D0%B5">8.7.1</a>, — мгновенное
+состояние: сколько сессий подключено в момент снимка. Поэтому TPS считают по
+концам окна, а подключения — по всем показаниям сразу:</p>
+<pre><code class="language-sql">SELECT max(taken_at) - min(taken_at) AS elapsed,
+       round((max(xact_commit) - min(xact_commit))
+             / extract(epoch FROM max(taken_at) - min(taken_at)), 1) AS tps,
+       round(avg(numbackends), 1) AS avg_backends,
+       max(numbackends) AS peak_backends
+FROM (VALUES (TIMESTAMPTZ '2026-08-25 10:00:00+00', 41000, 12),
+             (TIMESTAMPTZ '2026-08-25 10:05:00+00', 44600, 38),
+             (TIMESTAMPTZ '2026-08-25 10:10:00+00', 47300, 13))
+     AS s(taken_at, xact_commit, numbackends);</code></pre>
+<pre><code class="language-text">+----------+------+--------------+---------------+
+| elapsed  | tps  | avg_backends | peak_backends |
++----------+------+--------------+---------------+
+| 00:10:00 | 10.5 |         21.0 |            38 |
++----------+------+--------------+---------------+</code></pre>
+<p>Концы окна у счётчика — его наименьшее и наибольшее значения: пока статистику не
+сбрасывают, он не убывает. 6300 фиксаций за 600 секунд — 10,5 в секунду, и
+длина окна стоит в строке рядом с частным, как требует раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#876-tps--%D1%8D%D1%82%D0%BE-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F">8.7.6</a>.</p>
+<p>Если считать подключения так же, разностью концов, вышло бы 13 − 12 = 1 за
+десять минут: к концу окна сессий стало на одну больше, и только. Пик в 38
+сессий посередине окна в такую разность не попадает — они пришли и ушли. Среднее
+состояния берут по самим показаниям, <code>avg(numbackends)</code>, и оно честно ровно
+настолько, насколько часто опрашивают: снимок раз в пять минут всплеска между
+снимками не увидит. Поэтому рядом со средним печатают наибольшее показание:
+авария наступает, когда сессий стало больше <code>max_connections</code>, а не когда
+подросло среднее. Ряд показаний хранит система мониторинга — база помнит только
+текущее значение. То же относится ко всякой величине-состоянию: число строк в
+<code>pg_stat_activity</code> из узла <a class="xref" href="../book/8-admin/8.3-diagnostics.html">8.3</a> — тоже мгновенное значение.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: третья нагрузка — 40 вызовов — по суммарному времени первая, по вызовам —
+посередине между 100 и 5: в топ по времени выходит произведение числа вызовов на
+цену вызова.</p>
+<p>Задача идёт на стенде учёта запросов из <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>: поднимите его, если убрали.
+Третья нагрузка — сорок вызовов запроса, который приводит каждую запись
+телеметрии к тексту и считает разные. Её сценарий кладётся в контейнер так же,
+как лёгкий и тяжёлый в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>:</p>
+<pre><code class="language-bash">docker exec -i mer-stats bash -c 'cat &gt; /tmp/third.sql' &lt;&lt;'EOF'
+SELECT count(DISTINCT metrics::text) FROM drone_telemetry;
+EOF</code></pre>
+<p>Замер — тот же, что в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>, с третьим вызовом <code>pgbench</code>:</p>
+<pre><code class="language-bash">docker exec -i mer-stats psql -U postgres -d meridian -q &lt;&lt;'SQL'
+CREATE TEMP TABLE stat_before AS
+    SELECT userid, dbid, toplevel, queryid, calls, rows, total_exec_time
+    FROM pg_stat_statements;
+\! pgbench -U postgres -n -t 100 -f /tmp/light.sql meridian | grep -E '^(number of transactions actually|tps)'
+\! pgbench -U postgres -n -t 5 -f /tmp/heavy.sql meridian | grep -E '^(number of transactions actually|tps)'
+\! pgbench -U postgres -n -t 40 -f /tmp/third.sql meridian | grep -E '^(number of transactions actually|tps)'
+WITH d AS (
+    SELECT s.query,
+           s.calls - coalesce(b.calls, 0) AS calls,
+           s.rows - coalesce(b.rows, 0) AS rows,
+           s.total_exec_time - coalesce(b.total_exec_time, 0) AS total_ms
+    FROM pg_stat_statements AS s
+    LEFT JOIN stat_before AS b USING (userid, dbid, toplevel, queryid)
+)
+SELECT left(query, 60) AS query, calls, rows,
+       round(total_ms::numeric, 2) AS total_ms,
+       round((total_ms / calls)::numeric, 3) AS mean_ms
+FROM d
+WHERE calls &gt; 0
+  AND query NOT LIKE '%stat_before%'
+ORDER BY total_ms DESC;
+SQL</code></pre>
+<pre><code class="language-text">number of transactions actually processed: 100/100
+tps = 13274.923669 (without initial connection time)
+number of transactions actually processed: 5/5
+tps = 48.850547 (without initial connection time)
+number of transactions actually processed: 40/40
+tps = 20.570333 (without initial connection time)
++-----------------------------------------------------------+-------+------+----------+---------+
+|                           query                           | calls | rows | total_ms | mean_ms |
++-----------------------------------------------------------+-------+------+----------+---------+
+| SELECT count(DISTINCT metrics::text) FROM drone_telemetry |    40 |   40 |  1924.82 |  48.121 |
+| SELECT count(DISTINCT metrics-&gt;$1) FROM drone_telemetry   |     5 |    5 |    99.84 |  19.968 |
+| SELECT count(*) FROM orders WHERE hub_id = $1             |   100 |  100 |     0.90 |   0.009 |
++-----------------------------------------------------------+-------+------+----------+---------+</code></pre>
+<p>Времена и TPS у вас будут свои, порядок строк — этот. По вызовам третья нагрузка
+посередине: сто у лёгкой, сорок у неё, пять у тяжёлой. По суммарному времени —
+первая: сорок вызовов, каждый из которых проходит всю телеметрию и переводит
+каждую запись в текст, обошлись дороже пяти тяжёлых. Это и есть ответ задачи: в
+топ по времени выходит не самый частый запрос и не тот, что назван тяжёлым, а
+тот, у которого больше произведение числа вызовов на цену вызова. Сортировка
+учёта по <code>calls</code> поставила бы его на второе место и спрятала бы главного
+потребителя сервера.</p>
+<p>Лёгкий и тяжёлый запросы идут из тех же файлов, что в <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#878-%D0%BA%D0%B0%D0%BA%D0%BE%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%B3%D1%80%D1%83%D0%B7%D0%B8%D1%82-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%83%D1%87%D1%91%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">8.7.8</a>, и тем же
+написанием: учёт хранит текст вызова, который завёл запись, и запрос, впервые
+набранный иначе, оставил бы в колонке своё написание.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Глава оставила в базе расширение <code>pg_buffercache</code>, задачи добавили пробную
+<code>beat_probe</code> (задача 1) и четыре временные таблицы-снимка — <code>beat_before</code>,
+<code>rollback_before</code>, <code>events_before</code> и <code>batch_before</code> (задачи 1–4). Удаляем всё.
+Временные таблицы исчезли бы сами с концом сеанса, но пока сеанс открыт, они
+попадают в <code>pg_stat_user_tables</code> наравне с постоянными. Представления и функции
+расширения уходят вместе с ним; таблицы друг на друга не ссылаются, так что
+порядок их удаления свободный. <code>IF EXISTS</code> пропускает то, чего нет, поэтому блок
+безопасен и при повторе, и после любой одной задачи. Если задачи вы не решаете,
+выполните её сразу после главы.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS beat_before;
+DROP TABLE IF EXISTS rollback_before;
+DROP TABLE IF EXISTS events_before;
+DROP TABLE IF EXISTS batch_before;
+DROP TABLE IF EXISTS beat_probe;
+DROP EXTENSION IF EXISTS pg_buffercache;</code></pre>
+<p>На стенде учёта запросов за задачей 6 убирать нечего: её снимок жил во временной
+таблице своего сеанса, а запись третьего запроса в учёте и файл его сценария
+замерам не мешают — каждый замер считает разность со своим снимком. Убрать сам
+стенд — <code>bash lab/stats/down.sh</code>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.7-dba-monitoring.html">← Глава 8.7 Мониторинг сервера</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

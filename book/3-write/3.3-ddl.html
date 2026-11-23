@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.3 Структура: CREATE, ALTER, TRUNCATE — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="3.2-upsert-merge.html">← 3.2 Вставить или обновить</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.3.html">Решения задач</a> <a class="next" href="3.4-constraints.html">3.4 Ограничения →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2044">Тикет MER-2044</a></li>
+<li><a href="#331-create-table">3.3.1 CREATE TABLE</a></li>
+<li><a href="#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2 ALTER TABLE: изменение существующей таблицы</a></li>
+<li><a href="#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3 CREATE TABLE AS: таблица из результата запроса</a></li>
+<li><a href="#334-%D1%81%D1%85%D0%B5%D0%BC%D1%8B-%D0%BD%D0%B0%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BA%D0%B0">3.3.4 Схемы: наведение порядка</a></li>
+<li><a href="#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5 TRUNCATE: быстрая очистка</a></li>
+<li><a href="#336-drop-table">3.3.6 DROP TABLE</a></li>
+<li><a href="#337-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.3.7 Разбор ошибок</a></li>
+<li><a href="#338-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.3.8 Уборка</a></li>
+<li><a href="#339-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.3.9 Проверьте себя</a></li>
+<li><a href="#3310-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">3.3.10 Задачи</a></li>
+<li><a href="#3311-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">3.3.11 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="33-структура-create-alter-truncate">3.3 Структура: CREATE, ALTER, TRUNCATE</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 3 · Изменение данных и структура → <strong>3.3</strong><br>
+<strong>Требует:</strong> <a href="3.2-upsert-merge.html">3.2</a><br>
+<strong>Открывает:</strong> <a href="3.4-constraints.html">3.4</a> Ограничения<br>
+<strong>Навыки узла:</strong> <code>CREATE TABLE</code> · <code>ALTER TABLE</code> · <code>DROP TABLE</code> · <code>TRUNCATE</code> ·
+<code>CREATE TABLE AS</code> · схемы и <code>search_path</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2044">Тикет MER-2044</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2044
+ОТ:         Бэкенд-команда магазина
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  обычный
+
+Загрузку прайса из MER-2020 нужно доделать. Сейчас сервис пишет
+прямо в каталог, и при сбое посреди файла каталог остаётся
+наполовину обновлённым.
+
+Нужна промежуточная таблица: сначала грузим туда весь файл,
+проверяем, потом переносим в каталог. Плюс нужен снимок выручки
+по хабам на конец месяца — отчётность просит «как было на 31-е».
+
+И заведите отдельную схему под служебные таблицы: в public
+уже пятнадцать штук, скоро будет не разобрать.</code></pre>
+<p>Прошлый узел работал внутри готовых таблиц. Здесь вы становитесь их автором:
+создаёте, меняете, удаляете. Команды этой группы называют DDL — язык
+определения данных.</p>
+<h2 id="331-create-table">3.3.1 CREATE TABLE</h2>
+<p>Минимальное описание таблицы — список колонок с типами:</p>
+<pre><code class="language-sql">CREATE TABLE price_import (
+    article    text,
+    new_price  numeric(12,2),
+    source     text,
+    loaded_at  timestamptz
+);</code></pre>
+<p>Это промежуточная таблица из тикета: сюда сервис загрузит весь прайс-лист
+целиком, и только потом данные поедут в каталог.</p>
+<p>Наполняется она обычным <code>INSERT</code> из узла <a class="xref" href="3.1-dml.html">3.1</a>:</p>
+<pre><code class="language-sql">INSERT INTO price_import (article, new_price, source, loaded_at) VALUES
+    ('NM-1001',  41500.00, 'supplier-a', TIMESTAMPTZ '2026-08-25 09:00:00+03'),
+    ('NM-2001', 189900.00, 'supplier-a', TIMESTAMPTZ '2026-08-25 09:00:00+03'),
+    ('NM-9999',  61000.00, 'supplier-b', TIMESTAMPTZ '2026-08-25 09:05:00+03');</code></pre>
+<p>Обратите внимание, чего в описании таблицы <strong>нет</strong>: ни обязательности колонок,
+ни уникальности артикула, ни связи с каталогом. Такая таблица примет что угодно,
+включая полный мусор. Для промежуточной загрузки это осознанный выбор — сырые
+данные принимают как есть, а проверяют отдельным шагом. Для постоянной таблицы
+это было бы ошибкой, и правила для них — тема следующего узла.</p>
+<p>Перенос в каталог — одна команда: <code>MERGE</code> из <a class="xref" href="3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a> с источником <code>price_import</code>
+и единственной веткой <code>WHEN MATCHED THEN UPDATE</code>. Одна команда выполняется
+целиком или не выполняется вовсе (<a class="xref" href="3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>), поэтому сбой посреди файла теперь
+задевает только промежуточную таблицу, а каталог либо обновится весь, либо
+останется прежним.</p>
+<h2 id="332-alter-table-изменение-существующей-таблицы">3.3.2 ALTER TABLE: изменение существующей таблицы</h2>
+<p>Таблицы живут годами и меняются. <code>ALTER TABLE</code> умеет добавлять и удалять
+колонки, переименовывать их, менять типы.</p>
+<p>Добавим признак «строка уже применена к каталогу»:</p>
+<pre><code class="language-sql">ALTER TABLE price_import ADD COLUMN is_applied boolean;</code></pre>
+<p>Новая колонка появляется у всех существующих строк со значением <code>NULL</code> —
+других вариантов нет, если значение по умолчанию не задано.</p>
+<p>Переименуем колонку, чтобы имя точнее отражало смысл:</p>
+<pre><code class="language-sql">ALTER TABLE price_import RENAME COLUMN source TO supplier_code;</code></pre>
+<p>Посмотрим, что получилось:</p>
+<pre><code class="language-text">meridian=# \d price_import
+                         Table "public.price_import"
++---------------+--------------------------+-----------+----------+---------+
+|    Column     |           Type           | Collation | Nullable | Default |
++---------------+--------------------------+-----------+----------+---------+
+| article       | text                     |           |          |         |
+| new_price     | numeric(12,2)            |           |          |         |
+| supplier_code | text                     |           |          |         |
+| loaded_at     | timestamp with time zone |           |          |         |
+| is_applied    | boolean                  |           |          |         |
++---------------+--------------------------+-----------+----------+---------+</code></pre>
+<p>Колонки <code>source</code> больше нет, вместо неё <code>supplier_code</code>, а <code>is_applied</code>
+добавилась в конец. <code>timestamp with time zone</code> — полное имя того же
+<code>timestamptz</code>.</p>
+<p>Остальные полезные формы:</p>
+<table>
+<thead>
+<tr><th>команда</th><th>что делает</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ALTER TABLE t ADD COLUMN c тип</code></td><td>добавить колонку</td></tr>
+<tr><td><code>ALTER TABLE t DROP COLUMN c</code></td><td>удалить колонку вместе с данными</td></tr>
+<tr><td><code>ALTER TABLE t RENAME COLUMN a TO b</code></td><td>переименовать колонку</td></tr>
+<tr><td><code>ALTER TABLE t RENAME TO new_name</code></td><td>переименовать таблицу</td></tr>
+<tr><td><code>ALTER TABLE t ALTER COLUMN c TYPE тип</code></td><td>сменить тип колонки</td></tr>
+</tbody>
+</table>
+<p>Про смену типа стоит знать заранее: в общем случае — например <code>integer</code> →
+<code>bigint</code> — сервер читает и переписывает всю таблицу, а на время работы она
+заблокирована. Исключение — совместимые представления вроде <code>varchar(10)</code> →
+<code>varchar(20)</code> или <code>varchar</code> → <code>text</code>: тогда меняется только описание в
+каталоге, данные не трогаются. На трёх строках разницы нет, на миллионах —
+это операция, которую планируют заранее. Подробности блокировок ждут
+в узле <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>.</p>
+<p><code>DROP COLUMN</code> удаляет данные вместе с колонкой. Отменить это нельзя:
+содержимое исчезает безвозвратно.</p>
+<h2 id="333-create-table-as-таблица-из-результата-запроса">3.3.3 CREATE TABLE AS: таблица из результата запроса</h2>
+<p>Второе требование тикета — снимок выручки по хабам «как было». Описывать
+колонки руками не нужно: <code>CREATE TABLE ... AS</code> берёт структуру прямо
+из запроса.</p>
+<pre><code class="language-sql">CREATE TABLE hub_revenue_snapshot AS
+SELECT h.code    AS hub_code,
+       count(*)  AS orders_cnt,
+       sum(o.total_amount) AS revenue
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE o.status = 'delivered'
+GROUP BY h.code;</code></pre>
+<p>Имена и типы колонок сервер выводит из <code>SELECT</code>: <code>hub_code</code> станет <code>text</code>,
+<code>orders_cnt</code> — <code>bigint</code>, <code>revenue</code> — <code>numeric</code>. Данные копируются сразу.</p>
+<p>Ключевое свойство: <strong>это обычная таблица, а не живая связь</strong>. Снимок
+зафиксировал состояние на момент выполнения и сам обновляться не будет.
+Для отчётности «как было на 31-е» это ровно то, что нужно.</p>
+<p>Иногда требуется только структура, без строк. Штатная форма — <code>WITH NO DATA</code>
+в конце команды; в старых скриптах то же делают заведомо ложным условием:</p>
+<pre><code class="language-sql">CREATE TABLE hub_revenue_empty AS
+SELECT h.code AS hub_code, count(*) AS orders_cnt
+FROM orders AS o
+JOIN hubs AS h ON h.hub_id = o.hub_id
+WHERE false
+GROUP BY h.code;</code></pre>
+<h2 id="334-схемы-наведение-порядка">3.3.4 Схемы: наведение порядка</h2>
+<p>Третье требование тикета. Схема — это пространство имён внутри базы, папка для
+таблиц. Всё, с чем мы работали, лежит в схеме <code>public</code>.</p>
+<pre><code class="language-sql">CREATE SCHEMA staging;
+
+CREATE TABLE staging.raw_prices (
+    article   text,
+    price     numeric(12,2),
+    loaded_at timestamptz
+);</code></pre>
+<p>Полное имя таблицы — <code>схема.таблица</code>. Проверить, что получилось, можно через
+<code>information_schema</code> — служебную схему, которая есть в каждой базе PostgreSQL:
+в ней лежат не наши данные, а описание самой базы, и <code>information_schema.tables</code>
+перечисляет все таблицы с именами их схем:</p>
+<pre><code class="language-sql">SELECT table_schema, table_name
+FROM information_schema.tables
+WHERE table_name IN ('raw_prices', 'orders')
+ORDER BY table_schema;</code></pre>
+<pre><code class="language-text">+--------------+------------+
+| table_schema | table_name |
++--------------+------------+
+| public       | orders     |
+| staging      | raw_prices |
++--------------+------------+</code></pre>
+<p>Почему же тогда все прошлые запросы писали просто <code>orders</code>, без схемы? Потому
+что есть <code>search_path</code> — список схем, в которых сервер ищет имя, если оно
+указано без префикса:</p>
+<pre><code class="language-sql">SHOW search_path;</code></pre>
+<pre><code class="language-text">+-----------------+
+|   search_path   |
++-----------------+
+| "$user", public |
++-----------------+</code></pre>
+<p>По умолчанию там две записи: <code>"$user"</code> — схема с именем текущего пользователя,
+если такая существует (в базе учебника её нет, и сервер просто идёт дальше), и
+<code>public</code>. Поэтому <code>orders</code> находится, а <code>raw_prices</code> — нет: к ней нужно
+обращаться полным именем либо добавить <code>staging</code> в <code>search_path</code>. Новая таблица
+без схемы в имени ляжет в первую существующую схему списка — здесь в <code>public</code>.</p>
+<p>Схемы решают три задачи. Разделяют служебное и рабочее — именно это просит
+тикет. Позволяют держать одинаковые имена в разных пространствах:
+<code>staging.orders</code> и <code>public.orders</code> — разные таблицы. И служат границей при
+раздаче прав: доступ к схеме выдаётся отдельно от прав на таблицы, и без него
+таблица внутри схемы недоступна, даже если право на неё саму есть.
+Подробности — в узле <a class="xref" href="../9-sec/9.1-dcl.html">9.1</a> части «Безопасность».</p>
+<h2 id="335-truncate-быстрая-очистка">3.3.5 TRUNCATE: быстрая очистка</h2>
+<p>Промежуточную таблицу перед каждой загрузкой надо очищать. Знакомый способ:</p>
+<pre><code class="language-sql">DELETE FROM price_import;</code></pre>
+<p>Правильный способ:</p>
+<pre><code class="language-sql">TRUNCATE price_import;</code></pre>
+<p>Результат одинаков — таблица пуста. Разница в механике, и она существенна.</p>
+<p><code>DELETE</code> проходит по строкам и помечает каждую как удалённую. Работа
+пропорциональна числу строк; освободившееся место возвращается не сразу.
+Зато <code>DELETE</code> умеет удалять по условию и сообщает число удалённых строк.</p>
+<p><code>TRUNCATE</code> не смотрит на строки вообще: он отбрасывает файлы данных таблицы
+целиком. Время не зависит от объёма — очистить миллион строк так же быстро,
+как десять. Но условия он не поддерживает: только вся таблица.</p>
+<p>Ещё три свойства <code>TRUNCATE</code> стоит знать заранее. Пока он работает, таблицу
+не читает и не меняет никто другой: он ждёт, пока её отпустят начатые запросы,
+и не пускает новые — как устроено такое ожидание, разбирает узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>. Счётчик
+идентификаторов таблицы он не сбрасывает: следующая вставка продолжит прежнюю
+нумерацию (счётчики — узел <a class="xref" href="3.4-constraints.html">3.4</a>). И отменить его можно: внутри транзакции
+<code>TRUNCATE</code> откатывается, как любая другая команда (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>).</p>
+<p>Правило выбора простое: <strong>чистите таблицу целиком — <code>TRUNCATE</code>, чистите часть —
+<code>DELETE</code></strong>. На промежуточных таблицах, которые каждую загрузку опустошаются,
+<code>TRUNCATE</code> может быть в разы быстрее.</p>
+<p>Одна защита у <code>TRUNCATE</code> встроена: он откажется работать с таблицей, на
+которую ссылаются другие. Об этом — в разборе ошибок.</p>
+<h2 id="336-drop-table">3.3.6 DROP TABLE</h2>
+<p>Удаление таблицы вместе со всем содержимым:</p>
+<pre><code class="language-sql">DROP TABLE hub_revenue_empty;</code></pre>
+<p>Если таблицы может не быть, а падать не хочется:</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS hub_revenue_empty;</code></pre>
+<p>Форма <code>IF EXISTS</code> есть почти у всех команд удаления и незаменима в скриптах,
+которые запускают повторно.</p>
+<p>Три команды легко перепутать, а последствия у них разные:</p>
+<table>
+<thead>
+<tr><th>команда</th><th>что остаётся</th></tr>
+</thead>
+<tbody>
+<tr><td><code>DELETE FROM t</code></td><td>таблица и её структура; строк нет</td></tr>
+<tr><td><code>TRUNCATE t</code></td><td>таблица и её структура; строк нет</td></tr>
+<tr><td><code>DROP TABLE t</code></td><td>ничего: ни структуры, ни данных</td></tr>
+</tbody>
+</table>
+<h2 id="337-разбор-ошибок">3.3.7 Разбор ошибок</h2>
+<p><strong>Таблица уже существует.</strong></p>
+<pre><code class="language-sql">CREATE TABLE orders (x integer);</code></pre>
+<pre><code class="language-text">ERROR:  42P07: relation "orders" already exists</code></pre>
+<p>Код <code>42P07</code>. В скриптах, которые запускают многократно, добавляют
+<code>CREATE TABLE IF NOT EXISTS</code> — но осторожно: команда промолчит и в том случае,
+если существующая таблица имеет совсем другую структуру.</p>
+<p><strong>Удаление несуществующей таблицы.</strong></p>
+<pre><code class="language-sql">DROP TABLE no_such_table;</code></pre>
+<pre><code class="language-text">ERROR:  42P01: table "no_such_table" does not exist</code></pre>
+<p>Код <code>42P01</code> — знакомый по опечаткам в именах ещё с узла <a class="xref" href="../1-core/1.0-data-model.html">1.0</a>. Лечится
+<code>IF EXISTS</code>.</p>
+<p><strong>Очистка таблицы, на которую ссылаются.</strong></p>
+<pre><code class="language-sql">TRUNCATE orders;</code></pre>
+<pre><code class="language-text">ERROR:  0A000: cannot truncate a table referenced in a foreign key constraint
+DETAIL:  Table "order_items" references "orders".
+HINT:  Truncate table "order_items" at the same time, or use TRUNCATE ... CASCADE.</code></pre>
+<p>Код <code>0A000</code> означает «возможность не поддерживается». Строки <code>order_items</code>
+ссылаются на заказы, и очистка заказов оставила бы их без родителя.
+Сервер предлагает два выхода: перечислить зависимые таблицы в той же команде
+либо написать <code>TRUNCATE orders CASCADE</code>, что очистит и зависимые таблицы.</p>
+<p>Первый выход требует внимания: в <code>DETAIL</code> сервер называет только первую
+найденную зависимую таблицу. На <code>orders</code> ссылаются ещё <code>deliveries</code>
+и <code>payments</code>, поэтому <code>TRUNCATE orders, order_items</code> упадёт с той же ошибкой —
+теперь про <code>deliveries</code>. Рабочая команда — <code>TRUNCATE orders, order_items, deliveries, payments</code>. Второй выход, <code>TRUNCATE orders CASCADE</code>, выполнится
+сразу и напечатает три строки <code>NOTICE: truncate cascades to table ...</code> — для
+<code>order_items</code>, <code>deliveries</code> и <code>payments</code>; это и есть список того, что <code>CASCADE</code>
+вычистит без вашего участия.</p>
+<p>Второй вариант удобен и потому опасен: <code>CASCADE</code> вычистит данные, о которых
+вы, возможно, не думали. Перечисляйте таблицы явно, пока их не десятки.</p>
+<p><strong>Несовместимая смена типа.</strong></p>
+<pre><code class="language-sql">ALTER TABLE neuromodules ALTER COLUMN title TYPE integer;</code></pre>
+<pre><code class="language-text">ERROR:  42804: column "title" cannot be cast automatically to type integer
+HINT:  You might need to specify "USING title::integer".</code></pre>
+<p>Код <code>42804</code>. Сервер не берётся сам решать, во что превратить строку «Синапс-3
+Базовый». Если преобразование осмысленно, его указывают явно через <code>USING</code>; если
+нет — значит, менять тип нельзя.</p>
+<h2 id="338-уборка">3.3.8 Уборка</h2>
+<p>Примеры главы оставили в базе снимок <code>hub_revenue_snapshot</code> и схему <code>staging</code> с
+таблицей <code>raw_prices</code>. Удаляем их. Схему удаляет <code>DROP SCHEMA</code>, и только пустую,
+поэтому сначала таблица внутри неё, затем сама схема. Форма <code>IF EXISTS</code> из
+раздела <a class="xref" href="#336-drop-table">3.3.6</a> делает уборку безопасной и при повторном запуске.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS hub_revenue_snapshot;
+DROP TABLE IF EXISTS staging.raw_prices;
+DROP SCHEMA IF EXISTS staging;</code></pre>
+<p>Таблицу <code>price_import</code> глава не трогает: на неё опираются вопросы раздела <a class="xref" href="#339-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.3.9</a>
+и задачи 8 и 9. Её вместе с таблицами и схемой, которые создают задачи, удаляет
+раздел «Уборка» в конце решений; если задачи вы не решаете, выполните его сразу
+после главы.</p>
+<pre><code class="language-sql">SELECT table_schema, table_name
+FROM information_schema.tables
+WHERE table_name IN ('price_import', 'hub_revenue_snapshot', 'raw_prices')
+ORDER BY table_schema, table_name;</code></pre>
+<pre><code class="language-text">+--------------+--------------+
+| table_schema |  table_name  |
++--------------+--------------+
+| public       | price_import |
++--------------+--------------+</code></pre>
+<h2 id="339-проверьте-себя">3.3.9 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/3.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Тикет просил развести служебное и рабочее по разным схемам.
+Сколько строк вернёт запрос ниже — по одной на каждую схему из списка или
+меньше? Что к этому моменту стало со схемой <code>staging</code>?</p>
+<pre><code class="language-sql">SELECT table_schema, count(*) AS tables_cnt
+FROM information_schema.tables
+WHERE table_schema IN ('public', 'staging')
+GROUP BY table_schema
+ORDER BY table_schema;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Старый отчёт о загрузках написан до правок раздела <a class="xref" href="#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>
+и читает <code>price_import</code> по-прежнему. Что ответит сервер и что в отчёте
+придётся поправить?</p>
+<pre><code class="language-sql">SELECT article, source FROM price_import;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a> пустую копию структуры строили запросом
+с заведомо ложным условием и <code>GROUP BY</code>. В запросе ниже <code>GROUP BY</code> нет.
+Сколько строк он вернёт — а значит, сколько строк легло бы в таблицу,
+построенную из него через <code>CREATE TABLE ... AS</code>? Какое правило узла <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a>
+здесь работает?</p>
+<pre><code class="language-sql">SELECT count(*) AS orders_cnt, sum(o.total_amount) AS revenue
+FROM orders AS o
+WHERE false;</code></pre>
+<p><a href="../../solutions/3.3.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="3310-задачи">3.3.10 Задачи</h2>
+<ol>
+<li>Создайте промежуточную таблицу <code>client_import</code> для загрузки клиентов
+из внешней системы: внешний идентификатор, имя, почта, город, дата
+регистрации. Колонку даты назовите <code>registration_date</code>.</li>
+<li>Добавьте в таблицу <code>client_import</code> из задачи 1 колонку <code>import_batch</code>
+типа <code>text</code> и переименуйте <code>registration_date</code> в <code>registered_at</code>.</li>
+<li>Постройте снимок каталога <code>catalog_snapshot_202608</code> со всеми полями
+нейромодулей и датой снимка. Контроль: в снимке 24 позиции.</li>
+<li>Создайте схему <code>archive</code> и перенесите туда снимок из задачи 3 командой
+<code>ALTER TABLE ... SET SCHEMA</code>. Контроль: по полному имени в снимке
+24 позиции.</li>
+<li>Очистите <code>client_import</code> из задач 1 и 2 двумя способами и объясните,
+какой вы оставите в сервисе загрузки и почему.</li>
+<li>Попробуйте очистить <code>module_categories</code>. Какой код у ошибки, какие таблицы
+названы в подсказке?</li>
+<li>Создайте таблицу командой <code>CREATE TABLE IF NOT EXISTS orders (x integer)</code>.
+Что произойдёт и почему это опасно?</li>
+<li>Тикет просил «грузим, проверяем, переносим» — пройдите эти шаги
+на <code>price_import</code> из раздела <a class="xref" href="#331-create-table">3.3.1</a> (до задачи 9: она меняет формат таблицы).
+Пришёл файл от <code>supplier-a</code>: <code>NM-1002</code> — 51 900 ₽, <code>NM-2002</code> — 0 ₽ (сбой
+выгрузки), <code>NM-6001</code> — 18 900 ₽ и <code>NM-9999</code> — 61 000 ₽, которого в каталоге
+нет. Загрузите файл, одним запросом найдите строки, которые переносить
+нельзя, перенесите цены остальных в каталог одной командой и отметьте в
+<code>price_import</code>, какие строки применены (<code>is_applied</code>). Прежние цены каталога
+вернёт раздел «Уборка» в конце решений.</li>
+<li>Поставщик сменил формат прайса: в выгрузке теперь артикул, цена, валюта
+и момент выгрузки, а признака поставщика и отметки о применении в ней
+нет. Скрипт загрузки запускают каждую ночь, и отработать он обязан из
+любого состояния базы: и когда <code>price_import</code> осталась от прошлого
+запуска, и когда её нет. Напишите начало такого скрипта — после него
+в базе должна лежать пустая <code>price_import</code> ровно под новый формат.
+Почему <code>TRUNCATE</code> здесь не спасает?</li>
+</ol>
+<h2 id="3311-коротко">3.3.11 Коротко</h2>
+<ul>
+<li><code>CREATE TABLE</code> с одними колонками и типами примет любые строки: так заводят
+промежуточную таблицу для сырых данных, которые проверяют отдельным шагом
+(раздел <a class="xref" href="#331-create-table">3.3.1</a>).</li>
+<li><code>ADD COLUMN</code> дописывает колонку в конец, и без значения по умолчанию у старых
+строк в ней пусто; <code>RENAME COLUMN</code> меняет имя, и прежнего имени у колонки не
+остаётся (раздел <a class="xref" href="#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>).</li>
+<li><code>CREATE TABLE … AS</code> берёт имена и типы колонок из запроса и копирует строки
+один раз: это снимок, а не живая связь (раздел <a class="xref" href="#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a>).</li>
+<li>Схема — пространство имён внутри базы: имя без префикса сервер ищет
+по <code>search_path</code>, а таблицу другой схемы называют полным именем, как
+<code>staging.raw_prices</code> (раздел <a class="xref" href="#334-%D1%81%D1%85%D0%B5%D0%BC%D1%8B-%D0%BD%D0%B0%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BA%D0%B0">3.3.4</a>).</li>
+<li>Всю таблицу очищает <code>TRUNCATE</code>, часть строк — <code>DELETE</code>; таблицу, на которую
+ссылаются другие, <code>TRUNCATE</code> очистит только вместе с зависимыми таблицами
+(разделы <a class="xref" href="#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a> и <a class="xref" href="#337-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.3.7</a>).</li>
+<li><code>DROP TABLE</code> уносит и структуру, и данные; в скриптах, которые запускают
+повторно, пишут <code>IF EXISTS</code> (раздел <a class="xref" href="#336-drop-table">3.3.6</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Ваши таблицы пока принимают любые данные: пустой артикул, отрицательную цену,
+ссылку на несуществующую категорию. Ошибки класса <code>23xxx</code> из узла <a class="xref" href="3.1-dml.html">3.1</a> держались
+на правилах схемы «Меридиана», и задавать такие правила учит узел
+<strong><a class="xref" href="3.4-constraints.html">3.4</a> Ограничения</strong>. Узел <strong><a class="xref" href="../6-data/6.6-partitioning.html">6.6</a> Секционирование таблиц</strong> части «Инженерия
+данных» делит большую таблицу на секции — это тоже работа с её структурой.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="3.2-upsert-merge.html">← 3.2 Вставить или обновить</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.3.html">Решения задач</a> <a class="next" href="3.4-constraints.html">3.4 Ограничения →</a></nav>
+</body>
+</html>

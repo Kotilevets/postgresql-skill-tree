@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 8.8 «Панель дежурного: временные файлы, ожидания и блокировки» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.8-dba-dashboard.html">← Глава 8.8 Панель дежурного</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-88-панель-дежурного-временные-файлы-ожидания-и-блокировки">Решения к узлу 8.8 «Панель дежурного: временные файлы, ожидания и блокировки»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава: журнал <code>telemetry_flood</code>
+из <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a> и таблицы снимков удалены, осталась <code>telemetry_hot</code> — двадцать тысяч
+строк, из них пять тысяч мёртвых после обновления в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, и два индекса на ней.</p>
+<p>Задачи 2–5 работают с архивом <code>telemetry_cold</code> из задачи 1, задача 5 — ещё и с
+его индексом из задачи 2; задача 6 берётся отдельно. Точку отсчёта задачи берут
+снимком, как глава и раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>: отправка запросом к <code>pg_stat_database</code>,
+снимок нужных счётчиков во временную таблицу, работа, снова отправка и разность
+снимка с текущими счётчиками. Статистику не обнуляет ни одна задача. Задача 6
+обходится и без снимка: она заводит свою таблицу, а счётчики новой таблицы
+начинаются с нуля. Без явной точки отсчёта ни одно из приведённых чисел не
+воспроизводится.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#887-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.8.7</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: потолок сработает только при <code>reltuples</code> = 600 000 000: формула даёт
+120 000 050, а порог — 100 000 000.</p>
+<pre><code class="language-sql">SELECT t.reltuples,
+       round(50 + 0.2 * t.reltuples) AS by_formula,
+       round(LEAST(50 + 0.2 * t.reltuples, NULLIF(m.setting, '-1')::numeric)) AS av_threshold
+FROM (VALUES (100000), (450000000), (600000000)) AS t(reltuples)
+CROSS JOIN pg_settings AS m
+WHERE m.name = 'autovacuum_vacuum_max_threshold'
+ORDER BY t.reltuples;</code></pre>
+<pre><code class="language-text">+-----------+------------+--------------+
+| reltuples | by_formula | av_threshold |
++-----------+------------+--------------+
+|    100000 |      20050 |        20050 |
+| 450000000 |   90000050 |     90000050 |
+| 600000000 |  120000050 |    100000000 |
++-----------+------------+--------------+</code></pre>
+<p>Формула растёт вместе с таблицей: пятьдесят версий и пятая часть строк. Потолок
+<code>autovacuum_vacuum_max_threshold</code> по умолчанию — сто миллионов, и формула
+доходит до него у таблицы в 499 999 750 строк, без малого полмиллиарда. Поэтому
+таблица в 450 миллионов строк, хоть и огромная, получает порог по формуле, а
+<code>LEAST</code> берёт потолок только у таблицы в 600 миллионов: без него очистка ждала
+бы на пятую часть больше мёртвых версий. <code>NULLIF</code> нужен на случай выключенного
+потолка: его значение <code>-1</code> становится пустотой, и <code>LEAST</code> её пропускает.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: обе ночи дадут 1200 — ночь без блокировок неотличима от ночи с одной.</p>
+<pre><code class="language-sql">SELECT xacts, deadlocks,
+       xacts / GREATEST(deadlocks, 1) AS xacts_per_deadlock
+FROM (VALUES (1200, 0), (1200, 1)) AS w(xacts, deadlocks)
+ORDER BY deadlocks;</code></pre>
+<pre><code class="language-text">+-------+-----------+--------------------+
+| xacts | deadlocks | xacts_per_deadlock |
++-------+-----------+--------------------+
+|  1200 |         0 |               1200 |
+|  1200 |         1 |               1200 |
++-------+-----------+--------------------+</code></pre>
+<p><code>GREATEST</code> с единицей годится для долей панели: их знаменатель пуст только
+на пустом интервале, и ноль процентов рядом с нулевыми слагаемыми читается
+верно. У этой метрики ноль в знаменателе — норма здоровой ночи, и подстановка
+единицы молча приписала ей взаимную блокировку. Панель больше не падает, но
+врёт; поэтому такую дробь не ставят вовсе, а печатают рядом её числитель
+и знаменатель — <code>xacts</code> и <code>deadlocks</code>.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#885-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.8.5</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: у <code>telemetry_hot</code> в <code>reloptions</code> стоит <code>{autovacuum_enabled=off}</code>:
+автоочистка для неё выключена, а у <code>orders</code> своих параметров нет.</p>
+<pre><code class="language-sql">SELECT relname, reloptions
+FROM pg_class
+WHERE relname IN ('orders', 'telemetry_hot')
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+---------------+--------------------------+
+|    relname    |        reloptions        |
++---------------+--------------------------+
+| orders        |                          |
+| telemetry_hot | {autovacuum_enabled=off} |
++---------------+--------------------------+</code></pre>
+<p>Параметр таблицы сильнее общей настройки — так в разделе <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a> у архива
+лежала своя доля рядом с <code>autovacuum_enabled=off</code>. Глава выключила автоочистку
+у журнала сама, чтобы мёртвые версии дождались детектора. Детектор раздела
+<a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> берёт общие умолчания и <code>reloptions</code> не читает: таблицу с выключенной
+автоочисткой или своей долей он оценит общим порогом. Поэтому строку детектора
+с <code>vacuum_soon = t</code>, к которой автоочистка не идёт, сверяют с параметрами самой
+таблицы.
+Перечитать: узел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html">8.2</a>, раздел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: след — 1 временный файл, «1968 kB»; при <code>'5MB'</code> он остаётся, а при
+<code>'6MB'</code> разность — «0 bytes»: памяти сортировке нужно больше, чем весит файл.</p>
+<p>Нужен запрос, который не помещается в <code>work_mem</code>. Сортировка <code>telemetry_hot</code> на
+двадцать тысяч строк в стандартные четыре мегабайта помещается, поэтому соберём
+таблицу побольше — условный архив телеметрии на сто тысяч строк. Приём тот же,
+что в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#881-%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5-%D1%84%D0%B0%D0%B9%D0%BB%D1%8B-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4">8.8.1</a>: берём последние сутки, 400 замеров 18 августа, и размножаем их,
+на этот раз в 250 раз.</p>
+<p>Запрос-жертву построим так, чтобы сортировка была полной, а на экран попала одна
+строка: <code>OFFSET</code> без <code>LIMIT</code> заставляет сервер отсортировать всё и только потом
+отбросить лишнее.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_cold WITH (autovacuum_enabled = off) AS
+SELECT row_number() OVER (ORDER BY t.telemetry_id, g.n) AS reading_id,
+       t.drone_id, t.battery_pct, t.recorded_at
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 250) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';</code></pre>
+<p>Перед анализом — отправка, как перед каждым чтением счётчиков (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>).
+Без неё сто тысяч вставок архива могли бы доехать до статистики уже после
+<code>ANALYZE</code> и лечь поверх его оценки: тогда в задаче 3 <code>n_live_tup</code> архива показал
+бы двести тысяч строк вместо ста.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">ANALYZE telemetry_cold;</code></pre>
+<p>Снимок счётчиков временных файлов:</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE spill_before AS
+SELECT temp_files, temp_bytes
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT reading_id FROM telemetry_cold
+ORDER BY battery_pct, reading_id OFFSET 99999;</code></pre>
+<pre><code class="language-text">+------------+
+| reading_id |
++------------+
+|      88750 |
++------------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT d.temp_files - b.temp_files AS temp_files,
+       d.temp_bytes - b.temp_bytes AS temp_bytes,
+       pg_size_pretty(d.temp_bytes - b.temp_bytes) AS spilled
+FROM pg_stat_database AS d CROSS JOIN spill_before AS b
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+------------+------------+---------+
+| temp_files | temp_bytes | spilled |
++------------+------------+---------+
+|          1 |    2015232 | 1968 kB |
++------------+------------+---------+</code></pre>
+<p>След есть: один временный файл на 1968 кБ. Теперь подбор. Соблазн очевиден —
+файл занял меньше двух мегабайт, значит двух мегабайт памяти и хватит. Проверим
+версию помягче, с запасом. Каждая попытка — новый снимок (старый удаляем), тот
+же запрос и отправка:</p>
+<pre><code class="language-sql">SET work_mem = '5MB';
+
+SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+DELETE FROM spill_before;
+INSERT INTO spill_before
+SELECT temp_files, temp_bytes
+FROM pg_stat_database WHERE datname = current_database();
+
+SELECT reading_id FROM telemetry_cold
+ORDER BY battery_pct, reading_id OFFSET 99999;
+
+SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT d.temp_files - b.temp_files AS temp_files,
+       d.temp_bytes - b.temp_bytes AS temp_bytes,
+       pg_size_pretty(d.temp_bytes - b.temp_bytes) AS spilled
+FROM pg_stat_database AS d CROSS JOIN spill_before AS b
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+------------+------------+---------+
+| temp_files | temp_bytes | spilled |
++------------+------------+---------+
+|          1 |    2015232 | 1968 kB |
++------------+------------+---------+</code></pre>
+<p>Пяти мегабайт мало, хотя файл вдвое меньше. Шести — достаточно:</p>
+<pre><code class="language-sql">SET work_mem = '6MB';
+
+SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+DELETE FROM spill_before;
+INSERT INTO spill_before
+SELECT temp_files, temp_bytes
+FROM pg_stat_database WHERE datname = current_database();
+
+SELECT reading_id FROM telemetry_cold
+ORDER BY battery_pct, reading_id OFFSET 99999;
+
+SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT d.temp_files - b.temp_files AS temp_files,
+       d.temp_bytes - b.temp_bytes AS temp_bytes,
+       pg_size_pretty(d.temp_bytes - b.temp_bytes) AS spilled
+FROM pg_stat_database AS d CROSS JOIN spill_before AS b
+WHERE d.datname = current_database();</code></pre>
+<pre><code class="language-text">+------------+------------+---------+
+| temp_files | temp_bytes | spilled |
++------------+------------+---------+
+|          0 |          0 | 0 bytes |
++------------+------------+---------+</code></pre>
+<pre><code class="language-sql">RESET work_mem;</code></pre>
+<p>Главный вывод задачи — <strong>размер временного файла не равен требуемой памяти</strong>. На
+диск ложится плотная упаковка данных, а в памяти к каждой строке добавляются
+заголовок и ссылка на неё в массиве, который переставляет сортировка. Отсюда
+правило подбора: не «поставить <code>work_mem</code> по размеру файла», а увеличивать, пока
+разность счётчика не перестанет расти, и брать следующее значение с запасом.</p>
+<p>И оговорка из 8.5, без которой подбор опасен: <code>work_mem</code> выделяется не на сервер
+и не на запрос, а на каждую сортировку в каждом соединении. Шесть мегабайт,
+поставленные глобально при сотне соединений и нескольких сортировках в плане, —
+это не шесть мегабайт, а гигабайты. Поэтому такой запрос лечат либо <code>SET</code> в
+своём сеансе, как здесь, либо индексом, убирающим сортировку вовсе.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: из 51 индекса без обращений за интервал детектор оставляет 1 —
+<code>telemetry_cold_recorded_idx</code> на «3104 kB»; удалять по нему нельзя: счёт идёт от
+снимка, а не от рождения индекса, и не всякий индекс живёт ради чтения.</p>
+<p>Задача продолжает задачу 1: архив <code>telemetry_cold</code> создан там, и без него
+индекс-кандидат ниже строить не на чем.</p>
+<p>Детектор строится на <code>pg_stat_user_indexes</code>: разность <code>idx_scan</code> со снимком
+равна нулю — индексом за интервал ни разу не воспользовались, <code>pg_relation_size</code>
+— сколько места он занимает. Порог в мегабайт отсекает мелочь, ради которой не
+стоит трогать рабочую базу.</p>
+<p>Заведём подходящего кандидата: индекс на архиве из предыдущей задачи,
+построенный «под отчёт», которого никто так и не написал. Затем снимок счётчиков
+всех индексов и для контраста запрос, которому индекс нужен, — тот самый, что в
+<a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> переставал читать таблицу целиком.</p>
+<pre><code class="language-sql">CREATE INDEX telemetry_cold_recorded_idx
+    ON telemetry_cold (recorded_at, reading_id);</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE index_before AS
+SELECT indexrelid, idx_scan
+FROM pg_stat_user_indexes;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS readings
+FROM telemetry_hot
+WHERE reading_id BETWEEN 15000 AND 15049;</code></pre>
+<pre><code class="language-text">+----------+
+| readings |
++----------+
+|       50 |
++----------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT s.indexrelname,
+       s.idx_scan - coalesce(b.idx_scan, 0) AS idx_scan,
+       pg_size_pretty(pg_relation_size(s.indexrelid)) AS size
+FROM pg_stat_user_indexes AS s
+LEFT JOIN index_before AS b USING (indexrelid)
+WHERE s.relname IN ('telemetry_hot', 'telemetry_cold')
+ORDER BY s.indexrelname;</code></pre>
+<pre><code class="language-text">+-----------------------------+----------+---------+
+|        indexrelname         | idx_scan |  size   |
++-----------------------------+----------+---------+
+| telemetry_cold_recorded_idx |        0 | 3104 kB |
+| telemetry_hot_reading_idx   |        1 | 568 kB  |
+| telemetry_hot_recorded_idx  |        0 | 200 kB  |
++-----------------------------+----------+---------+</code></pre>
+<p>Три индекса, из них за интервал работал один. Индексы <code>telemetry_hot</code> здесь
+крупнее, чем в разделе <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> главы: <code>UPDATE</code> пяти тысяч строк, сделанный в том
+же разделе уже после замера, менял колонку без индекса, но новым версиям не
+хватило места на прежних страницах, и каждая получила запись в обоих индексах.
+Теперь сам детектор.
+Прежде чем писать условие, посмотрим, сколько кандидатов даёт наивная версия:</p>
+<pre><code class="language-sql">SELECT count(*) AS unused_total,
+       sum(CASE WHEN i.indisunique THEN 1 ELSE 0 END) AS backing_constraint,
+       sum(CASE WHEN pg_relation_size(s.indexrelid) &gt; 1024 * 1024
+                THEN 1 ELSE 0 END)                    AS over_1mb
+FROM pg_stat_user_indexes AS s
+JOIN pg_index AS i ON i.indexrelid = s.indexrelid
+LEFT JOIN index_before AS b ON b.indexrelid = s.indexrelid
+WHERE s.idx_scan - coalesce(b.idx_scan, 0) = 0;</code></pre>
+<pre><code class="language-text">+--------------+--------------------+----------+
+| unused_total | backing_constraint | over_1mb |
++--------------+--------------------+----------+
+|           51 |                 23 |        1 |
++--------------+--------------------+----------+</code></pre>
+<p>Пятьдесят один неиспользованный индекс — и это не приговор базе, а свойство
+короткого наблюдения. Двадцать три из них поддерживают ограничения уникальности
+и первичные ключи: удалить их нельзя ни при каком значении счётчика, потому что
+они не для скорости, а для правильности. И только один переваливает за мегабайт.</p>
+<pre><code class="language-sql">SELECT s.relname, s.indexrelname,
+       pg_size_pretty(pg_relation_size(s.indexrelid)) AS size
+FROM pg_stat_user_indexes AS s
+JOIN pg_index AS i ON i.indexrelid = s.indexrelid
+LEFT JOIN index_before AS b ON b.indexrelid = s.indexrelid
+WHERE s.idx_scan - coalesce(b.idx_scan, 0) = 0
+  AND pg_relation_size(s.indexrelid) &gt; 1024 * 1024
+  AND NOT i.indisunique
+ORDER BY pg_relation_size(s.indexrelid) DESC, s.indexrelname;</code></pre>
+<pre><code class="language-text">+----------------+-----------------------------+---------+
+|    relname     |        indexrelname         |  size   |
++----------------+-----------------------------+---------+
+| telemetry_cold | telemetry_cold_recorded_idx | 3104 kB |
++----------------+-----------------------------+---------+</code></pre>
+<p>Почему к этому выводу нельзя относиться как к списку на удаление — три причины,
+и все три видны прямо в результатах выше.</p>
+<p>Первая: <strong>счётчик считает от точки отсчёта, а не от рождения индекса</strong>. Мы сняли
+снимок три команды назад; за это время «не понадобился» даже
+<code>telemetry_hot_recorded_idx</code>, который в главе исправно существовал рядом с
+рабочим. Индекс, бесполезный за час, может быть единственной опорой месячного
+отчёта — смотреть надо за срок, заведомо больший периода самых редких задач, и
+не забывать, что сброс статистики командой, аварийная остановка или
+восстановление из резервной копии этот срок обнуляют (штатный перезапуск
+счётчики сохраняет). Метка <code>last_idx_scan</code> из <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a> показывает срок прямо, но и
+её обнуляет тот же сброс.</p>
+<p>Вторая: <strong>не всякий индекс существует ради чтения</strong>. Двадцать три из пятидесяти
+одного держат уникальность; кроме них место занимают индексы, которыми
+пользуется проверка внешних ключей при удалении родительской строки, — их работа
+в <code>idx_scan</code> отражается не всегда.</p>
+<p>Третья: <strong>ноль сканов не означает нулевой пользы</strong>. Планировщик берёт из индекса
+оценки распределения и порядок сортировки; убрав его, можно получить другой план
+у запроса, который сам индекс не читал.</p>
+<p>Поэтому детектор подаёт кандидатов, а решение принимает человек: сначала
+наблюдение достаточной длины, затем разговор с владельцем таблицы.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: в очереди одна таблица: у «telemetry_hot» — 5000 и 4050, мёртвых версий
+больше порога; у «telemetry_cold» — 0 и 20050, архив проанализирован и чист.</p>
+<p>Архив <code>telemetry_cold</code> создаёт задача 1; без него в детальном списке ниже не
+будет его строки.</p>
+<p>Новый показатель — тот же детектор очереди на очистку, что в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, только
+свёрнутый в число: сколько таблиц перешли порог автоочистки. Считается
+подзапросом в списке выборки, как уже посчитан <code>lock_waits</code>. И, как
+<code>lock_waits</code>, это не разность: <code>n_dead_tup</code> — оценка того, что лежит в таблицах
+сейчас, а не счётчик событий, и её читают как есть.</p>
+<p>Соберём панель тем же порядком, что в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>: снимок, одно понятное действие,
+отправка, панель за интервал.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE panel_before AS
+SELECT xact_commit, xact_rollback, blks_hit, blks_read, temp_files, deadlocks
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS modules_in_catalog FROM neuromodules;</code></pre>
+<pre><code class="language-text">+--------------------+
+| modules_in_catalog |
++--------------------+
+|                 24 |
++--------------------+</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT xacts, rollbacks,
+       round(100.0 * xacts / GREATEST(xacts + rollbacks, 1), 0) AS commit_pct,
+       hits, reads,
+       round(100.0 * hits / GREATEST(hits + reads, 1), 0)       AS cache_hit_pct,
+       deadlocks,
+       temp_files,
+       (SELECT count(*)
+        FROM pg_locks AS l
+        JOIN pg_stat_activity AS a ON a.pid = l.pid
+        WHERE NOT l.granted
+          AND a.datname = current_database())                  AS lock_waits,
+       (SELECT count(*)
+        FROM pg_stat_user_tables AS s
+        JOIN pg_class AS c ON c.oid = s.relid
+        CROSS JOIN pg_settings AS m
+        WHERE m.name = 'autovacuum_vacuum_max_threshold'
+          AND s.n_dead_tup
+              &gt; LEAST(50 + 0.2 * GREATEST(c.reltuples, 0),
+                      NULLIF(m.setting, '-1')::numeric))       AS vacuum_due
+FROM (SELECT d.xact_commit - b.xact_commit     AS xacts,
+             d.xact_rollback - b.xact_rollback AS rollbacks,
+             d.blks_hit - b.blks_hit           AS hits,
+             d.blks_read - b.blks_read         AS reads,
+             d.deadlocks - b.deadlocks         AS deadlocks,
+             d.temp_files - b.temp_files       AS temp_files
+      FROM pg_stat_database AS d CROSS JOIN panel_before AS b
+      WHERE d.datname = current_database()) AS w;</code></pre>
+<pre><code class="language-text">+-------+-----------+------------+------+-------+---------------+-----------+------------+------------+------------+
+| xacts | rollbacks | commit_pct | hits | reads | cache_hit_pct | deadlocks | temp_files | lock_waits | vacuum_due |
++-------+-----------+------------+------+-------+---------------+-----------+------------+------------+------------+
+|     3 |         0 |        100 |  112 |     0 |           100 |         0 |          0 |          0 |          1 |
++-------+-----------+------------+------+-------+---------------+-----------+------------+------------+------------+</code></pre>
+<p>Число <code>hits</code> у вас будет своим, как и в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>. Одна таблица в очереди. Какая —
+показывает развёрнутый детектор из <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>:</p>
+<pre><code class="language-sql">SELECT s.relname, s.n_live_tup, s.n_dead_tup,
+       round(LEAST(50 + 0.2 * GREATEST(c.reltuples, 0),
+                   NULLIF(m.setting, '-1')::numeric)) AS av_threshold,
+       s.n_dead_tup &gt; LEAST(50 + 0.2 * GREATEST(c.reltuples, 0),
+                            NULLIF(m.setting, '-1')::numeric) AS vacuum_soon
+FROM pg_stat_user_tables AS s
+JOIN pg_class AS c ON c.oid = s.relid
+CROSS JOIN pg_settings AS m
+WHERE m.name = 'autovacuum_vacuum_max_threshold'
+  AND s.relname IN ('orders', 'telemetry_hot', 'telemetry_cold')
+ORDER BY s.relname;</code></pre>
+<pre><code class="language-text">+----------------+------------+------------+--------------+-------------+
+|    relname     | n_live_tup | n_dead_tup | av_threshold | vacuum_soon |
++----------------+------------+------------+--------------+-------------+
+| orders         |        439 |          0 |          138 | f           |
+| telemetry_cold |     100000 |          0 |        20050 | f           |
+| telemetry_hot  |      20000 |       5000 |         4050 | t           |
++----------------+------------+------------+--------------+-------------+</code></pre>
+<p>Пять тысяч мёртвых строк <code>telemetry_hot</code> — та самая очередь из <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>. Архив из
+задачи 1 проанализирован после создания и мёртвых строк не имеет: порог 20 050 —
+это 50 + 0,2 × 100 000 по <code>reltuples</code> из каталога.</p>
+<p>Колонка <code>vacuum_due</code> честна, пока статистику не сбрасывают. Сброс обнулил бы
+<code>n_dead_tup</code>, и очередь опустела бы на бумаге, а не в таблицах: что именно
+стирает сброс и что из стёртого возвращает <code>ANALYZE</code>, показывает опыт <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>.
+Поэтому и панель, и детектор живут на снимках, а не на сбросах.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: за окно около секунды — 1 временный файл от выгрузки архива; фиксации,
+окно и обе скорости у вас свои: скорость без длины окна не значит ничего.</p>
+<p>Рабочий интервал ниже сортирует архив <code>telemetry_cold</code>: его создаёт задача 1, и
+без него запрос не выполнится.</p>
+<p>Из накопительной колонки скорость получается делением разности значений на
+разность времени. Поэтому в снимок кладётся не только счётчик, но и метка
+времени — так же, как в таблицу снимков <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>. Снимок, работа и отправка идут
+одним блоком. Работа — выгрузка архива, которая, как мы знаем из задачи 1, при
+стандартном <code>work_mem</code> уходит на диск, две точечные поправки заряда в журнале
+<code>telemetry_hot</code> из главы (по индексу, так что таблицу они целиком не читают) и
+секунда сна — то самое «дайте серверу поработать», без которого окно вышло бы в
+сотые доли секунды.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE speed_before AS
+SELECT clock_timestamp() AS taken_at, xact_commit, temp_files
+FROM pg_stat_database WHERE datname = current_database();
+
+SELECT reading_id FROM telemetry_cold
+ORDER BY battery_pct, reading_id OFFSET 99999;
+UPDATE telemetry_hot SET battery_pct = battery_pct WHERE reading_id = 1;
+UPDATE telemetry_hot SET battery_pct = battery_pct WHERE reading_id = 2;
+
+SELECT pg_sleep(1);
+
+SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<p>Разности и окно считаем в подзапросе, один раз, а скорости — над ним: числитель
+и знаменатель каждой скорости относятся к одному и тому же отрезку.</p>
+<pre><code class="language-sql">SELECT xacts, temp_files, elapsed,
+       round(xacts / extract(epoch FROM elapsed), 1)            AS tps,
+       round(temp_files * 3600 / extract(epoch FROM elapsed), 1) AS temp_files_per_hour
+FROM (SELECT d.xact_commit - b.xact_commit AS xacts,
+             d.temp_files - b.temp_files   AS temp_files,
+             clock_timestamp() - b.taken_at AS elapsed
+      FROM pg_stat_database AS d CROSS JOIN speed_before AS b
+      WHERE d.datname = current_database()) AS w;</code></pre>
+<pre><code class="language-text">+-------+------------+-----------------+-----+---------------------+
+| xacts | temp_files |     elapsed     | tps | temp_files_per_hour |
++-------+------------+-----------------+-----+---------------------+
+|     6 |          1 | 00:00:01.035049 | 5.8 |              3478.1 |
++-------+------------+-----------------+-----+---------------------+</code></pre>
+<p>Окно — от снимка до запроса скоростей: секунда сна и выгрузка архива, если
+запрос идёт сразу за блоком, и больше, если между ними пауза. Окно у вас будет
+своим, а с ним и обе скорости. Временный файл один — его оставила выгрузка
+архива, — а фиксаций шесть: снимок, выгрузка архива, две поправки, сон и
+отправка. За секунду свои фиксации может добавить и автоочистка (<a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#873-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D0%B8%D1%80%D1%83%D0%B5%D0%BC%D1%8B%D0%B9-%D0%BF%D1%83%D0%BB%D1%8C%D1%81">8.7.3</a>), поэтому
+<code>xacts</code> у вас выйдет шесть или чуть больше. Без сна блоки, выполненные подряд,
+дали бы окно в сотые доли секунды, и один временный файл превратился бы в сотню
+тысяч файлов в час. Отсюда главное свойство скорости: <strong>без указания окна число
+не значит ничего</strong>. Один временный файл — это и «тысяча в час», и «двенадцать в
+час», смотря за сколько секунд он случился; на панели рядом со скоростью обязана
+стоять длина интервала, иначе сравнивать сегодня со вчера нельзя.</p>
+<p>Что важно понять помимо арифметики. Разность времени берётся из
+<code>clock_timestamp()</code>, а не из <code>now()</code>: последняя внутри транзакции постоянна, и
+два снимка, сделанные в одной транзакции, дали бы ноль, то есть деление на ноль.
+Дальше — интервал должен быть <strong>тем же самым</strong> для всех колонок: числитель и
+знаменатель обязаны относиться к одному отрезку, иначе «файлов в час»
+посчитается по одному интервалу, а «транзакций в секунду» по другому. И наконец,
+пересчёт имеет смысл только для накопительных колонок: <code>temp_files</code> за интервал
+— это «сколько раз за час запросы уходили на диск», осмысленная величина, а вот
+делить на время <code>numbackends</code> бессмысленно — об этом задача 5 узла <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html">8.7</a>.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: страница — четыре запроса: доли, временные файлы и тупики за интервал
+вместе с ожиданиями, очередью очистки и крупными индексами без обращений в
+момент опроса; возраст, размер и реплики; зависшие сессии; таблицы, прочитанные
+целиком. Ночь на ней — 1 временный файл и 1 крупный индекс без обращений.</p>
+<p>Тикет MER-2330 просил одну страницу чисел, по которой дежурный утром видит, что
+всё хорошо или что через неделю станет плохо. Собирается она из четырёх
+запросов: накопительная часть отвечает «что происходило», медленная — «к чему
+всё идёт», мгновенная — «что происходит», а короткий список называет таблицы, к
+которым стоит присмотреться. Ночную работу за дежурного изобразит выгрузка
+архива из задачи 1 и запрос к каталогу.</p>
+<p>Точка отсчёта у страницы — снимок: на рабочем сервере предыдущий снимок системы
+мониторинга, у нас — два снимка в начале задачи, счётчиков базы и счётчиков
+таблиц. Штатный перезапуск счётчики сохраняет. После аварийной остановки или
+восстановления из резервной копии счёт идёт с запуска сервера, а <code>stats_reset</code>
+остаётся пустой; сброс командой метку ставит, и по ней система мониторинга
+знает, что разность через эту точку считать нельзя (<a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>).</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE page_before AS
+SELECT xact_commit, xact_rollback, blks_hit, blks_read, temp_files, deadlocks
+FROM pg_stat_database WHERE datname = current_database();
+
+CREATE TEMP TABLE page_tables_before AS
+SELECT relname, seq_scan, seq_tup_read, idx_scan
+FROM pg_stat_user_tables;</code></pre>
+<pre><code class="language-sql">SELECT reading_id FROM telemetry_cold
+ORDER BY battery_pct, reading_id OFFSET 99999;
+SELECT count(*) AS modules_in_catalog FROM neuromodules;</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<pre><code class="language-sql">SELECT xacts, rollbacks,
+       round(100.0 * xacts / GREATEST(xacts + rollbacks, 1), 0) AS commit_pct,
+       hits, reads,
+       round(100.0 * hits / GREATEST(hits + reads, 1), 0)       AS cache_hit_pct,
+       temp_files,
+       deadlocks,
+       (SELECT count(*)
+        FROM pg_locks AS l
+        JOIN pg_stat_activity AS a ON a.pid = l.pid
+        WHERE NOT l.granted
+          AND a.datname = current_database())                  AS lock_waits,
+       (SELECT count(*)
+        FROM pg_stat_user_tables AS s
+        JOIN pg_class AS c ON c.oid = s.relid
+        CROSS JOIN pg_settings AS m
+        WHERE m.name = 'autovacuum_vacuum_max_threshold'
+          AND s.n_dead_tup
+              &gt; LEAST(50 + 0.2 * GREATEST(c.reltuples, 0),
+                      NULLIF(m.setting, '-1')::numeric))       AS vacuum_due,
+       (SELECT count(*)
+        FROM pg_stat_user_indexes
+        WHERE idx_scan = 0
+          AND pg_relation_size(indexrelid) &gt; 1024 * 1024)      AS idle_big_idx
+FROM (SELECT d.xact_commit - b.xact_commit     AS xacts,
+             d.xact_rollback - b.xact_rollback AS rollbacks,
+             d.blks_hit - b.blks_hit           AS hits,
+             d.blks_read - b.blks_read         AS reads,
+             d.temp_files - b.temp_files       AS temp_files,
+             d.deadlocks - b.deadlocks         AS deadlocks
+      FROM pg_stat_database AS d CROSS JOIN page_before AS b
+      WHERE d.datname = current_database()) AS w;</code></pre>
+<pre><code class="language-text">+-------+-----------+------------+------+-------+---------------+------------+-----------+------------+------------+--------------+
+| xacts | rollbacks | commit_pct | hits | reads | cache_hit_pct | temp_files | deadlocks | lock_waits | vacuum_due | idle_big_idx |
++-------+-----------+------------+------+-------+---------------+------------+-----------+------------+------------+--------------+
+|     5 |         0 |        100 |  893 |     0 |           100 |          1 |         0 |          0 |          1 |            1 |
++-------+-----------+------------+------+-------+---------------+------------+-----------+------------+------------+--------------+</code></pre>
+<p>Число <code>hits</code> у вас будет своим, как и в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>.</p>
+<pre><code class="language-sql">SELECT age(d.datfrozenxid) AS xid_age,
+       age(d.datfrozenxid) &gt; m.setting::bigint AS freeze_overdue,
+       pg_size_pretty(pg_database_size(d.datname)) AS db_size,
+       (SELECT count(*) FROM pg_stat_replication) AS replicas
+FROM pg_database AS d
+CROSS JOIN pg_settings AS m
+WHERE m.name = 'autovacuum_freeze_max_age'
+  AND d.datname = current_database();</code></pre>
+<pre><code class="language-text">+---------+----------------+---------+----------+
+| xid_age | freeze_overdue | db_size | replicas |
++---------+----------------+---------+----------+
+| 1962593 | f              | 23 MB   |        0 |
++---------+----------------+---------+----------+</code></pre>
+<p>Возраст и размер у вас будут свои: возраст считает транзакции всего сервера, а
+размер зависит от всего, что база пережила.</p>
+<pre><code class="language-sql">SELECT sum(CASE WHEN state = 'active'
+                 AND now() - query_start &gt; interval '1 minute'
+            THEN 1 ELSE 0 END) AS long_active,
+       sum(CASE WHEN state = 'idle in transaction'
+                 AND now() - xact_start &gt; interval '1 minute'
+            THEN 1 ELSE 0 END) AS long_idle_tx
+FROM pg_stat_activity
+WHERE backend_type = 'client backend'
+  AND datname = current_database();</code></pre>
+<pre><code class="language-text">+-------------+--------------+
+| long_active | long_idle_tx |
++-------------+--------------+
+|           0 |            0 |
++-------------+--------------+</code></pre>
+<p>Последняя часть страницы — не число, а короткий список: таблицы, которые за
+интервал читались целиком, а их индексами ни разу не воспользовались. Это
+детектор из <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, ограниченный тремя верхними строками, чтобы страница
+оставалась страницей. Условие <code>coalesce(idx_scan, 0) = 0</code> покрывает оба случая
+разом: и таблицу с индексами, к которым никто не обращался, и таблицу без
+индексов вовсе, где разность <code>idx_scan</code> равна <code>NULL</code> и строка молча выпала бы из
+выборки. Свои снимки — таблицы с окончанием <code>_before</code> — список пропускает: их
+читают запросы самой страницы.</p>
+<pre><code class="language-sql">SELECT relname, seq_scan, seq_tup_read,
+       round(seq_tup_read::numeric / seq_scan) AS avg_rows_per_scan
+FROM (SELECT t.relname,
+             t.seq_scan - coalesce(b.seq_scan, 0)         AS seq_scan,
+             t.seq_tup_read - coalesce(b.seq_tup_read, 0) AS seq_tup_read,
+             t.idx_scan - coalesce(b.idx_scan, 0)         AS idx_scan
+      FROM pg_stat_user_tables AS t
+      LEFT JOIN page_tables_before AS b USING (relname)
+      WHERE t.relname NOT LIKE '%before') AS d
+WHERE seq_scan &gt; 0 AND coalesce(idx_scan, 0) = 0
+ORDER BY seq_tup_read DESC, relname
+LIMIT 3;</code></pre>
+<pre><code class="language-text">+----------------+----------+--------------+-------------------+
+|    relname     | seq_scan | seq_tup_read | avg_rows_per_scan |
++----------------+----------+--------------+-------------------+
+| telemetry_cold |        1 |       100000 |            100000 |
+| neuromodules   |        1 |           24 |                24 |
++----------------+----------+--------------+-------------------+</code></pre>
+<p>Что означает выход каждого числа за границу — по колонкам.</p>
+<p><code>commit_pct</code> ниже 95 — приложение массово откатывает транзакции: либо выпуск
+сломал бизнес-логику, либо сервер отвергает работу по нехватке места или из-за
+конфликтов. Ровно 100 при заметной нагрузке подозрительно не меньше: приложения
+ошибаются всегда, и полное отсутствие откатов чаще означает, что мы смотрим не
+на ту базу.</p>
+<p><code>cache_hit_pct</code> ниже привычного для этой базы — горячий набор перестал
+помещаться в <code>shared_buffers</code>: данные выросли, или появился запрос, вымывающий
+кэш. Абсолютного порога нет, и это главное, что нужно объяснить директору: 99 %
+нормальны для оперативной базы и недостижимы для аналитики, читающей всё подряд.
+Границу устанавливают по собственной истории, а не по книге.</p>
+<p><code>temp_files</code> растёт — запросам не хватает <code>work_mem</code>, и они пишут на диск.
+Именно эта колонка ловит проблему заранее: она реагирует на рост данных ещё до
+того, как отчёты станут заметно медленными. Здесь её единица — выгрузка архива
+из ночной работы.</p>
+<p><code>deadlocks</code> ненулевой — приложение берёт блокировки в разном порядке из разных
+мест; жертва получила ошибку и, скорее всего, повторила транзакцию, так что
+жалоб может не быть вовсе.</p>
+<p><code>lock_waits</code> больше нуля в момент опроса — кто-то кого-то ждёт прямо сейчас. Из
+колонок первого запроса разности за интервал — доли с их слагаемыми,
+<code>temp_files</code> и <code>deadlocks</code>, а три читаются такими, каковы они сейчас
+(<code>lock_waits</code>, <code>vacuum_due</code>, <code>idle_big_idx</code>). Но только <code>lock_waits</code> говорит о
+том, что происходит в эту минуту, и именно она требует немедленной реакции.</p>
+<p><code>vacuum_due</code> — сколько таблиц перешли порог автоочистки. Устойчиво ненулевое
+значение означает, что автоочистка не справляется, и следующим шагом смотрят, не
+держит ли горизонт брошенная транзакция. Счётчиком эта колонка не является:
+<code>n_dead_tup</code> — оценка, и сброс статистики её ослепил бы (задача 3). Собственные
+доли таблиц из <code>reloptions</code> она, как и детектор <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, не учитывает.</p>
+<p><code>idle_big_idx</code> — крупные индексы без единого обращения с создания базы или
+сброса; не команда на удаление, а повод для разговора, с оговорками из задачи 2.</p>
+<p><code>xid_age</code> и <code>freeze_overdue</code> — возраст базы по номерам транзакций и тревога,
+если он перешёл <code>autovacuum_freeze_max_age</code>: тогда очистка не успевает
+замораживать, и до остановки записи остаётся всё меньше (<a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#884-%D0%BF%D0%B0%D0%BD%D0%B5%D0%BB%D1%8C-%D0%BE%D0%B4%D0%BD%D0%B8%D0%BC-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%BC">8.8.4</a>). <code>db_size</code>
+смотрят не сам по себе, а приростом от утра к утру. <code>replicas</code> на сервере с
+репликами обязан быть их числом; ноль там — реплика отвалилась. Возраст и размер
+у вас свои.</p>
+<p><code>long_active</code> и <code>long_idle_tx</code> — застрявшие запросы и брошенные открытые
+транзакции. Оба обязаны быть нулями: первое означает, что запрос идёт дольше
+минуты, второе — что транзакция открыта и забыта, а значит держит горизонт
+очистки.</p>
+<p>Последний список — кандидаты на индекс, и обе его строки полезны по-разному.
+Первая — архив <code>telemetry_cold</code>, прочитанный целиком ради одной сортировки: для
+архива это нормально, а вот та же картина на оперативной таблице означает
+пропущенный индекс. Вторая — каталог на 24 строки, пример того, почему детектор
+не выносит приговоров: индексы у него есть, но планировщику дешевле прочитать
+его целиком. Свои снимки страница пропустила по имени: временные таблицы
+попадают в <code>pg_stat_user_tables</code> наравне с постоянными, и без этого мониторинг
+снова увидел бы в кадре сам себя. На рабочей странице дежурного снимки живут вне
+базы, в системе мониторинга, а мелкие таблицы отсекают порогом по
+<code>seq_tup_read</code>, а не глазами.</p>
+<p>И общее правило страницы, вытекающее из всей главы: <strong>сами по себе эти числа не
+значат ничего</strong>. Значение имеет их изменение — доля за интервал, разность
+счётчиков, вчерашняя страница рядом с сегодняшней. Дежурный смотрит не на «100
+%», а на то, что вчера было столько же.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: в среднюю цену ручной очистки вошли 2 прохода из трёх — <code>VACUUM FULL</code>
+следа не оставил; <code>total_autovacuum_time</code> на <code>vacuum_count</code> даёт 0: время
+автоочистки поделено на ручные проходы и не цена ничьего прохода.</p>
+<p>Своя таблица нужна, чтобы не тронуть <code>telemetry_hot</code>: на её пять тысяч мёртвых
+строк опираются задачи 3 и 5, а ручная очистка их убрала бы. Рецепт тот же, что
+у <code>telemetry_hot</code> в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, — двадцать тысяч строк, автоочистку выключает сама
+<code>CREATE TABLE</code> (<code>WITH</code> перед <code>AS</code>), — и сразу пять тысяч удалённых, чтобы
+очистке было что убирать. Отдельная <code>ALTER TABLE</code> следом здесь не годится: между
+двумя командами автоочистка могла бы успеть взяться за свежую таблицу, и её
+счётчик <code>autovacuum_count</code> ниже был бы уже не нулём. Счётчики новой таблицы
+начинаются с нуля, поэтому снимок не нужен: всё, что они покажут, сделали мы.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_maint WITH (autovacuum_enabled = off) AS
+SELECT row_number() OVER (ORDER BY t.telemetry_id, g.n) AS reading_id,
+       t.drone_id, t.battery_pct, t.recorded_at
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';
+
+DELETE FROM telemetry_maint WHERE reading_id &lt;= 5000;</code></pre>
+<p>Отправка здесь стоит не перед чтением, а перед очисткой. Свои счётчики очистка и
+анализ записывают в общую статистику сами, когда заканчивают, а удаление копится
+в нашем сеансе до отправки (раздел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html#872-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%BE%D1%82%D1%81%D1%87%D1%91%D1%82%D0%B0--%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA">8.7.2</a>). Доехало бы оно после очистки — пять
+тысяч мёртвых строк легли бы в <code>n_dead_tup</code> таблицы, из которой их уже убрали.</p>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush()
+FROM pg_stat_database WHERE datname = current_database();</code></pre>
+<p>Первый проход — <code>VACUUM FULL</code> из <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5</a>:</p>
+<pre><code class="language-sql">VACUUM FULL telemetry_maint;</code></pre>
+<pre><code class="language-sql">SELECT vacuum_count, total_vacuum_time, n_dead_tup
+FROM pg_stat_user_tables
+WHERE relname = 'telemetry_maint';</code></pre>
+<pre><code class="language-text">+--------------+-------------------+------------+
+| vacuum_count | total_vacuum_time | n_dead_tup |
++--------------+-------------------+------------+
+|            0 |                 0 |       5000 |
++--------------+-------------------+------------+</code></pre>
+<p>Таблица переписана заново, а в статистике её будто не трогали: ни прохода, ни
+миллисекунды, и все пять тысяч мёртвых строк на месте — об этом предупреждал
+раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>. Теперь два обычных прохода и анализ:</p>
+<pre><code class="language-sql">VACUUM telemetry_maint;
+VACUUM telemetry_maint;
+ANALYZE telemetry_maint;</code></pre>
+<pre><code class="language-sql">SELECT vacuum_count, analyze_count,
+       round((total_vacuum_time / NULLIF(vacuum_count, 0))::numeric, 1)   AS vacuum_avg_ms,
+       round((total_analyze_time / NULLIF(analyze_count, 0))::numeric, 1) AS analyze_avg_ms,
+       n_dead_tup
+FROM pg_stat_user_tables
+WHERE relname = 'telemetry_maint';</code></pre>
+<pre><code class="language-text">+--------------+---------------+---------------+----------------+------------+
+| vacuum_count | analyze_count | vacuum_avg_ms | analyze_avg_ms | n_dead_tup |
++--------------+---------------+---------------+----------------+------------+
+|            2 |             1 |           1.0 |            3.0 |          0 |
++--------------+---------------+---------------+----------------+------------+</code></pre>
+<p>Средняя цена ручного прохода очистки — <code>total_vacuum_time</code>, делённое на
+<code>vacuum_count</code>, и вошли в неё два прохода, а не три: <code>VACUUM FULL</code> не попал ни в
+числитель, ни в знаменатель. Сами миллисекунды у вас будут свои — у каждой
+машины своя цена прохода; частное округлено до десятых, потому что делится время
+в целых миллисекундах на число проходов. Так же считается цена анализа —
+<code>total_analyze_time</code> на <code>analyze_count</code>. А <code>n_dead_tup</code> обнулился только теперь:
+его пересчитала обычная очистка.</p>
+<p>Теперь сторона автоочистки и та самая дробь из вопроса:</p>
+<pre><code class="language-sql">SELECT autovacuum_count, autoanalyze_count,
+       total_autovacuum_time / NULLIF(autovacuum_count, 0)   AS autovacuum_avg,
+       total_autoanalyze_time / NULLIF(autoanalyze_count, 0) AS autoanalyze_avg,
+       total_autovacuum_time / NULLIF(vacuum_count, 0)       AS mixed_avg
+FROM pg_stat_user_tables
+WHERE relname = 'telemetry_maint';</code></pre>
+<pre><code class="language-text">+------------------+-------------------+----------------+-----------------+-----------+
+| autovacuum_count | autoanalyze_count | autovacuum_avg | autoanalyze_avg | mixed_avg |
++------------------+-------------------+----------------+-----------------+-----------+
+|                0 |                 0 |                |                 |         0 |
++------------------+-------------------+----------------+-----------------+-----------+</code></pre>
+<p>Автоочистка к таблице не приходила — для неё она выключена, — и средняя цена её
+прохода пуста: делить не на что. А дробь из вопроса, <code>mixed_avg</code>, вышла нулём:
+время автоочистки поделено на ручные проходы, и таблица будто обслуживается
+бесплатно.</p>
+<p>Числитель и знаменатель этой дроби говорят о разных проходах: время копит
+автоочистка, а проходы в знаменателе — ручные. Поэтому частное не описывает ни
+тех, ни других. На таблице, которую чистят и руками, и автоочисткой, оно растёт,
+когда автоочистка работает дольше, и падает, когда администратор запускает
+<code>VACUUM</code> чаще, хотя ни один проход автоочистки от этого не подешевел. А на
+таблице, которую чистит одна автоочистка, <code>vacuum_count</code> равен нулю, и без
+<code>NULLIF</code> та же дробь упала бы с делением на ноль. Цена прохода автоочистки —
+только её время на её же проходы: <code>total_autovacuum_time</code> на <code>autovacuum_count</code>.
+И даже эта пара, как предупреждал раздел <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#883-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%BF%D1%80%D0%BE%D1%81%D1%8F%D1%82-%D0%B2%D0%BD%D0%B8%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F">8.8.3</a>, даёт время по часам вместе с
+паузами автоочистки: долгий проход, но не обязательно дорогой.</p>
+<p><code>NULLIF</code> нужен и правильной паре. Без него цена прохода автоочистки на нашей
+таблице не считается вовсе — проходов не было:</p>
+<pre><code class="language-sql">SELECT total_autovacuum_time / autovacuum_count AS autovacuum_avg
+FROM pg_stat_user_tables
+WHERE relname = 'telemetry_maint';</code></pre>
+<pre><code class="language-text">ERROR:  22012: division by zero</code></pre>
+<p>Та же ловушка, что в <a class="xref" href="../book/8-admin/8.8-dba-dashboard.html#885-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.8.5</a>: ноль в знаменателе здесь не авария, а нормальное
+состояние. Таблица, которую автоочистка не обрабатывала с создания базы или
+сброса, — обычное дело, и запрос цены прохода по всем таблицам без <code>NULLIF</code> упал
+бы на первой такой.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Глава оставила в базе таблицу <code>telemetry_hot</code> с двумя индексами, задачи добавили
+архив <code>telemetry_cold</code> с индексом (задачи 1 и 2), таблицу <code>telemetry_maint</code>
+(задача 6) и временные таблицы-снимки — <code>spill_before</code>, <code>index_before</code>,
+<code>panel_before</code>, <code>speed_before</code>, <code>page_before</code> и <code>page_tables_before</code> (задачи
+1–5). Удаляем всё. Временные таблицы исчезли бы сами с концом сеанса, но пока
+сеанс открыт, они попадают в <code>pg_stat_user_tables</code> наравне с постоянными.
+Индексы уходят вместе со своими таблицами; таблицы друг на друга не ссылаются,
+так что порядок их удаления свободный. <code>IF EXISTS</code> пропускает то, чего нет,
+поэтому блок безопасен и при повторе, и после любой одной задачи. Если задачи вы
+не решаете, выполните её сразу после главы.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS spill_before;
+DROP TABLE IF EXISTS index_before;
+DROP TABLE IF EXISTS panel_before;
+DROP TABLE IF EXISTS speed_before;
+DROP TABLE IF EXISTS page_before;
+DROP TABLE IF EXISTS page_tables_before;
+DROP TABLE IF EXISTS telemetry_cold;
+DROP TABLE IF EXISTS telemetry_hot;
+DROP TABLE IF EXISTS telemetry_maint;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.8-dba-dashboard.html">← Глава 8.8 Панель дежурного</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

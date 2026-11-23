@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.1 Изменение данных: INSERT, UPDATE, DELETE, RETURNING — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../2-sql/2.4-dates.html">← 2.4 Даты и время</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.1.html">Решения задач</a> <a class="next" href="3.2-upsert-merge.html">3.2 Вставить или обновить →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2001">Тикет MER-2001</a></li>
+<li><a href="#311-%D0%BF%D0%B5%D1%81%D0%BE%D1%87%D0%BD%D0%B8%D1%86%D0%B0-%D0%B8-%D0%BA%D0%B0%D0%BA-%D0%B5%D1%91-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C">3.1.1 Песочница и как её вернуть</a></li>
+<li><a href="#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2 INSERT: добавление строк</a></li>
+<li><a href="#313-returning-%D1%83%D0%B7%D0%BD%D0%B0%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D0%BB%D0%BE%D1%81%D1%8C">3.1.3 RETURNING: узнать, что получилось</a></li>
+<li><a href="#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4 INSERT ... SELECT: вставка результата запроса</a>
+<ul>
+<li class="curious"><a href="#%D0%B4%D0%BB%D1%8F-%D0%BB%D1%8E%D0%B1%D0%BE%D0%BF%D1%8B%D1%82%D0%BD%D1%8B%D1%85-%D1%81%D0%BB%D1%83%D1%87%D0%B0%D0%B9%D0%BD%D1%8B%D0%B5-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B5-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D1%8F%D1%8E%D1%82%D1%81%D1%8F">Для любопытных: случайные данные, которые повторяются</a></li>
+</ul>
+</li>
+<li><a href="#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5 UPDATE: изменение строк</a></li>
+<li><a href="#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6 UPDATE без WHERE: главная ошибка узла</a></li>
+<li><a href="#317-delete-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.7 DELETE: удаление строк</a></li>
+<li><a href="#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8 Разбор ошибок</a></li>
+<li><a href="#319-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.1.9 Уборка</a></li>
+<li><a href="#3110-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.1.10 Проверьте себя</a></li>
+<li><a href="#3111-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">3.1.11 Задачи</a></li>
+<li><a href="#3112-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">3.1.12 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="31-изменение-данных-insert-update-delete-returning">3.1 Изменение данных: INSERT, UPDATE, DELETE, RETURNING</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 3 · Изменение данных и структура → <strong>3.1</strong><br>
+<strong>Требует:</strong> <a href="../1-core/1.6-joins.html">1.6</a><br>
+<strong>Открывает:</strong> <a href="3.2-upsert-merge.html">3.2</a> Вставить или обновить; <a href="3.5-views.html">3.5</a> Представления<br>
+<strong>Навыки узла:</strong> <code>INSERT</code> · <code>UPDATE</code> · <code>DELETE</code> · <code>RETURNING</code> с <code>old</code>
+и <code>new</code> · <code>generate_series</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2001">Тикет MER-2001</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2001
+ОТ:         Бэкенд-команда магазина
+КОМУ:       Разработчик
+ПРИОРИТЕТ:  высокий
+
+Каталог до сих пор наполняют вручную через админку. Нужен SQL для
+сервиса каталога:
+  — добавить новую позицию и сразу получить её идентификатор;
+  — поднять цены в категории.
+
+Отдельно: вчера кто-то выполнил UPDATE без условия и обновил весь
+каталог. Опишите в инструкции, как этого не допускать.</code></pre>
+<p>Все предыдущие узлы только читали данные. Здесь начинается запись — и вместе
+с ней ответственность: ошибка в <code>SELECT</code> даёт неверный отчёт, ошибка в <code>UPDATE</code>
+портит данные.</p>
+<h2 id="311-песочница-и-как-её-вернуть">3.1.1 Песочница и как её вернуть</h2>
+<p>Примеры этого узла меняют базу. Работайте в учебной копии, а не в чём-то
+ценном. Если данные всё-таки испорчены, базу пересоздают из шаблона
+<code>meridian_tpl</code>, который заводит последняя команда <a class="xref doc step" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-4-%D0%B1%D0%B0%D0%B7%D0%B0">шага 4</a> предисловия:</p>
+<pre><code class="language-bash">docker exec meridian-pg psql -U postgres -c "DROP DATABASE IF EXISTS meridian WITH (FORCE)"
+docker exec meridian-pg psql -U postgres -c "CREATE DATABASE meridian TEMPLATE meridian_tpl"</code></pre>
+<p>Первая команда обрывает подключения к базе, в том числе ваше окно <code>psql</code>:
+после пересоздания подключитесь заново и начните примеры узла сначала. Без
+Docker те же две команды выполняет ваш <code>psql</code> из терминала, без <code>-d meridian</code>
+(подробнее — в предисловии, раздел «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C-%D0%B1%D0%B0%D0%B7%D1%83-%D0%BA-%D0%B8%D1%81%D1%85%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%83%D0%B7%D0%BB%D1%8B-31-32-71-81-85">Как вернуть базу к исходной</a>»).</p>
+<p>Примеры ниже выполняются подряд, по одному разу, и каждый видит то, что
+оставили предыдущие: вставленные строки остаются в таблицах, изменённые
+цены — изменёнными. Пропущенный или повторённый пример сдвинет номера,
+которые выдаёт сервер, — это не ошибка, и базу к исходной вернёт уборка
+из раздела <a class="xref" href="#319-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.1.9</a>. Зачем книге уборка и как то же самое делают на работе, —
+приложение «Рабочее место», раздел «<a class="xref doc" href="../../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#%D1%87%D1%82%D0%BE-%D1%83-%D0%B2%D0%B0%D1%81-%D0%B2%D1%8B%D0%B9%D0%B4%D0%B5%D1%82-%D0%B8%D0%BD%D0%B0%D1%87%D0%B5-%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83">Что у вас выйдет иначе и почему</a>».</p>
+<p>Раздел <a class="xref" href="#319-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.1.9</a> «Уборка» вернёт базу из шаблона, и примеры узла можно будет пройти
+снова. Выполните его, прежде чем браться за задачи, — их разборы рассчитаны на
+исходную базу. Повторить примеры до уборки не выйдет: тот же <code>INSERT</code> упадёт на
+уникальности артикула или кода категории (код <code>23505</code>, см. разбор ошибок).</p>
+<h2 id="312-insert-добавление-строк">3.1.2 INSERT: добавление строк</h2>
+<p>Простейшая форма перечисляет колонки и значения:</p>
+<pre><code class="language-sql">INSERT INTO module_categories (parent_category_id, code, name)
+VALUES (1, 'neuro-exp', 'Экспериментальные импланты');</code></pre>
+<p>Колонку <code>category_id</code> мы не указали — и не должны. Она заполняется сервером
+автоматически: в схеме объявлено, что значения генерируются. Так же можно
+опустить любую колонку, для которой задано значение по умолчанию.</p>
+<p><strong>Список колонок писать обязательно.</strong> Форма <code>INSERT INTO module_categories VALUES (...)</code> без списка тоже работает, но привязана к текущему порядку колонок
+в таблице. Кто-нибудь пересоздаст таблицу с другим порядком колонок или добавит
+колонку в конец — и запрос начнёт класть значения не в те колонки либо
+заполнять новую колонку значением по умолчанию, не выдав ошибки. (Вставить
+колонку в середину PostgreSQL не умеет — <code>ADD COLUMN</code> всегда дописывает
+в конец, но порядок меняется при пересоздании таблицы.) Это одна из самых
+неприятных ошибок, потому что она тихая.</p>
+<p>Несколько строк вставляются одной командой — просто перечислите наборы
+значений через запятую:</p>
+<pre><code class="language-sql">INSERT INTO module_categories (parent_category_id, code, name)
+VALUES (5,  'sense-smell', 'Обоняние'),
+       (9,  'power-solar', 'Солнечные модули'),
+       (12, 'gear-strap',  'Ремни');</code></pre>
+<p>Это не то же самое, что три отдельных команды: сервер обрабатывает их как одно
+целое. Если третья строка нарушит правило целостности, не вставится ни одна.</p>
+<h2 id="313-returning-узнать-что-получилось">3.1.3 RETURNING: узнать, что получилось</h2>
+<p>Первое требование тикета — получить идентификатор добавленной позиции.
+Идентификатор генерирует сервер, и обычным способом его не узнать: пришлось бы
+делать второй запрос и гадать, какая строка ваша.</p>
+<p><code>RETURNING</code> решает это, возвращая строки, которые команда затронула:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, power_draw_wt, stock_qty, is_certified, released_at)
+VALUES
+    (3, 'NM-2005', 'Кортекс-7 Прототип', 7, 410000.00, 16.20, 2, false, '2026-08-20')
+RETURNING module_id, article, title;</code></pre>
+<pre><code class="language-text">+-----------+---------+--------------------+
+| module_id | article |       title        |
++-----------+---------+--------------------+
+|        25 | NM-2005 | Кортекс-7 Прототип |
++-----------+---------+--------------------+</code></pre>
+<p>Число 25: модулей в каталоге было 24, следующий номер выдал сервер. Номер
+выдаётся до того, как строка окажется в таблице, и обратно не возвращается: если
+вставка упала на ошибке (примеры — в разборе ошибок ниже), номер уже
+израсходован, и в нумерации остаётся дыра. Это нормально. Подробнее — в узле
+<a class="xref" href="3.4-constraints.html">3.4</a>.</p>
+<p><code>RETURNING</code> работает не только с <code>INSERT</code>, но и с <code>UPDATE</code>, и с <code>DELETE</code>.
+В нём допустимы любые выражения и <code>*</code>. Это расширение PostgreSQL — в стандарте
+SQL его нет, и в других СУБД придётся выкручиваться иначе. Какие значения он
+возвращает у <code>UPDATE</code> — прежние или новые — и как получить те и другие сразу,
+разобрано в разделе <a class="xref" href="#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a>.</p>
+<p>Практическая ценность огромна: приложение получает результат за один
+обмен с сервером вместо двух, и между вставкой и чтением ничего не успевает
+измениться.</p>
+<h2 id="314-insert--select-вставка-результата-запроса">3.1.4 INSERT ... SELECT: вставка результата запроса</h2>
+<p>Вместо перечисления значений можно подставить целый запрос. Так переносят
+данные между таблицами. Отметим в журнале все дроны, выведенные из строя:</p>
+<pre><code class="language-sql">INSERT INTO access_log (actor, action, object_name, succeeded, occurred_at)
+SELECT 'fleet_service', 'UPDATE', d.serial_no, true, TIMESTAMPTZ '2026-08-25 12:00:00+03'
+FROM drones AS d
+WHERE d.status IN ('maintenance', 'decommissioned')
+RETURNING log_id, actor, object_name;</code></pre>
+<pre><code class="language-text">+--------+---------------+-------------+
+| log_id |     actor     | object_name |
++--------+---------------+-------------+
+|     33 | fleet_service | DR-MSK-0006 |
+|     34 | fleet_service | DR-EKB-0003 |
++--------+---------------+-------------+</code></pre>
+<p>Сколько строк вернул <code>SELECT</code>, столько и вставилось. Обратите внимание на
+постоянные значения <code>'fleet_service'</code> и <code>'UPDATE'</code>: в списке колонок <code>SELECT</code>
+могут стоять не только колонки таблицы, но и любые выражения.</p>
+<p><code>TIMESTAMPTZ '2026-08-25 12:00:00+03'</code> — значение типа <code>timestamptz</code>, момент
+времени с часовым поясом. Слово перед строкой говорит серверу, как её понимать,
+а <code>+03</code> — смещение от UTC, московское время. Хранится абсолютный момент,
+а показывает его сервер в часовом поясе сеанса — в книге это UTC, поэтому
+та же отметка в выводе выглядит как <code>09:00:00+00</code>. Подробно даты и пояса
+разбирает узел <a class="xref" href="../2-sql/2.4-dates.html">2.4</a> части «Сложные запросы».</p>
+<p>Правило одно: число колонок в <code>SELECT</code> должно совпадать со списком колонок в
+<code>INSERT</code>. Имена значения не имеют — важен только порядок. Типы совпадать не
+обязаны: каждое значение сервер приводит к типу своей колонки. Целое ляжет в
+колонку <code>numeric</code>, а в <code>smallint</code> — если уместится; дробное ляжет в <code>integer</code> с
+округлением, и без всякого предупреждения. А значение типа <code>text</code> — например,
+текстовую колонку другой таблицы — в <code>integer</code> сервер не возьмёт, даже если
+в нём одни цифры: код <code>42804</code>. Строку в кавычках, написанную прямо в запросе,
+он разберёт сам: <code>'5'</code> ляжет в <code>integer</code> как число.</p>
+<p><code>INSERT ... SELECT</code> — основной способ переносить большие объёмы между таблицами:
+одна команда вместо тысяч отдельных вставок работает на порядки быстрее.
+Загрузку из файла берёт на себя <code>COPY</code> — узел <a class="xref" href="../6-data/6.5-batch-load.html">6.5</a> части «Инженерия данных».</p>
+<h3 id="строки-которых-ещё-нет-generate_series">Строки, которых ещё нет: generate_series</h3>
+<p><code>INSERT ... SELECT</code> переносит то, что уже лежит в базе. А если источника нет
+вовсе? Нагрузочному тесту нужны двести записей в журнале доступа; писать двести
+наборов значений руками никто не станет, и брать их неоткуда — таких записей
+в базе просто нет.</p>
+<p>Тогда источник строк создают на месте. <code>generate_series</code> — функция, которая
+возвращает не одно значение, а таблицу: по строке на каждое число диапазона.</p>
+<pre><code class="language-sql">SELECT * FROM generate_series(1, 5);</code></pre>
+<pre><code class="language-text">+-----------------+
+| generate_series |
++-----------------+
+|               1 |
+|               2 |
+|               3 |
+|               4 |
+|               5 |
++-----------------+</code></pre>
+<p>Стоит она в <code>FROM</code>, как обычная таблица, и псевдоним ей дают так же — вместе
+с именем колонки. Третий аргумент, если он есть, задаёт шаг:</p>
+<pre><code class="language-sql">SELECT g.n FROM generate_series(1, 9, 3) AS g(n);</code></pre>
+<pre><code class="language-text">+---+
+| n |
++---+
+| 1 |
+| 4 |
+| 7 |
++---+</code></pre>
+<p>Дальше номер строки <code>n</code> работает как единственный источник различий: всё
+остальное считается от него арифметикой. Наполним журнал доступа тестовой
+нагрузкой из двухсот обращений:</p>
+<pre><code class="language-sql">INSERT INTO access_log (actor, action, object_name, succeeded, occurred_at)
+SELECT 'load_bot_' || (g.n % 7 + 1),
+       'SELECT',
+       d.serial_no,
+       g.n % 9 &lt;&gt; 0,
+       TIMESTAMPTZ '2026-08-25 09:00:00+03'
+FROM generate_series(1, 200) AS g(n)
+JOIN drones AS d ON d.drone_id = (g.n * 7) % 16 + 1;
+
+SELECT succeeded, count(*) AS entries,
+       count(DISTINCT actor) AS bots,
+       count(DISTINCT object_name) AS drones
+FROM access_log
+WHERE occurred_at = TIMESTAMPTZ '2026-08-25 09:00:00+03'
+GROUP BY succeeded
+ORDER BY succeeded;</code></pre>
+<pre><code class="language-text">+-----------+---------+------+--------+
+| succeeded | entries | bots | drones |
++-----------+---------+------+--------+
+| f         |      22 |    7 |     16 |
+| t         |     178 |    7 |     16 |
++-----------+---------+------+--------+</code></pre>
+<p>Двести строк одной командой, и каждое поле в них осмысленно: <code>g.n % 7 + 1</code>
+раскладывает обращения по семи ботам, <code>(g.n * 7) % 16 + 1</code> выбирает дрон,
+а <code>JOIN</code> подставляет его настоящий бортовой номер, <code>g.n % 9 &lt;&gt; 0</code> помечает
+каждое девятое обращение неуспешным. Отметка времени у всех двухсот записей
+общая, поэтому нагрузка убирается одной командой: <code>DELETE FROM access_log WHERE occurred_at = TIMESTAMPTZ '2026-08-25 09:00:00+03'</code>.</p>
+<p>Главное здесь — не количество строк, а то, как получены значения. Просится
+<code>random()</code>: он и правда даст разброс, но <strong>разный при каждом запуске</strong>.
+Арифметика от номера строки раскладывает строки не хуже — по всем шестнадцати
+дронам, как в выводе выше, — и при этом повторяется: выполните вставку завтра
+на чистой базе — получите те же двадцать две неуспешные записи и тех же дронов.
+Нагрузочным данным случайность не мешает: тесту важно, сколько строк и как
+они разбросаны, а не какие именно. Повторяемость нужна эталону — данным,
+с которыми потом сверяют отчёт или результат теста: его строят арифметикой
+от <code>n</code> или случайностью с <code>setseed</code> (подраздел ниже). На таких эталонах стоит
+весь узел <a class="xref" href="../7-dev/7.1-fixtures.html">7.1</a>; там же — что делать, когда придуманных значений мало и нужны
+настоящие.</p>
+<h3 id="для-любопытных-случайные-данные-которые-повторяются">Для любопытных: случайные данные, которые повторяются</h3>
+<p>С версии 17 у <code>random()</code> есть форма с границами: <code>random(1, 16)</code> отдаёт целое
+от 1 до 16 включительно. Подставить её в <code>ON</code> вместо <code>(g.n * 7) % 16 + 1</code>
+нельзя: от <code>n</code> она не зависит, и сервер проверяет такое условие, ещё читая
+<code>drones</code>, — случайное число вычисляется по разу на каждый дрон, а не на каждую
+строку серии. Дрон, чей номер совпал со своим числом, получает все двести
+строк, остальные — ни одной: вместо двухсот строк выходит ноль, двести,
+четыреста, от запуска к запуску разное число.</p>
+<p>Случайность можно и повторить. Функция <code>setseed</code> задаёт генератору начальное
+значение, и после неё <code>random()</code> выдаёт в этом сеансе ту же
+последовательность чисел, что и после любого <code>setseed</code> с тем же значением, —
+в том числе у вас:</p>
+<pre><code class="language-text">meridian=# SELECT setseed(0.42);
++---------+
+| setseed |
++---------+
+|         |
++---------+
+
+meridian=# SELECT g.n, random(1, 16) AS drone_id FROM generate_series(1, 5) AS g(n) ORDER BY g.n;
++---+----------+
+| n | drone_id |
++---+----------+
+| 1 |       12 |
+| 2 |        6 |
+| 3 |       15 |
+| 4 |        2 |
+| 5 |        2 |
++---+----------+</code></pre>
+<p>Повторяется, однако, последовательность, а не её привязка к строкам: какой
+строке какое число достанется, решает порядок, в котором сервер строки
+перебирает, а его меняют и правка запроса, и рост данных. К тому же <code>setseed</code>
+действует только на свой сеанс: вставка из другого подключения начнёт свою
+последовательность. У арифметики от <code>n</code> таких оговорок нет — строка с номером
+7 получит своё значение при любом плане.</p>
+<h2 id="315-update-изменение-строк">3.1.5 UPDATE: изменение строк</h2>
+<p>Второе требование тикета — поднять цены в категории аккумуляторов на 15 %.
+Сначала посмотрим, что в категории сейчас:</p>
+<pre><code class="language-sql">SELECT module_id, article, title, price, stock_qty
+FROM neuromodules
+WHERE category_id = 10
+ORDER BY module_id;</code></pre>
+<pre><code class="language-text">+-----------+---------+--------------------+----------+-----------+
+| module_id | article |       title        |  price   | stock_qty |
++-----------+---------+--------------------+----------+-----------+
+|        19 | NM-7001 | Ячейка-А12         |  8900.00 |       520 |
+|        20 | NM-7002 | Ячейка-А24 Долгая  | 15400.00 |       318 |
+|        21 | NM-7003 | Ячейка-А48 Экстрим | 27600.00 |        77 |
++-----------+---------+--------------------+----------+-----------+</code></pre>
+<p>Поднимаем:</p>
+<pre><code class="language-sql">UPDATE neuromodules
+SET price = round(price * 1.15, 2)
+WHERE category_id = 10;</code></pre>
+<p>И тот же запрос после подорожания:</p>
+<pre><code class="language-sql">SELECT module_id, article, title, price, stock_qty
+FROM neuromodules
+WHERE category_id = 10
+ORDER BY module_id;</code></pre>
+<pre><code class="language-text">+-----------+---------+--------------------+----------+-----------+
+| module_id | article |       title        |  price   | stock_qty |
++-----------+---------+--------------------+----------+-----------+
+|        19 | NM-7001 | Ячейка-А12         | 10235.00 |       520 |
+|        20 | NM-7002 | Ячейка-А24 Долгая  | 17710.00 |       318 |
+|        21 | NM-7003 | Ячейка-А48 Экстрим | 31740.00 |        77 |
++-----------+---------+--------------------+----------+-----------+</code></pre>
+<p>Обратите внимание: в <code>SET</code> справа стоит <code>price</code> — старое значение колонки.
+Сервер читает прежнее значение, вычисляет новое и записывает. Так же можно
+менять несколько колонок сразу, перечислив их через запятую.</p>
+<h3 id="было-и-стало-одной-командой">Было и стало одной командой</h3>
+<p>Два одинаковых <code>SELECT</code> вокруг <code>UPDATE</code> — три запроса вместо одного, и если
+первый забыли, прежних цен уже не узнать. В PostgreSQL 18 <code>RETURNING</code> видит
+обе версии строки: <code>old</code> — какой она была до команды, <code>new</code> — какой стала.
+После подорожания цены вышли некруглыми; округлим их до сотен рублей
+(отрицательный второй аргумент <code>round</code> округляет слева от запятой):</p>
+<pre><code class="language-sql">UPDATE neuromodules
+SET price = round(price, -2)
+WHERE category_id = 10
+RETURNING module_id, article, old.price AS было, new.price AS стало;</code></pre>
+<pre><code class="language-text">+-----------+---------+----------+----------+
+| module_id | article |   было   |  стало   |
++-----------+---------+----------+----------+
+|        19 | NM-7001 | 10235.00 | 10200.00 |
+|        20 | NM-7002 | 17710.00 | 17700.00 |
+|        21 | NM-7003 | 31740.00 | 31700.00 |
++-----------+---------+----------+----------+</code></pre>
+<p>Без приставки колонка в <code>RETURNING</code> означает новое значение у <code>INSERT</code>
+и <code>UPDATE</code> и прежнее — у <code>DELETE</code>. У вставленной строки все колонки <code>old</code>
+пусты (<code>NULL</code>), у удалённой — все колонки <code>new</code>. Псевдонимы здесь
+не украшение: без них обе колонки результата назывались бы <code>price</code>. Если
+в запросе есть таблица с именем <code>old</code> или <code>new</code>, приставкам дают свои имена:
+<code>RETURNING WITH (OLD AS o, NEW AS n) o.price, n.price</code>. В коде, написанном
+до PostgreSQL 18, приставок нет: прежние значения там читают отдельным
+запросом заранее.</p>
+<h2 id="316-update-без-where-главная-ошибка-узла">3.1.6 UPDATE без WHERE: главная ошибка узла</h2>
+<p>Последний пункт тикета. <code>WHERE</code> в <code>UPDATE</code> <strong>необязателен</strong>, и в этом всё дело:</p>
+<pre><code class="language-sql">-- НЕ ВЫПОЛНЯЙТЕ: обновит все 25 строк каталога
+UPDATE neuromodules SET price = 1000;</code></pre>
+<p>Запрос корректен, сервер выполнит его без единого предупреждения и сообщит
+<code>UPDATE 25</code> — по числу всех позиций каталога, вместе с прототипом из раздела
+<a class="xref" href="#313-returning-%D1%83%D0%B7%D0%BD%D0%B0%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D0%BB%D0%BE%D1%81%D1%8C">3.1.3</a>. Восстановить прежние цены будет неоткуда.</p>
+<p>Три привычки, которые защищают от этого.</p>
+<p><strong>Сначала <code>SELECT</code>, потом <code>UPDATE</code>.</strong> Напишите условие в <code>SELECT</code> и посмотрите,
+какие строки попадают под него. Убедились — замените <code>SELECT ...</code> на
+<code>UPDATE ... SET</code>, оставив <code>WHERE</code> нетронутым.</p>
+<p><strong>Читайте число изменённых строк.</strong> Сервер всегда сообщает <code>UPDATE 3</code> или
+<code>UPDATE 25</code>. Ждали три строки, увидели двадцать пять — что-то пошло не так,
+и лучше заметить это сразу.</p>
+<p><strong>Добавляйте <code>RETURNING</code> при ручных правках.</strong> Тогда вы увидите не количество,
+а сами изменённые строки:</p>
+<pre><code class="language-sql">UPDATE drones
+SET status = 'maintenance', battery_pct = 0
+WHERE serial_no = 'DR-MSK-0003'
+RETURNING drone_id, serial_no, status, battery_pct;</code></pre>
+<pre><code class="language-text">+----------+-------------+-------------+-------------+
+| drone_id |  serial_no  |   status    | battery_pct |
++----------+-------------+-------------+-------------+
+|        3 | DR-MSK-0003 | maintenance |           0 |
++----------+-------------+-------------+-------------+</code></pre>
+<p>Одна строка — и видно, какая именно и какой она стала; приставка <code>old</code>
+из раздела <a class="xref" href="#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a> покажет и какой она была. Ещё надёжнее — правка, которую
+можно отменить: её выполняют внутри транзакции и откатывают, если строк
+больше, чем ждали; как, покажет узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a> части «Транзакции и индексы».</p>
+<p>То же самое относится к <code>DELETE</code>, и там последствия ещё серьёзнее.</p>
+<h2 id="317-delete-удаление-строк">3.1.7 DELETE: удаление строк</h2>
+<p>Синтаксис минимальный: что удалять и по какому условию. Уберём из журнала
+доступа записи неизвестного актора — но по правилу раздела <a class="xref" href="#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a> сначала
+посмотрим на них тем же условием:</p>
+<pre><code class="language-sql">SELECT log_id, action, object_name, succeeded
+FROM access_log
+WHERE actor = 'unknown'
+ORDER BY log_id;</code></pre>
+<pre><code class="language-text">+--------+--------+-----------------+-----------+
+| log_id | action |   object_name   | succeeded |
++--------+--------+-----------------+-----------+
+|      3 | GRANT  | clients         | t         |
+|      8 | SELECT | biometric_scans | t         |
+|     13 | UPDATE | employees       | t         |
+|     18 | DELETE | payments        | t         |
+|     23 | GRANT  | clients         | t         |
+|     28 | SELECT | biometric_scans | f         |
++--------+--------+-----------------+-----------+</code></pre>
+<p>Шесть строк, и лишних среди них нет. Теперь <code>SELECT ...</code> меняется
+на <code>DELETE FROM ...</code>, условие остаётся нетронутым:</p>
+<pre><code class="language-sql">DELETE FROM access_log
+WHERE actor = 'unknown';</code></pre>
+<p>Сервер сообщит <code>DELETE 6</code> — ровно столько, сколько строк показал <code>SELECT</code>.
+Что осталось в журнале:</p>
+<pre><code class="language-sql">SELECT actor, count(*) AS entries
+FROM access_log
+GROUP BY actor
+ORDER BY actor;</code></pre>
+<pre><code class="language-text">+----------------+---------+
+|     actor      | entries |
++----------------+---------+
+| analyst_22     |       6 |
+| dispatcher_07  |       7 |
+| engineer_09    |       6 |
+| fleet_service  |       2 |
+| hub_manager_02 |       7 |
+| load_bot_1     |      28 |
+| load_bot_2     |      29 |
+| load_bot_3     |      29 |
+| load_bot_4     |      29 |
+| load_bot_5     |      29 |
+| load_bot_6     |      28 |
+| load_bot_7     |      28 |
++----------------+---------+</code></pre>
+<p>Записей неизвестного актора больше нет, остальные на месте — в том числе
+отметки <code>'fleet_service'</code> и тестовая нагрузка ботов из раздела <a class="xref" href="#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>.
+<code>DELETE</code> без <code>WHERE</code> очищает таблицу целиком — и здесь правило «сначала
+<code>SELECT</code>» действует ещё жёстче, чем для <code>UPDATE</code>.</p>
+<p>Удалить строку, на которую ссылаются другие таблицы, обычно не выйдет: сервер
+защищает связи между данными. Что именно произойдёт при попытке — увидим
+в разборе ошибок.</p>
+<h2 id="318-разбор-ошибок">3.1.8 Разбор ошибок</h2>
+<p>Пять ошибок, которые встречаются при записи чаще всего. Все они —
+не поломка, а работа защитных механизмов базы.</p>
+<p><strong>Нарушение уникальности.</strong> Артикул <code>NM-1001</code> в каталоге уже есть, и вторая
+позиция с ним не вставится:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES (2, 'NM-1001', 'Дубликат', 3, 1000.00, 1, false, '2026-08-01');</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "neuromodules_article_key"
+DETAIL:  Key (article)=(NM-1001) already exists.</code></pre>
+<p>Код <code>23505</code>. В строке <code>DETAIL</code> сервер называет и колонку, и конкретное
+значение — по ней удобно строить сообщение для пользователя. На этом отказе и
+падает загрузка прайса, где часть артикулов уже есть в каталоге; как загрузить
+такой прайс одной командой и без ошибки, показывает узел <a class="xref" href="3.2-upsert-merge.html">3.2</a>.</p>
+<p><strong>Ссылка на несуществующую строку.</strong> В таблице категорий нет записи с номером
+999:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES (999, 'NM-0000', 'Сирота', 1, 1000.00, 1, false, '2026-08-01');</code></pre>
+<pre><code class="language-text">ERROR:  23503: insert or update on table "neuromodules" violates foreign key constraint "neuromodules_category_id_fkey"
+DETAIL:  Key (category_id)=(999) is not present in table "module_categories".</code></pre>
+<p>Код <code>23503</code>. Сообщение называет и ограничение, и таблицу, в которой не нашлось
+родителя, — база не даёт создать «висящую» ссылку.</p>
+<p><strong>Пропущено обязательное значение.</strong></p>
+<pre><code class="language-sql">INSERT INTO neuromodules (category_id, title, generation, price, released_at)
+VALUES (2, 'Без артикула', 3, 1000.00, '2026-08-01');</code></pre>
+<pre><code class="language-text">ERROR:  23502: null value in column "article" of relation "neuromodules" violates not-null constraint
+DETAIL:  Failing row contains (28, 2, null, Без артикула, 3, 1000.00, null, 0, f, 2026-08-01).</code></pre>
+<p>Код <code>23502</code>. Колонка <code>article</code> обязательна, значения по умолчанию у неё нет,
+и пропустить её нельзя.</p>
+<p><strong>Нарушение проверочного условия.</strong> В схеме записано, что цена должна быть
+положительной:</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (category_id, article, title, generation, price, stock_qty, is_certified, released_at)
+VALUES (2, 'NM-0001', 'Бесплатный', 3, -100.00, 1, false, '2026-08-01');</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "neuromodules" violates check constraint "neuromodules_price_positive_chk"
+DETAIL:  Failing row contains (29, 2, NM-0001, Бесплатный, 3, -100.00, null, 1, f, 2026-08-01).</code></pre>
+<p>Код <code>23514</code>. Имя условия говорит, что именно нарушено, а <code>DETAIL</code> показывает
+всю отвергнутую строку.</p>
+<p><strong>Удаление строки, на которую ссылаются.</strong> Обещанный в <a class="xref" href="#317-delete-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.7</a> случай: попытка
+удалить категорию, к которой привязаны товары:</p>
+<pre><code class="language-sql">DELETE FROM module_categories WHERE category_id = 2;</code></pre>
+<pre><code class="language-text">ERROR:  23001: update or delete on table "module_categories" violates RESTRICT setting of foreign key constraint "neuromodules_category_id_fkey" on table "neuromodules"
+DETAIL:  Key (category_id)=(2) is referenced from table "neuromodules".</code></pre>
+<p>Код <code>23001</code>, а не <code>23503</code>, хотя нарушена та же связь
+<code>neuromodules_category_id_fkey</code>. <code>23503</code> сервер выдал, когда вставляемая строка
+ссылалась на несуществующего родителя. <code>23001</code> он выдаёт, когда удаляют
+родителя, на которого ещё ссылаются, а связь объявлена с настройкой <code>RESTRICT</code>.
+Это слово в тексте ошибки и есть она: удаление запрещено, пока есть ссылки. Если
+у связи режим удаления вовсе не указан, удаление такого родителя тоже будет
+отвергнуто, но кодом <code>23503</code>. Поэтому различать два случая надёжнее по строке
+<code>DETAIL</code>: «is not present in table» — у новой строки нет родителя, «referenced
+from» — на родителя ещё ссылаются. В схеме «Меридиана» с <code>RESTRICT</code> объявлены
+все ссылки на категории, хабы и каталог нейромодулей, а ещё две отдельные
+ссылки: заказа на клиента (<code>orders.client_id</code>) и сотрудника на его руководителя
+(<code>employees.manager_id</code>). Другие варианты поведения при удалении
+родителя и сам способ объявлять связи — тема узла <a class="xref" href="3.4-constraints.html">3.4</a>.</p>
+<p>Запомните, что все пять кодов начинаются на <code>23</code> — это класс «нарушение
+целостности». Увидев <code>23xxx</code>, вы сразу знаете: запрос синтаксически верен,
+но данные не удовлетворяют правилам, записанным в схеме. Откуда эти правила
+берутся и как их задавать — тема узла <a class="xref" href="3.4-constraints.html">3.4</a>.</p>
+<h2 id="319-уборка">3.1.9 Уборка</h2>
+<p>После примеров база уже не та, с которой вы начинали: новые строки, другие цены,
+ушедшие вперёд счётчики идентификаторов. Вернём её целиком из шаблона, который
+заведён на <a class="xref doc step" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-4-%D0%B1%D0%B0%D0%B7%D0%B0">шаге 4</a> предисловия. <code>WITH (FORCE)</code> обрывает ваше окно <code>psql</code> — после
+команд подключитесь заново.</p>
+<pre><code class="language-bash">docker exec meridian-pg psql -U postgres -c "DROP DATABASE IF EXISTS meridian WITH (FORCE)"
+docker exec meridian-pg psql -U postgres -c "CREATE DATABASE meridian TEMPLATE meridian_tpl"</code></pre>
+<p>Без Docker те же две команды — вашим <code>psql</code> (раздел <a class="xref" href="#311-%D0%BF%D0%B5%D1%81%D0%BE%D1%87%D0%BD%D0%B8%D1%86%D0%B0-%D0%B8-%D0%BA%D0%B0%D0%BA-%D0%B5%D1%91-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C">3.1.1</a>).</p>
+<h2 id="3110-проверьте-себя">3.1.10 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/3.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Ряд ниже начинается с единицы и идёт с шагом четыре. Попадёт
+ли в него правая граница 10 и сколько строк вернёт запрос?</p>
+<pre><code class="language-sql">SELECT g.n FROM generate_series(1, 10, 4) AS g(n) ORDER BY g.n;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Отдел продаж просит уценить все позиции дешевле 50 000 ₽.
+По правилу раздела <a class="xref" href="#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a> условие сначала проверили запросом ниже, и он
+показал пять строк. Сколько строк изменит <code>UPDATE</code> с тем же <code>WHERE</code> — пять
+или другое число? Что в проверке сделано не так?</p>
+<pre><code class="language-sql">SELECT module_id, article, title, price
+FROM neuromodules
+WHERE price &lt; 50000
+ORDER BY price
+LIMIT 5;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/3.1.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В разделе <a class="xref" href="#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a> номер дрона считали так, чтобы каждая строка
+ряда нашла себе дрон. Здесь формула другая. Сколько строк из сорока вернёт
+соединение и сколько разных дронов в нём встретится? Какое правило узла <a class="xref" href="../1-core/1.6-joins.html">1.6</a>
+решает судьбу остальных строк?</p>
+<pre><code class="language-sql">SELECT count(*) AS rows_cnt, count(DISTINCT d.drone_id) AS drones
+FROM generate_series(1, 40) AS g(n)
+JOIN drones AS d ON d.drone_id = g.n % 20 + 1;</code></pre>
+<p><a href="../../solutions/3.1.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="3111-задачи">3.1.11 Задачи</h2>
+<ol>
+<li>Добавьте в каталог новую категорию «Нейростимуляторы» как подкатегорию
+нейроинтерфейсов и получите её идентификатор одной командой. Контроль:
+1 строка; у категории «Нейростимуляторы» — 14.</li>
+<li>Добавьте три новых нейромодуля в категорию из задачи 1 одной командой.
+Контроль: 3 строки.</li>
+<li>Отдел логистики просит пометить все дроны с зарядом ниже 20 % как ушедшие
+на зарядку. Сколько строк изменится? Проверьте до выполнения — и решите,
+всех ли найденных дронов действительно можно отправить на зарядку.</li>
+<li>Уцените на 10 % все несертифицированные позиции дороже 100 000 ₽.
+Покажите изменённые строки через <code>RETURNING</code>. Контроль: 3 строки;
+у <code>NM-3003</code> — 109 170,00.</li>
+<li>Удалите из журнала доступа все неуспешные обращения старше 10 августа
+2026 года. Контроль: 2 строки; у записи 14 — «engineer_09».</li>
+<li>Попробуйте удалить нейромодуль с артикулом <code>NM-1001</code> — он встречается
+в позициях заказов. Какой код у ошибки, какое ограничение и какая таблица
+названы в сообщении? Почему база не даёт это сделать?</li>
+<li>Сайт магазина листает каталог страницами по двадцать позиций и умеет
+показывать только сертифицированные — проверить не на чем ни то,
+ни другое: в категории нейростимуляторов из задач 1 и 2 лежат три
+позиции. Отдел тестирования просит одной командой добавить в неё сто
+двадцать позиций-заглушек: артикулы подряд от <code>NM-9501</code>, цена —
+20 000 ₽ и ещё 250 ₽ за каждую следующую позицию, отметка о сертификате —
+у каждой третьей, остальные поля считаются от номера позиции. Набор
+обязан повторяться: завтрашний запуск на чистой базе должен дать те же
+сто двадцать строк. Покажите первые четыре заглушки и проверьте, сколько
+их вышло сертифицированными. Контроль: у <code>NM-9502</code> — 20 250,00.</li>
+</ol>
+<h2 id="3112-коротко">3.1.12 Коротко</h2>
+<ul>
+<li>Список колонок в <code>INSERT</code> пишут всегда: форма без него привязана к порядку
+колонок таблицы и после её пересоздания молча кладёт значения не туда
+(раздел <a class="xref" href="#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>).</li>
+<li>Несколько наборов значений в одном <code>INSERT</code> — одна команда: если одна
+строка нарушит правило, не вставится ни одна (раздел <a class="xref" href="#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>).</li>
+<li><code>RETURNING</code> возвращает затронутые строки той же командой: так узнают номер,
+выданный сервером, без второго запроса (раздел <a class="xref" href="#313-returning-%D1%83%D0%B7%D0%BD%D0%B0%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D0%BB%D0%BE%D1%81%D1%8C">3.1.3</a>).</li>
+<li>Строки, которых в базе нет, даёт <code>generate_series</code> в <code>FROM</code>; поля считают
+арифметикой от номера строки, и набор повторяется при каждом запуске
+(раздел <a class="xref" href="#314-insert--select-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%B0-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.1.4</a>).</li>
+<li>В <code>SET</code> справа стоит прежнее значение колонки, а <code>old.price</code> и <code>new.price</code>
+в <code>RETURNING</code> показывают цену до команды и после неё (раздел <a class="xref" href="#315-update-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.5</a>).</li>
+<li><code>WHERE</code> в <code>UPDATE</code> и <code>DELETE</code> необязателен: сначала тем же условием
+выполняют <code>SELECT</code>, потом меняют его на изменяющую команду и сверяют число
+строк в ответе сервера (разделы <a class="xref" href="#316-update-%D0%B1%D0%B5%D0%B7-where-%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0-%D1%83%D0%B7%D0%BB%D0%B0">3.1.6</a> и <a class="xref" href="#317-delete-%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.7</a>).</li>
+<li>Отказ при записи — работа правил схемы: вставка без родителя даёт <code>23503</code>,
+удаление родителя, на которого ссылаются, — <code>23001</code> при <code>RESTRICT</code> и <code>23503</code>,
+если режим не указан; случаи различают по строке <code>DETAIL</code> (раздел <a class="xref" href="#318-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.1.8</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Прайс-лист, где часть артикулов уже есть в каталоге, всё ещё упадёт на первом
+знакомом артикуле с кодом <code>23505</code>. Вставить новое и обновить существующее одной
+командой учит узел <strong><a class="xref" href="3.2-upsert-merge.html">3.2</a> Вставить или обновить: UPSERT и MERGE</strong>. Как писать
+в таблицу через представление и не дать записи выйти за его условие, показывает
+узел <strong><a class="xref" href="3.5-views.html">3.5</a> Представления</strong>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../2-sql/2.4-dates.html">← 2.4 Даты и время</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/3.1.html">Решения задач</a> <a class="next" href="3.2-upsert-merge.html">3.2 Вставить или обновить →</a></nav>
+</body>
+</html>

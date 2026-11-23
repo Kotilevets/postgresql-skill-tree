@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 8.5 «Память и планировщик: work_mem, shared_buffers, стоимости» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.5-dba-tuning.html">← Глава 8.5 Память и планировщик</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-85-память-и-планировщик-work_mem-shared_buffers-стоимости">Решения к узлу 8.5 «Память и планировщик: work_mem, shared_buffers, стоимости»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава. <code>telemetry_flood</code> удалён
+в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>; <code>telemetry_archive</code> собран, вычищен, снабжён индексом по <code>battery_pct</code>
+и пережил обновление высот дрона 7 из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a> — полторы тысячи строк переписаны,
+файл вырос, карта видимости испорчена. Опыт <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a> и расширение <code>pg_buffercache</code>
+уборка <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#8510-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">8.5.10</a> уже убрала. Настройки сеанса глава вернула в умолчания:
+<code>work_mem</code> — 4 МБ, <code>random_page_cost</code> — 4, <code>effective_cache_size</code> — 4 ГБ;
+переопределений уровня сервера не осталось. Архив глава оставила для задачи 4;
+раздел «Уборка» в конце файла удаляет его вместе с таблицами задач.</p>
+<p>Настройки ниже меняются только на сеанс — <code>SET</code> и <code>RESET</code>. <code>ALTER SYSTEM</code>
+из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a> в решениях не встречается сознательно: правка уровня сервера
+переживает и сеанс, и перезапуск, и трогать её ради упражнения не стоит.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#8511-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.5.11</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: три лимита — один у сортировки и два у агрегата по группам: он
+собирает группы в хеш-таблице, и множитель <code>hash_mem_multiplier</code> положен ему
+так же, как хешу соединения.</p>
+<pre><code class="language-sql">EXPLAIN SELECT drone_id, count(*) AS readings
+FROM telemetry_archive
+GROUP BY drone_id
+ORDER BY readings DESC;</code></pre>
+<pre><code class="language-text">Sort  (cost=1021.28..1021.32 rows=16 width=12)
+  Sort Key: (count(*)) DESC
+  -&gt;  HashAggregate  (cost=1020.80..1020.96 rows=16 width=12)
+        Group Key: drone_id
+        -&gt;  Seq Scan on telemetry_archive  (cost=0.00..893.20 rows=25520 width=4)</code></pre>
+<p><code>HashAggregate</code> собирает группы по <code>drone_id</code> в хеш-таблице, и лимит у него
+тот же, что у узла <code>Hash</code> в разделе <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#853-%D1%85%D0%B5%D1%88-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-batches">8.5.3</a>: множитель получает всякая операция
+с хеш-таблицей, а не только соединение. Сортировка над ним упорядочивает
+готовые группы по <code>readings</code> и получает свой <code>work_mem</code>, а последовательное
+чтение архива памяти не просит. Худшая заявка при умолчаниях — три лимита:
+один на сортировку и два на хеш, как в подсчёте раздела <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>. Перечитать:
+раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: у <code>shared_buffers</code> — 16: его <code>setting</code> считает страницы по <code>8kB</code>,
+а не килобайты, и настоящие <code>128 MB</code> даёт только умножение на размер страницы.</p>
+<pre><code class="language-sql">SELECT name, setting, unit, setting::int / 1024 AS mb
+FROM pg_settings
+WHERE name IN ('work_mem', 'shared_buffers')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+----------------+---------+------+----+
+|      name      | setting | unit | mb |
++----------------+---------+------+----+
+| shared_buffers | 16384   | 8kB  | 16 |
+| work_mem       | 4096    | kB   |  4 |
++----------------+---------+------+----+</code></pre>
+<p>Колонка <code>unit</code> называет единицу, в которой записан <code>setting</code>, и у двух
+настроек памяти она разная: у <code>work_mem</code> — килобайт, у <code>shared_buffers</code> —
+страница. Деление на 1024 верно только для первой, а у кэша <code>setting</code> сначала
+умножают на размер страницы:</p>
+<pre><code class="language-sql">SELECT name, pg_size_pretty(setting::bigint * 8192) AS size
+FROM pg_settings
+WHERE name = 'shared_buffers';</code></pre>
+<pre><code class="language-text">+----------------+--------+
+|      name      |  size  |
++----------------+--------+
+| shared_buffers | 128 MB |
++----------------+--------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#851-%D0%BF%D1%8F%D1%82%D1%8C-%D0%BD%D0%B0%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BA-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.1</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: обход индекса; решает теперь стоимость запуска — первое число
+в скобках: у индекса она почти нулевая, а сортировке до первой строки нужно
+прочитать весь архив.</p>
+<pre><code class="language-sql">EXPLAIN SELECT reading_id, battery_pct
+FROM telemetry_archive
+ORDER BY battery_pct
+LIMIT 10;</code></pre>
+<pre><code class="language-text">Limit  (cost=0.29..1.48 rows=10 width=10)
+  -&gt;  Index Scan using telemetry_archive_battery_idx on telemetry_archive  (cost=0.29..3033.81 rows=25520 width=10)</code></pre>
+<p>Без <code>LIMIT</code> сервер сравнивает полные стоимости, и в разделе <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a> сортировка
+выигрывала. С <code>LIMIT</code> план стоит своей стоимости запуска и той доли
+остального, которая нужна на первые строки. У обхода индекса запуск почти
+бесплатен, а десять строк — крошечная доля полной стоимости: у <code>Limit</code> всего
+<code>cost=0.29..1.48</code>. Сортировке, чтобы отдать первую строку, надо прочитать
+весь архив, и её стоимость запуска почти равна полной. Оценка строк в плане
+выше, чем в разделе <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>: после обновления высот в разделе <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a> файл вырос,
+и сервер масштабирует статистику на новый размер. Перечитать: раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: порог — 4219 кБ: при <code>work_mem</code> 4218 кБ в плане <code>external merge</code>,
+при 4219 кБ — <code>quicksort</code>.</p>
+<p>Журнал пересобирается теми же двумя командами, что в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>. Приём
+из 8.2: соединение с <code>generate_series(1, 50)</code> множит на пятьдесят каждую
+запись телеметрии за последние сутки — 400 замеров 18 августа.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_flood AS
+SELECT t.*
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id;
+
+ANALYZE telemetry_flood;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS readings, pg_relation_size('telemetry_flood') AS bytes
+FROM telemetry_flood;</code></pre>
+<pre><code class="language-text">+----------+---------+
+| readings |  bytes  |
++----------+---------+
+|    20000 | 4194304 |
++----------+---------+</code></pre>
+<p>Таблица та же, что в главе: 20 000 строк и ровно 4 МБ на диске.</p>
+<p>Порог ищется подбором, и подсказка тут одна — строка <code>Sort Method</code> в плане.
+Сортировка на диске при 4218 кБ:</p>
+<pre><code class="language-sql">SET work_mem = '4218kB';
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM telemetry_flood
+ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=2140.77..2190.77 rows=20000 width=170) (actual time=5.242..6.136 rows=20000.00 loops=1)
+  Sort Key: battery_pct, telemetry_id
+  Sort Method: external merge  Disk: 3640kB
+  -&gt;  Seq Scan on telemetry_flood  (cost=0.00..712.00 rows=20000 width=170) (actual time=0.006..0.980 rows=20000.00 loops=1)
+Planning Time: 0.059 ms
+Execution Time: 6.838 ms</code></pre>
+<p>И сортировка в памяти при 4219 кБ — на один килобайт больше:</p>
+<pre><code class="language-sql">SET work_mem = '4219kB';
+
+EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT * FROM telemetry_flood
+ORDER BY battery_pct, telemetry_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=2140.77..2190.77 rows=20000 width=170) (actual time=3.450..3.939 rows=20000.00 loops=1)
+  Sort Key: battery_pct, telemetry_id
+  Sort Method: quicksort  Memory: 4219kB
+  -&gt;  Seq Scan on telemetry_flood  (cost=0.00..712.00 rows=20000 width=170) (actual time=0.007..0.895 rows=20000.00 loops=1)
+Planning Time: 0.127 ms
+Execution Time: 4.294 ms</code></pre>
+<pre><code class="language-sql">RESET work_mem;</code></pre>
+<p>Теперь самое поучительное. В главе при <code>work_mem = '64MB'</code> та же сортировка
+сообщила <code>Memory: 4519kB</code>, а здесь при пороговом лимите — <code>Memory: 4219kB</code>.
+Расход не постоянная величина: сортировка занимает тем больше, чем больше
+ей разрешено, и укладывается ровно в лимит, когда его начинает не хватать.
+Поэтому «4519 кБ из главы» порогом не является — он на триста килобайт выше
+настоящего.</p>
+<p>Где ошибаются: пытаются вычислить порог из <code>pg_relation_size</code>. Таблица
+занимает 4096 кБ, порог — 4219 кБ, а расход при щедром лимите — 4519 кБ;
+все три числа разные, и связь между ними не линейна. Порог узнаётся только
+подбором, и признак у него один — <code>Sort Method</code>.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: худшая заявка — «125 GB»; в каждом запросе два хеша берут 1024 МБ,
+сортировка — 256 МБ.</p>
+<p>Задача продолжает первую: журнал <code>telemetry_flood</code> пересобран в задаче 1,
+и без него запрос ниже не выполнится.</p>
+<p>Три операции с памятью в одном запросе: соединение журнала с самим собой
+даёт хеш, группировка по дрону — хеш-таблицу агрегата, упорядочение
+результата — сортировку.</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT a.drone_id, count(*) AS pairs
+FROM telemetry_flood AS a
+JOIN telemetry_flood AS b ON b.telemetry_id = a.telemetry_id
+GROUP BY a.drone_id
+ORDER BY count(*) DESC, a.drone_id;</code></pre>
+<pre><code class="language-text">Sort  (cost=17974.48..17974.52 rows=16 width=12) (actual time=89.569..89.572 rows=16.00 loops=1)
+  Sort Key: (count(*)) DESC, a.drone_id
+  Sort Method: quicksort  Memory: 25kB
+  -&gt;  HashAggregate  (cost=17974.00..17974.16 rows=16 width=12) (actual time=89.536..89.539 rows=16.00 loops=1)
+        Group Key: a.drone_id
+        Batches: 1  Memory Usage: 32kB
+        -&gt;  Hash Join  (cost=962.00..12974.00 rows=1000000 width=4) (actual time=2.224..39.429 rows=1000000.00 loops=1)
+              Hash Cond: (a.telemetry_id = b.telemetry_id)
+              -&gt;  Seq Scan on telemetry_flood a  (cost=0.00..712.00 rows=20000 width=12) (actual time=0.005..1.234 rows=20000.00 loops=1)
+              -&gt;  Hash  (cost=712.00..712.00 rows=20000 width=8) (actual time=2.202..2.203 rows=20000.00 loops=1)
+                    Buckets: 32768  Batches: 1  Memory Usage: 1038kB
+                    -&gt;  Seq Scan on telemetry_flood b  (cost=0.00..712.00 rows=20000 width=8) (actual time=0.002..1.077 rows=20000.00 loops=1)
+Planning Time: 0.099 ms
+Execution Time: 89.599 ms</code></pre>
+<p>В плане три узла, которым нужна память: <code>Sort</code>, <code>HashAggregate</code> и <code>Hash</code>.
+Первый живёт по <code>work_mem</code>, два хеша — по <code>work_mem × hash_mem_multiplier</code>,
+и множитель здесь тот же, что в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#853-%D1%85%D0%B5%D1%88-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-batches">8.5.3</a>:</p>
+<pre><code class="language-sql">SHOW hash_mem_multiplier;</code></pre>
+<pre><code class="language-text">+---------------------+
+| hash_mem_multiplier |
++---------------------+
+| 2                   |
++---------------------+</code></pre>
+<p>Худшая заявка считается умножением, как в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>:</p>
+<pre><code class="language-sql">SELECT 256 * 1             AS sort_mb,
+       256 * 2 * 2         AS hash_mb,
+       256 * 1 + 256 * 2 * 2 AS per_query_mb,
+       pg_size_pretty(((256 * 1 + 256 * 2 * 2) * 100)::bigint * 1024 * 1024)
+                           AS hundred_sessions;</code></pre>
+<pre><code class="language-text">+---------+---------+--------------+------------------+
+| sort_mb | hash_mb | per_query_mb | hundred_sessions |
++---------+---------+--------------+------------------+
+|     256 |    1024 |         1280 | 125 GB           |
++---------+---------+--------------+------------------+</code></pre>
+<p>Один такой запрос вправе занять 1280 МБ, сто одновременных — 125 ГБ.
+На машине, где <code>shared_buffers</code> = 128 МБ, это заявка в тысячу раз больше
+кэша, и обслужить её нечем.</p>
+<p>Три оговорки, без которых счёт превращается в пугалку. Во-первых, это
+<strong>потолок</strong>, а не прогноз: реально узлы заняли 25 кБ, 32 кБ и 1038 кБ —
+лимит не выделяется заранее, он лишь разрешает расти. Во-вторых, лимитов
+может оказаться больше трёх: параллельные рабочие процессы получают свой
+<code>work_mem</code> каждый. В-третьих, ошибка здесь несимметрична: заниженный
+<code>work_mem</code> стоит временных файлов, завышенный — падения сервера по нехватке
+памяти. Отсюда практика из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>: скромное значение глобально и <code>SET LOCAL</code>
+тому запросу, который действительно просит.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: первое обновление после контрольной точки кладёт в журнал 16 полных
+страниц — все 15 страниц таблицы и страницу карты видимости; второе — 0.</p>
+<p>Опыт тот же, что в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>, только таблица больше и обновляется целиком. Запас
+<code>fillfactor = 30</code> оставляет на каждой странице место под новые версии строк
+обоих обновлений, и они остаются на своих страницах (узел <a class="xref" href="../book/8-admin/8.2-vacuum-bloat.html">8.2</a>): иначе новые
+версии уезжали бы на новые страницы, и счёт смешал бы два явления. Таблица
+и её размер:</p>
+<pre><code class="language-sql">CREATE TABLE wal_wide (id integer, hits integer) WITH (fillfactor = 30);
+INSERT INTO wal_wide SELECT g, 0 FROM generate_series(1, 1000) AS g;
+VACUUM wal_wide;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows_total, pg_relation_size('wal_wide') / 8192 AS pages
+FROM wal_wide;</code></pre>
+<pre><code class="language-text">+------------+-------+
+| rows_total | pages |
++------------+-------+
+|       1000 |    15 |
++------------+-------+</code></pre>
+<p>Счётчик и отметки — как в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>; уборка главы их удалила, поэтому они
+заводятся заново. Каждое обновление трогает все 1000 строк:</p>
+<pre><code class="language-sql">CREATE TEMP TABLE wal_marks (n integer, step text,
+                             records bigint, fpi bigint, bytes numeric);
+INSERT INTO wal_marks
+SELECT 0, 'разогрев', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());
+
+CHECKPOINT;
+SELECT pg_stat_force_next_flush();
+INSERT INTO wal_marks
+SELECT 1, 'контрольная точка', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());
+UPDATE wal_wide SET hits = hits + 1;
+SELECT pg_stat_force_next_flush();
+INSERT INTO wal_marks
+SELECT 2, 'первое обновление', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());
+UPDATE wal_wide SET hits = hits + 1;
+SELECT pg_stat_force_next_flush();
+INSERT INTO wal_marks
+SELECT 3, 'второе обновление', wal_records, wal_fpi, wal_bytes
+FROM pg_stat_get_backend_wal(pg_backend_pid());</code></pre>
+<pre><code class="language-sql">SELECT step, fpi, bytes
+FROM (SELECT n, step,
+             fpi - lag(fpi) OVER (ORDER BY n) AS fpi,
+             bytes - lag(bytes) OVER (ORDER BY n) AS bytes
+      FROM wal_marks) AS d
+WHERE n &gt;= 2
+ORDER BY n;</code></pre>
+<pre><code class="language-text">+-------------------+-----+--------+
+|       step        | fpi | bytes  |
++-------------------+-----+--------+
+| первое обновление |  16 | 116195 |
+| второе обновление |   0 |  75878 |
++-------------------+-----+--------+</code></pre>
+<p>Шестнадцать — это 15 страниц таблицы и одна страница её карты видимости,
+которую очистка заполнила, а обновление сбросило. Каждая страница легла
+в журнал целиком ровно один раз, сколько бы строк на ней ни менялось: правило
+«первое изменение после точки» считает страницы, а не строки. Второе
+обновление тех же страниц полных образов не пишет, хотя изменило те же тысячу
+строк, — и журнала у него на треть меньше: разница и есть образы.</p>
+<p>Отсюда счёт для четвёртой жалобы тикета: после каждой контрольной точки первое
+касание каждой изменяемой страницы стоит её полного образа. Таблица, которую
+пишут без перерыва, при точках раз в несколько минут отдаёт журналу полную
+копию своих горячих страниц каждые несколько минут.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: при 3.72 ещё <code>Index Scan</code> по <code>archive_probe_battery_idx</code>, при 3.73 —
+<code>Sort</code>: порог — 3.73.</p>
+<p>Порог ищется на <strong>свежей копии архива</strong>, и вот почему. Обновление высот
+дрона 7 из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a> переписало все строки этого дрона — полторы тысячи.
+Семьсот из плана <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#857-%D0%BA%D1%8D%D1%88-%D0%BD%D0%B5-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D1%83">8.5.7</a> — это <code>Heap Fetches</code>, число походов в таблицу
+за видимостью после обновления, а не число переписанных строк. Файл вырос,
+а статистика в каталоге осталась прежней:</p>
+<pre><code class="language-sql">SELECT c.relpages                                        AS stat_pages,
+       c.reltuples::bigint                               AS stat_rows,
+       pg_relation_size('telemetry_archive') / 8192      AS real_pages,
+       (c.reltuples * (pg_relation_size('telemetry_archive') / 8192)
+        / c.relpages)::bigint                            AS scaled_rows
+FROM pg_class AS c
+WHERE c.relname = 'telemetry_archive';</code></pre>
+<pre><code class="language-text">+------------+-----------+------------+-------------+
+| stat_pages | stat_rows | real_pages | scaled_rows |
++------------+-----------+------------+-------------+
+|        600 |     24000 |        638 |       25520 |
++------------+-----------+------------+-------------+</code></pre>
+<p>Планировщик не берёт <code>reltuples</code> как есть: он масштабирует её на настоящий
+размер файла, и вместо 24 000 строк в плане теперь стоит 25 520. Стоимости
+уехали вместе с оценкой, и сравнивать их с планами из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a> уже нельзя. Сам
+ответ от этого не меняется: на самой <code>telemetry_archive</code> план переворачивается
+на том же <strong>3.73</strong>, расходятся только стоимости — копия нужна затем, чтобы
+стоимости можно было положить рядом с планами <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>. Соберём копию в том
+состоянии, в каком архив был в <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>, — из тех же 400 замеров 18 августа:</p>
+<pre><code class="language-sql">CREATE TABLE archive_probe AS
+SELECT row_number() OVER (ORDER BY t.telemetry_id, g.n) AS reading_id,
+       t.drone_id, t.recorded_at, t.battery_pct, t.altitude_m, t.metrics
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 60) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';</code></pre>
+<pre><code class="language-sql">VACUUM (ANALYZE) archive_probe;
+
+CREATE INDEX archive_probe_battery_idx ON archive_probe (battery_pct);</code></pre>
+<p>Двигаясь от 1.1 вверх, находим границу между 3.72 и 3.73. При 3.72 ещё
+индекс:</p>
+<pre><code class="language-sql">SET random_page_cost = 3.72;
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM archive_probe
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Index Scan using archive_probe_battery_idx on archive_probe  (cost=0.29..2666.53 rows=24000 width=10)</code></pre>
+<p>При 3.73 — уже сортировка:</p>
+<pre><code class="language-sql">SET random_page_cost = 3.73;
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM archive_probe
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Sort  (cost=2586.09..2646.09 rows=24000 width=10)
+  Sort Key: battery_pct
+  -&gt;  Seq Scan on archive_probe  (cost=0.00..840.00 rows=24000 width=10)</code></pre>
+<p>Интереснее то, что порог оказался не там, где ждали.
+Сортировка стоит 2646.09 полной стоимости, а обход индекса при 3.72 —
+уже 2666.53, то есть <strong>дороже</strong>, и всё-таки выбран он. Посмотрим, сколько
+стоил бы индекс при 3.73; чтобы сортировка не мешала, временно запретим
+её — приём из узла <a class="xref" href="../book/4-tx/4.3-indexes-explain.html">4.3</a>, только для другого узла плана:</p>
+<pre><code class="language-sql">SET enable_sort = off;
+
+EXPLAIN SELECT reading_id, battery_pct
+FROM archive_probe
+ORDER BY battery_pct;</code></pre>
+<pre><code class="language-text">Index Scan using archive_probe_battery_idx on archive_probe  (cost=0.29..2672.71 rows=24000 width=10)</code></pre>
+<p>Три числа рядом объясняют всё:</p>
+<pre><code class="language-sql">SELECT 2646.09                  AS sort_total,
+       round(2646.09 * 1.01, 2) AS fuzz_limit,
+       2666.53                  AS index_at_3_72,
+       2672.71                  AS index_at_3_73;</code></pre>
+<pre><code class="language-text">+------------+------------+---------------+---------------+
+| sort_total | fuzz_limit | index_at_3_72 | index_at_3_73 |
++------------+------------+---------------+---------------+
+|    2646.09 |    2672.55 |       2666.53 |       2672.71 |
++------------+------------+---------------+---------------+</code></pre>
+<p>Планировщик считает планы, различающиеся по полной стоимости меньше чем
+на процент, равными по цене, а при равенстве предпочитает тот, что начинает
+выдавать строки раньше. У индекса стоимость запуска 0.29, у сортировки —
+2586.09: она обязана прочитать и упорядочить всё, прежде чем отдать первую
+строку. Пока 2666.53 не вышло за 2672.55, индекс выигрывает по запуску;
+2672.71 за границу вышло — и выигрыш кончился.</p>
+<pre><code class="language-sql">RESET enable_sort;
+RESET random_page_cost;</code></pre>
+<p>Практический вывод для администратора: у переключения планов нет чёткой
+черты, у него есть полоса шириной в процент стоимости, внутри которой
+решает стоимость запуска. Отсюда и знакомое «поменял настройку на сотую,
+а план прыгнул» — прыгает он именно на краю этой полосы.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: первая жалоба — <code>work_mem</code>, вторая — <code>shared_buffers</code>, третья —
+<code>random_page_cost</code> с <code>effective_cache_size</code>, четвёртая — <code>max_wal_size</code>; без
+перезапуска меняются все, кроме кэша: у «shared_buffers» — «postmaster»,
+у «max_wal_size» — «sighup».</p>
+<p><strong>Жалоба 1 — «в планах появилась строка про external merge».</strong>
+Отвечает <code>work_mem</code>: он ограничивает память <strong>одной операции одного
+запроса</strong>, а не запроса и не сеанса (<a class="xref" href="../book/8-admin/8.5-dba-tuning.html#852-work_mem-%D1%81%D0%BE%D1%80%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA%D0%B5-%D0%B8-%D0%B2-%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D0%B8">8.5.2</a>, <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#854-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-work_mem--%D0%BD%D0%B5-%D1%87%D0%B5%D0%BC-%D0%B1%D0%BE%D0%BB%D1%8C%D1%88%D0%B5-%D1%82%D0%B5%D0%BC-%D0%BB%D1%83%D1%87%D1%88%D0%B5">8.5.4</a>). Доказательство —
+план того самого ночного отчёта с <code>EXPLAIN (ANALYZE)</code>: строка
+<code>Sort Method</code> показывает <code>external merge  Disk: …</code> вместо
+<code>quicksort  Memory: …</code>, и это буквально имя проблемы. Почему днём того же
+не видно, тоже видно в плане: у дневного запроса меньше строк, лимит один
+и тот же. Что менять: не глобальный <code>work_mem</code>, а <code>SET LOCAL work_mem</code>
+в транзакции ночного отчёта — задача 2 показала, во что обходится
+щедрость глобальная. Порог подбирается как в задаче 1, по <code>Sort Method</code>,
+и берётся с запасом: расход зависит от объёма данных, а он растёт.</p>
+<p><strong>Жалоба 2 — «первый отчёт утром идёт заметно дольше, чем через минуту».</strong>
+Отвечает <code>shared_buffers</code> — общий кэш страниц сервера (<a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>).
+Доказательство — тот же отчёт с <code>EXPLAIN (ANALYZE)</code> два раза подряд:
+у первого запуска в строках <code>Buffers</code> стоит <code>shared read</code>, у второго —
+<code>shared hit</code>, как в опыте с вытеснением из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a>. Разница во времени — это
+разница между диском и памятью, а не между запросами: кэш общий и конечный,
+за ночь его занимают страницы других работ, и утром отчёт первым читает свои
+страницы с диска. Что менять: сперва — ничего, первое чтение после
+вытеснения — нормальная работа кэша, а не авария. Если медленный первый
+запуск недопустим, <code>shared_buffers</code> можно поднять, но это решение
+с перезапуском сервера и с оглядкой на ориентир из <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#855-shared_buffers-%D0%BA%D1%8D%D1%88-%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86">8.5.5</a> — четверть памяти
+машины: кэш сверх неё отнимает память у файлового кэша системы, и те же
+страницы хранятся дважды. Помогло ли, покажет доля попаданий в кэш — её
+считает узел <a class="xref" href="../book/8-admin/8.7-dba-monitoring.html">8.7</a>.</p>
+<p><strong>Жалоба 3 — «сервер на SSD сортирует там, где есть индекс».</strong>
+Отвечает <code>random_page_cost</code> в паре с <code>effective_cache_size</code> (<a class="xref" href="../book/8-admin/8.5-dba-tuning.html#856-%D0%BF%D0%BE%D0%B4%D1%81%D0%BA%D0%B0%D0%B7%D0%BA%D0%B8-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D1%83-random_page_cost-%D0%B8-effective_cache_size">8.5.6</a>).
+Доказательство — <code>EXPLAIN</code> того самого запроса: <code>Sort</code> над <code>Seq Scan</code>
+вместо <code>Index Scan</code>, а после <code>SET random_page_cost = 1.1</code> в том же сеансе
+план переворачивается. Что менять: <code>random_page_cost</code> для SSD — около 1.1,
+<code>effective_cache_size</code> — 50–75 % памяти машины. Обе настройки — только
+подсказки: память ни одна не выделяет, зато планы меняют у всех запросов
+разом. Поэтому новое значение проверяют не только на запросе, ради которого
+его меняли, но и на тех, что работали хорошо: задача 4 показала, что план
+прыгает на краю полосы шириной в процент стоимости, и прыгнуть может
+не только тот, которого ждали.</p>
+<p><strong>Жалоба 4 — «запись проседает, в журнале — checkpoints are occurring too
+frequently».</strong> Отвечает <code>max_wal_size</code> в паре с <code>checkpoint_timeout</code> (<a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>):
+журнал между точками дорастает до порога раньше, чем проходит
+<code>checkpoint_timeout</code>, и точки идут по объёму, а не по времени. Доказательство —
+журнал сервера: при <code>log_checkpoints = on</code> там строки
+<code>checkpoint starting: wal</code>; счётчик <code>num_requested</code> в <code>pg_stat_checkpointer</code>
+растёт быстрее <code>num_timed</code>, только помнить, что он считает и <code>CHECKPOINT</code>, и
+удаления баз. Что менять: поднять <code>max_wal_size</code>, чтобы точки шли по времени, —
+через <code>ALTER SYSTEM</code> и <code>pg_reload_conf()</code>, без перезапуска; <code>full_page_writes</code>
+не трогать. После каждой точки каждая изменяемая страница идёт в журнал целиком
+(<a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>, задача 3), так что реже точки — меньше журнала и ровнее запись.</p>
+<p>Итоговая сводка настроек, о которых идёт речь, — одним запросом:</p>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name IN ('work_mem', 'hash_mem_multiplier', 'shared_buffers',
+               'random_page_cost', 'effective_cache_size', 'max_wal_size')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+----------------------+---------+------+------------+
+|         name         | setting | unit |  context   |
++----------------------+---------+------+------------+
+| effective_cache_size | 524288  | 8kB  | user       |
+| hash_mem_multiplier  | 2       |      | user       |
+| max_wal_size         | 1024    | MB   | sighup     |
+| random_page_cost     | 4       |      | user       |
+| shared_buffers       | 16384   | 8kB  | postmaster |
+| work_mem             | 4096    | kB   | user       |
++----------------------+---------+------+------------+</code></pre>
+<p>Колонка <code>context</code> заодно отвечает на вопрос «где это менять»: <code>user</code> —
+из сеанса, прямо сейчас, а точечно — через <code>SET LOCAL</code> одной транзакции;
+<code>sighup</code> — в конфигурации сервера, без перезапуска; <code>postmaster</code> — только
+в конфигурации и с перезапуском сервера. Первая, третья и четвёртая жалобы
+закрываются без остановки, вторая — если до размера кэша всё же дойдёт — только
+с ней.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Глава оставила в базе архив <code>telemetry_archive</code>, задачи добавили журнал
+<code>telemetry_flood</code> (задача 1), таблицу <code>wal_wide</code> с временной <code>wal_marks</code> (задача 3)
+и копию архива <code>archive_probe</code> (задача 4). Удаляем всё. Индексы уходят вместе со
+своими таблицами; таблицы друг на друга не ссылаются, так что порядок их
+удаления свободный. <code>IF EXISTS</code> пропускает то, чего нет, поэтому блок безопасен
+и при повторе, и после любой одной задачи. Если задачи вы не решаете, выполните
+её сразу после главы.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS wal_marks;
+DROP TABLE IF EXISTS wal_wide;
+DROP TABLE IF EXISTS archive_probe;
+DROP TABLE IF EXISTS telemetry_flood;
+DROP TABLE IF EXISTS telemetry_archive;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.5-dba-tuning.html">← Глава 8.5 Память и планировщик</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

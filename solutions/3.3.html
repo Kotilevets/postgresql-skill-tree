@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 3.3 «Структура: CREATE, ALTER, TRUNCATE» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/3-write/3.3-ddl.html">← Глава 3.3 Структура</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-33-структура-create-alter-truncate">Решения к узлу 3.3 «Структура: CREATE, ALTER, TRUNCATE»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава. Из объектов главы
+в ней осталась только <code>price_import</code> (пустая после <code>TRUNCATE</code>) — на ней
+построены задачи 8 и 9; <code>hub_revenue_empty</code> удалена в разделе <a class="xref" href="../book/3-write/3.3-ddl.html#336-drop-table">3.3.6</a>,
+а <code>hub_revenue_snapshot</code> и схему <code>staging</code> убрал раздел <a class="xref" href="../book/3-write/3.3-ddl.html#338-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.3.8</a> «Уборка».
+Каталог и заказы не тронуты — все <code>TRUNCATE</code> над ними в разборе ошибок
+закончились ошибкой. Таблицы и схему, которые создают задачи, и саму
+<code>price_import</code> удаляет раздел «Уборка» в конце файла. Задачи 2 и 5 работают
+с таблицей <code>client_import</code> из задачи 1 (пятая — уже с колонками после второй),
+задача 4 — со снимком задачи 3, остальные берутся отдельно.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/3-write/3.3-ddl.html#339-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.3.9</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 1 строка; у <code>public</code> — 16.</p>
+<pre><code class="language-sql">SELECT table_schema, count(*) AS tables_cnt
+FROM information_schema.tables
+WHERE table_schema IN ('public', 'staging')
+GROUP BY table_schema
+ORDER BY table_schema;</code></pre>
+<pre><code class="language-text">+--------------+------------+
+| table_schema | tables_cnt |
++--------------+------------+
+| public       |         16 |
++--------------+------------+</code></pre>
+<p>Схему <code>staging</code> вместе с её таблицей удалила уборка главы, а группировка строит
+группы только из найденных строк: схемы, где не нашлось ни одной таблицы, в
+выдаче нет вовсе, и нуля для неё никто не напишет. В <code>public</code> лежат таблицы
+«Меридиана» и <code>price_import</code>, которую глава оставила для задач. Перечитать:
+раздел <a class="xref" href="../book/3-write/3.3-ddl.html#338-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.3.8</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: код <code>42703</code>: колонку <code>source</code> в разделе <a class="xref" href="../book/3-write/3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a> переименовали, и старого
+имени сервер больше не знает.</p>
+<pre><code class="language-sql">SELECT article, source FROM price_import;</code></pre>
+<pre><code class="language-text">ERROR:  42703: column "source" does not exist</code></pre>
+<p><code>RENAME COLUMN</code> меняет имя в описании таблицы, и прежнего имени у колонки не
+остаётся: запросы, которые читают её по-старому, ломаются все разом. В отчёте
+колонку называют новым именем, <code>supplier_code</code>. Поэтому переименование колонки,
+которую читают чужие запросы, — изменение, о котором договариваются заранее, а
+не правка ради красоты. Перечитать: раздел <a class="xref" href="../book/3-write/3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: 1 строка; <code>orders_cnt</code> = 0, <code>revenue</code> пуст.</p>
+<pre><code class="language-sql">SELECT count(*) AS orders_cnt, sum(o.total_amount) AS revenue
+FROM orders AS o
+WHERE false;</code></pre>
+<pre><code class="language-text">+------------+---------+
+| orders_cnt | revenue |
++------------+---------+
+|          0 |         |
++------------+---------+</code></pre>
+<p>Агрегат без <code>GROUP BY</code> сводит весь набор в одну строку, даже когда условию не
+удовлетворила ни одна строка: <code>count</code> даёт ноль, <code>sum</code> — пустоту. С <code>GROUP BY</code>
+из пустого набора не выходит ни одной группы, а значит, и ни одной строки.
+Пустая копия структуры из раздела <a class="xref" href="../book/3-write/3.3-ddl.html#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a> держится именно на <code>GROUP BY</code>: без него
+копия из одних агрегатов получила бы одну строку с нулём. Перечитать: узел <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>,
+раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#142-sum-avg-min-max">1.4.2</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: 5 строк — по колонке на каждое поле задачи; у <code>registration_date</code> —
+«timestamp with time zone».</p>
+<p>Промежуточная таблица описывается так же, как <code>price_import</code> в разделе <a class="xref" href="../book/3-write/3.3-ddl.html#331-create-table">3.3.1</a>:
+только колонки и типы, без ограничений — сырые данные принимают как есть.
+Имена берём по соглашениям базы: внешний идентификатор — <code>external_ref</code>, как
+в <code>clients</code>; почта и город — <code>text</code>; дата регистрации — <code>timestamptz</code>.
+Колонка с датой называется <code>registration_date</code>, как велит задача, —
+переименовывать её предстоит в задаче 2. Что получилось, проверяем через
+<code>information_schema.columns</code> — сестру <code>information_schema.tables</code> из главы.</p>
+<pre><code class="language-sql">CREATE TABLE client_import (
+    external_ref      text,
+    display_name      text,
+    email             text,
+    city              text,
+    registration_date timestamptz
+);
+
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'client_import'
+ORDER BY ordinal_position;</code></pre>
+<pre><code class="language-text">+-------------------+--------------------------+
+|    column_name    |        data_type         |
++-------------------+--------------------------+
+| external_ref      | text                     |
+| display_name      | text                     |
+| email             | text                     |
+| city              | text                     |
+| registration_date | timestamp with time zone |
++-------------------+--------------------------+</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: 6 строк; у <code>registered_at</code> — «timestamp with time zone», а <code>import_batch</code>
+добавилась в конец списка.</p>
+<p>Задача продолжает первую: таблица <code>client_import</code> создана в задаче 1, и без
+неё обе команды ниже не выполнятся. Две формы <code>ALTER TABLE</code> из таблицы
+раздела <a class="xref" href="../book/3-write/3.3-ddl.html#332-alter-table-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">3.3.2</a>: <code>ADD COLUMN</code> и <code>RENAME COLUMN</code>. Новая колонка встаёт в конец
+списка, а переименованная остаётся на своём месте — порядок колонок
+<code>ALTER TABLE</code> не меняет.</p>
+<pre><code class="language-sql">ALTER TABLE client_import ADD COLUMN import_batch text;
+ALTER TABLE client_import RENAME COLUMN registration_date TO registered_at;
+
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'client_import'
+ORDER BY ordinal_position;</code></pre>
+<pre><code class="language-text">+---------------+--------------------------+
+|  column_name  |        data_type         |
++---------------+--------------------------+
+| external_ref  | text                     |
+| display_name  | text                     |
+| email         | text                     |
+| city          | text                     |
+| registered_at | timestamp with time zone |
+| import_batch  | text                     |
++---------------+--------------------------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: снимок с датой 2026-08-31; описание его колонок — 11 строк, десять из
+каталога и <code>snapshot_date</code>, и ни одного правила каталога в нём нет.</p>
+<p><code>CREATE TABLE AS</code> из раздела <a class="xref" href="../book/3-write/3.3-ddl.html#333-create-table-as-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%B8%D0%B7-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0">3.3.3</a>. «Все поля нейромодулей» — это <code>m.*</code>,
+а дата снимка — константа, добавленная в список <code>SELECT</code> под своим именем:
+сервер выведет для неё тип <code>date</code>. Дату задаём явно, а не через «сегодня»:
+снимок «на 31 августа» обязан называть эту дату сам, иначе при повторном
+запуске в другой день он станет другим снимком.</p>
+<pre><code class="language-sql">CREATE TABLE catalog_snapshot_202608 AS
+SELECT m.*, DATE '2026-08-31' AS snapshot_date
+FROM neuromodules AS m;
+
+SELECT count(*) AS rows_cnt, min(snapshot_date) AS snapshot_date
+FROM catalog_snapshot_202608;</code></pre>
+<pre><code class="language-text">+----------+---------------+
+| rows_cnt | snapshot_date |
++----------+---------------+
+|       24 | 2026-08-31    |
++----------+---------------+</code></pre>
+<p>Структура снимка — колонки каталога и <code>snapshot_date</code> в конце. Посмотрим
+заодно, что стоит за этими колонками:</p>
+<pre><code class="language-sql">SELECT column_name, data_type, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_name = 'catalog_snapshot_202608'
+ORDER BY ordinal_position;</code></pre>
+<pre><code class="language-text">+---------------+-----------+-------------+----------------+
+|  column_name  | data_type | is_nullable | column_default |
++---------------+-----------+-------------+----------------+
+| module_id     | integer   | YES         |                |
+| category_id   | integer   | YES         |                |
+| article       | text      | YES         |                |
+| title         | text      | YES         |                |
+| generation    | smallint  | YES         |                |
+| price         | numeric   | YES         |                |
+| power_draw_wt | numeric   | YES         |                |
+| stock_qty     | integer   | YES         |                |
+| is_certified  | boolean   | YES         |                |
+| released_at   | date      | YES         |                |
+| snapshot_date | date      | YES         |                |
++---------------+-----------+-------------+----------------+</code></pre>
+<p>Типы перенеслись целиком. Для простой ссылки на колонку — а <code>m.*</code> именно
+такая ссылка — сервер берёт тип вместе с точностью, и <code>price</code> в снимке
+остался <code>numeric(12,2)</code>. В выводе этого не разглядеть: <code>data_type</code> печатает
+только имя типа, и то же <code>numeric</code> стоит в этой колонке для самой
+<code>neuromodules</code>. Точность пропала бы у вычисляемого выражения: <code>price * 1.1</code>
+дало бы <code>numeric</code> без ограничений.</p>
+<p>А вот правила таблицы <code>CREATE TABLE AS</code> не переносит вовсе. В снимке все
+колонки допускают <code>NULL</code>, значений по умолчанию нет, автонумерация
+<code>module_id</code> не унаследована, и ни одно правило каталога в копию не попало.
+Снимок — копия данных, а не копия таблицы; чем задаются такие правила,
+разбирает узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у <code>catalog_snapshot_202608</code> — «archive»: снимок переехал в новую схему.</p>
+<p>Схема создаётся как в разделе <a class="xref" href="../book/3-write/3.3-ddl.html#334-%D1%81%D1%85%D0%B5%D0%BC%D1%8B-%D0%BD%D0%B0%D0%B2%D0%B5%D0%B4%D0%B5%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BA%D0%B0">3.3.4</a>, а перенос — ещё одна форма
+<code>ALTER TABLE</code>: <code>SET SCHEMA</code> меняет только принадлежность таблицы, данные
+не переписываются. После переноса короткое имя <code>catalog_snapshot_202608</code>
+перестаёт находиться: <code>archive</code> нет в <code>search_path</code>, и обращаться к снимку
+нужно полным именем.</p>
+<pre><code class="language-sql">CREATE SCHEMA archive;
+ALTER TABLE catalog_snapshot_202608 SET SCHEMA archive;
+
+SELECT table_schema, table_name
+FROM information_schema.tables
+WHERE table_name = 'catalog_snapshot_202608';</code></pre>
+<pre><code class="language-text">+--------------+-------------------------+
+| table_schema |       table_name        |
++--------------+-------------------------+
+| archive      | catalog_snapshot_202608 |
++--------------+-------------------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows_cnt FROM archive.catalog_snapshot_202608;</code></pre>
+<pre><code class="language-text">+----------+
+| rows_cnt |
++----------+
+|       24 |
++----------+</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: <code>DELETE</code> вернул 2 строки, после <code>TRUNCATE</code> осталось 0; в сервисе загрузки
+остаётся <code>TRUNCATE</code>: таблицу опустошают целиком, и время не зависит от размера
+прошлого файла.</p>
+<p>Задача продолжает предыдущие: таблица <code>client_import</code> создана в задаче 1,
+а колонка <code>registered_at</code> переименована в задаче 2 — без них вставки ниже
+не выполнятся. Чтобы очистка была видна, сначала кладём в <code>client_import</code>
+две строки. Первый способ — <code>DELETE</code> из узла <a class="xref" href="../book/3-write/3.1-dml.html">3.1</a>: он проходит по строкам и
+умеет возвращать удалённое через <code>RETURNING</code>. Второй — <code>TRUNCATE</code> из раздела
+<a class="xref" href="../book/3-write/3.3-ddl.html#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a>: он отбрасывает файлы таблицы целиком и ничего не возвращает, поэтому
+итог проверяем отдельным <code>SELECT</code>.</p>
+<pre><code class="language-sql">INSERT INTO client_import (external_ref, display_name, email, city, registered_at) VALUES
+    ('EXT-001', 'Пробный клиент 1', 'one@example.org', 'Казань', TIMESTAMPTZ '2026-08-25 10:00:00+03'),
+    ('EXT-002', 'Пробный клиент 2', 'two@example.org', 'Пермь',  TIMESTAMPTZ '2026-08-25 10:01:00+03');
+
+DELETE FROM client_import RETURNING external_ref;</code></pre>
+<pre><code class="language-text">+--------------+
+| external_ref |
++--------------+
+| EXT-001      |
+| EXT-002      |
++--------------+</code></pre>
+<pre><code class="language-sql">INSERT INTO client_import (external_ref, display_name, email, city, registered_at) VALUES
+    ('EXT-001', 'Пробный клиент 1', 'one@example.org', 'Казань', TIMESTAMPTZ '2026-08-25 10:00:00+03');
+
+TRUNCATE client_import;
+
+SELECT count(*) AS rows_left FROM client_import;</code></pre>
+<pre><code class="language-text">+-----------+
+| rows_left |
++-----------+
+|         0 |
++-----------+</code></pre>
+<p>В сервисе загрузки остаётся <code>TRUNCATE</code>. Промежуточную таблицу перед каждой
+загрузкой опустошают целиком, условие не нужно, а время <code>TRUNCATE</code> не зависит
+от размера прошлого файла — на сотнях тысяч строк это и есть разница
+между секундами и мгновением. <code>DELETE</code> понадобился бы, если бы из таблицы
+удаляли часть строк, например только один <code>import_batch</code>.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: код <code>0A000</code>; подсказка называет одну таблицу — каталог нейромодулей, а за
+ним по цепочке стоят ещё позиции заказов.</p>
+<p>Та же ситуация, что с <code>orders</code> в разборе ошибок: на <code>module_categories</code>
+ссылается <code>neuromodules</code> через <code>category_id</code>. Код <code>0A000</code>, в <code>DETAIL</code> названа
+одна таблица — <code>neuromodules</code>. Ссылка <code>module_categories</code> на саму себя
+(<code>parent_category_id</code>) в подсказке не упомянута: таблица и так входит
+в команду, а ссылки внутри очищаемого набора <code>TRUNCATE</code> не мешают.</p>
+<pre><code class="language-sql">TRUNCATE module_categories;</code></pre>
+<pre><code class="language-text">ERROR:  0A000: cannot truncate a table referenced in a foreign key constraint
+DETAIL:  Table "neuromodules" references "module_categories".
+HINT:  Truncate table "neuromodules" at the same time, or use TRUNCATE ... CASCADE.</code></pre>
+<p>Как и в главе, подсказка называет только первую зависимость. Если последовать
+ей и написать <code>TRUNCATE module_categories, neuromodules</code>, сервер откажет снова
+с тем же кодом <code>0A000</code>, но в <code>DETAIL</code> теперь будет <code>order_items</code> — позиции
+заказов ссылаются на нейромодули. Полная цепочка:
+<code>module_categories</code> → <code>neuromodules</code> → <code>order_items</code>. Очистить категории
+означает очистить и каталог, и позиции всех заказов — именно от этого сервер
+и защищает.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: ошибки не будет, только уведомление, и <code>orders</code> останется прежней — 8
+строк в описании колонок, колонки <code>x</code> среди них нет.</p>
+<p>Ошибки не будет: <code>IF NOT EXISTS</code> превращает конфликт имён в предупреждение
+<code>NOTICE: relation "orders" already exists, skipping</code>, и команда завершается
+успешно. Опасность в том, что сервер не сравнивает структуры: <code>orders</code>
+осталась той, какой была, — восемь колонок, ни одной <code>x</code>, все 439 заказов
+на месте. Скрипт, который «создал» таблицу, пойдёт дальше и упадёт
+на первой же вставке в колонку <code>x</code> — или, хуже, не упадёт, а будет писать
+не туда, куда рассчитывал автор.</p>
+<pre><code class="language-sql">CREATE TABLE IF NOT EXISTS orders (x integer);
+
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'orders'
+ORDER BY ordinal_position;</code></pre>
+<pre><code class="language-text">+--------------+--------------------------+
+| column_name  |        data_type         |
++--------------+--------------------------+
+| order_id     | integer                  |
+| client_id    | integer                  |
+| hub_id       | integer                  |
+| status       | USER-DEFINED             |
+| total_amount | numeric                  |
+| promo_code   | text                     |
+| placed_at    | timestamp with time zone |
+| updated_at   | timestamp with time zone |
++--------------+--------------------------+</code></pre>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: проверка отсеяла 2 строки — <code>NM-2002</code> с ценой 0 и <code>NM-9999</code>, которого нет
+в каталоге; <code>MERGE</code> перенёс цены: у <code>NM-1002</code> — 51 900,00,
+у <code>NM-6001</code> — 18 900,00; применёнными в <code>is_applied</code> отмечены только они.</p>
+<p>Сначала файл ложится в промежуточную таблицу как есть: правил у неё нет, и мусор
+она примет вместе с хорошими строками (раздел <a class="xref" href="../book/3-write/3.3-ddl.html#331-create-table">3.3.1</a>).</p>
+<pre><code class="language-sql">INSERT INTO price_import (article, new_price, supplier_code, loaded_at) VALUES
+    ('NM-1002', 51900.00, 'supplier-a', TIMESTAMPTZ '2026-08-26 09:00:00+03'),
+    ('NM-2002',     0.00, 'supplier-a', TIMESTAMPTZ '2026-08-26 09:00:00+03'),
+    ('NM-6001', 18900.00, 'supplier-a', TIMESTAMPTZ '2026-08-26 09:00:00+03'),
+    ('NM-9999', 61000.00, 'supplier-a', TIMESTAMPTZ '2026-08-26 09:00:00+03');</code></pre>
+<p>Проверка ищет строки, которые переносить нельзя: артикула нет в каталоге или
+цена не больше нуля. Артикул без пары находит внешнее соединение из узла <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a> — у
+такой строки цена каталога пуста:</p>
+<pre><code class="language-sql">SELECT p.article, p.new_price, n.price AS catalog_price
+FROM price_import AS p
+LEFT JOIN neuromodules AS n ON n.article = p.article
+WHERE n.article IS NULL OR p.new_price &lt;= 0
+ORDER BY p.article;</code></pre>
+<pre><code class="language-text">+---------+-----------+---------------+
+| article | new_price | catalog_price |
++---------+-----------+---------------+
+| NM-2002 |      0.00 |     268000.00 |
+| NM-9999 |  61000.00 |               |
++---------+-----------+---------------+</code></pre>
+<p>Перенос — <code>MERGE</code> из раздела <a class="xref" href="../book/3-write/3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a> с одной веткой <code>WHEN MATCHED</code>, и условия
+проверки встают в саму команду: артикул без пары не попадёт в каталог, потому
+что ветки вставки нет, а нулевую цену отсекает <code>AND</code>. Команда выполняется
+целиком или никак (раздел <a class="xref" href="../book/3-write/3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a>), так что сбой посреди файла каталог наполовину
+не обновит. <code>INSERT … ON CONFLICT</code> здесь не годится: обязательных колонок
+каталога в <code>price_import</code> нет, и вставка упала бы с кодом <code>23502</code> раньше, чем
+сервер стал бы искать конфликт.</p>
+<pre><code class="language-sql">MERGE INTO neuromodules AS n
+USING price_import AS p
+ON n.article = p.article
+WHEN MATCHED AND p.new_price &gt; 0 THEN
+    UPDATE SET price = p.new_price
+RETURNING n.article, old.price AS было, new.price AS стало;</code></pre>
+<pre><code class="language-text">+---------+----------+----------+
+| article |   было   |  стало   |
++---------+----------+----------+
+| NM-1002 | 52400.00 | 51900.00 |
+| NM-6001 | 19900.00 | 18900.00 |
++---------+----------+----------+</code></pre>
+<p>Отметка — второй <code>MERGE</code>, теперь в <code>price_import</code>: строка применена, если её
+цена стоит в каталоге; строке без такой пары ветка <code>BY SOURCE</code> ставит <code>false</code>.
+Отметка сверяет таблицы, а не помнит, что сделал перенос, поэтому её можно
+повторить и после сбоя между двумя командами.</p>
+<pre><code class="language-sql">MERGE INTO price_import AS p
+USING neuromodules AS n
+ON n.article = p.article AND n.price = p.new_price
+WHEN MATCHED THEN
+    UPDATE SET is_applied = true
+WHEN NOT MATCHED BY SOURCE THEN
+    UPDATE SET is_applied = false;
+
+SELECT article, new_price, is_applied FROM price_import ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+-----------+------------+
+| article | new_price | is_applied |
++---------+-----------+------------+
+| NM-1002 |  51900.00 | t          |
+| NM-2002 |      0.00 | f          |
+| NM-6001 |  18900.00 | t          |
+| NM-9999 |  61000.00 | f          |
++---------+-----------+------------+</code></pre>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: <code>TRUNCATE</code> оставляет старую структуру — 5 строк в описании колонок, и
+вставка нового формата получает код <code>42703</code>; <code>DROP TABLE IF EXISTS</code> и новый
+<code>CREATE TABLE</code> дают 4 строки — ровно колонки выгрузки.</p>
+<p>Скрипт обязан привести базу к известному состоянию — что бы в ней ни лежало
+с прошлой ночи. Инструментов очистки в узле два, и выбирает между ними не
+привычка, а то, что именно изменилось: не набор строк, а набор колонок.</p>
+<p>Привычный для промежуточной таблицы <code>TRUNCATE</code> из раздела <a class="xref" href="../book/3-write/3.3-ddl.html#335-truncate-%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%B0%D1%8F-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B0">3.3.5</a> опустошает
+её мгновенно. Посмотрим, что после него остаётся в базе.</p>
+<pre><code class="language-sql">TRUNCATE price_import;
+
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'price_import'
+ORDER BY ordinal_position;</code></pre>
+<pre><code class="language-text">+---------------+--------------------------+
+|  column_name  |        data_type         |
++---------------+--------------------------+
+| article       | text                     |
+| new_price     | numeric                  |
+| supplier_code | text                     |
+| loaded_at     | timestamp with time zone |
+| is_applied    | boolean                  |
++---------------+--------------------------+</code></pre>
+<p>Таблица пуста — колонки у неё прежние: <code>supplier_code</code>, <code>loaded_at</code> и
+<code>is_applied</code> из старого формата на месте, а <code>currency</code> и <code>exported_at</code> нет
+вовсе. <code>TRUNCATE</code> работает со строками и структуру таблицы не трогает —
+ровно как <code>DELETE</code>. Загрузка нового файла упадёт на первой же строке:</p>
+<pre><code class="language-sql">INSERT INTO price_import (article, new_price, currency, exported_at)
+VALUES ('NM-1001', 41500.00, 'RUB', TIMESTAMPTZ '2026-09-01 03:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  42703: column "currency" of relation "price_import" does not exist
+LINE 1: INSERT INTO price_import (article, new_price, currency, expo...
+                                                      ^</code></pre>
+<p>Знакомый код <code>42703</code>: колонки <code>currency</code> в таблице нет. Значит, убирать надо
+не строки, а саму таблицу — это <code>DROP TABLE</code> из раздела <a class="xref" href="../book/3-write/3.3-ddl.html#336-drop-table">3.3.6</a>. Форма
+<code>IF EXISTS</code> здесь не украшение, а часть требования «из любого состояния»:
+в первую ночь таблицы в базе ещё нет, и голый <code>DROP TABLE price_import</code>
+остановил бы скрипт ошибкой <code>42P01</code> из разбора ошибок.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS price_import;
+
+CREATE TABLE price_import (
+    article     text,
+    new_price   numeric(12,2),
+    currency    text,
+    exported_at timestamptz
+);
+
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'price_import'
+ORDER BY ordinal_position;</code></pre>
+<pre><code class="language-text">+-------------+--------------------------+
+| column_name |        data_type         |
++-------------+--------------------------+
+| article     | text                     |
+| new_price   | numeric                  |
+| currency    | text                     |
+| exported_at | timestamp with time zone |
++-------------+--------------------------+</code></pre>
+<p>Две команды — и база в известном состоянии, чем бы она ни была до них:
+таблица любого прошлого формата удалена вместе с содержимым, новая создана
+ровно под выгрузку. Запуск не зависит от того, чем закончился предыдущий.</p>
+<p>Где обычно ошибаются. Первое — берут <code>TRUNCATE</code>, потому что «таблицу надо
+очистить»: он и правда очищает, но мешает здесь не содержимое, а структура
+(таблица из раздела <a class="xref" href="../book/3-write/3.3-ddl.html#336-drop-table">3.3.6</a>: после <code>TRUNCATE</code> структура остаётся, после
+<code>DROP TABLE</code> не остаётся ничего). Второе — подгоняют структуру через
+<code>ALTER TABLE</code>: три колонки удалить, две добавить. На существующей таблице
+это сработает, но скрипт обязан тогда знать, какой формат лежит в базе
+сейчас, а в ночь, когда таблицы нет, <code>ALTER TABLE</code> упадёт. Третье —
+переносят этот рецепт на постоянные таблицы. <code>DROP TABLE</code> уносит данные
+безвозвратно, и для промежуточной таблицы это и есть замысел: её
+содержимое — копия файла, который лежит рядом. Там, где данные существуют
+в единственном экземпляре, пересоздание таблицы уборкой не является.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задачи оставляют в базе таблицу <code>client_import</code> (задачи 1, 2 и 5), снимок
+<code>catalog_snapshot_202608</code> (задача 3) и схему <code>archive</code>, куда задача 4 его
+перенесла; задача 8 перенесла в каталог две цены — им возвращаются прежние
+значения; задача 9 пересоздаёт <code>price_import</code> под новый формат, а если её не
+решали, в базе лежит таблица главы. Удаляем всё это. Если задачи вы не решаете,
+выполните эту уборку сразу после главы. Снимок — под обоими именами: без задачи
+4 он так и остался в <code>public</code>. Схема — последней, когда в ней уже ничего нет:
+<code>DROP SCHEMA</code> удаляет только пустую. Благодаря <code>IF EXISTS</code> уборку можно
+выполнить и после любой одной задачи, и повторно.</p>
+<pre><code class="language-sql">UPDATE neuromodules SET price = 52400.00 WHERE article = 'NM-1002';
+UPDATE neuromodules SET price = 19900.00 WHERE article = 'NM-6001';
+DROP TABLE IF EXISTS price_import;
+DROP TABLE IF EXISTS client_import;
+DROP TABLE IF EXISTS catalog_snapshot_202608;
+DROP TABLE IF EXISTS archive.catalog_snapshot_202608;
+DROP SCHEMA IF EXISTS archive;
+
+SELECT count(*) AS tables_left
+FROM information_schema.tables
+WHERE table_name IN ('price_import', 'client_import', 'catalog_snapshot_202608');</code></pre>
+<pre><code class="language-text">+-------------+
+| tables_left |
++-------------+
+|           0 |
++-------------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/3-write/3.3-ddl.html">← Глава 3.3 Структура</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

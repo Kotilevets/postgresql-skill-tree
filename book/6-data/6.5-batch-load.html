@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.5 Загрузка данных: COPY, UPSERT и обновление витрин — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="6.4-text-search.html">← 6.4 Поиск по тексту</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.5.html">Решения задач</a> <a class="next" href="6.6-partitioning.html">6.6 Секционирование таблиц →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1855">Тикет MER-1855</a></li>
+<li><a href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1 COPY: загрузка потоком</a></li>
+<li><a href="#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2 Всё или ничего</a></li>
+<li><a href="#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3 UPSERT: загрузка, которую можно повторить</a></li>
+<li><a href="#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4 Не трогать то, что не менялось</a></li>
+<li><a href="#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5 Обновление витрины после загрузки</a></li>
+<li><a href="#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6 Файл с машины клиента: \copy в промежуточную таблицу</a></li>
+<li><a href="#657-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.5.7 Разбор ошибок</a></li>
+<li><a href="#658-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.5.8 Проверьте себя</a></li>
+<li><a href="#659-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">6.5.9 Задачи</a></li>
+<li><a href="#6510-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">6.5.10 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="65-загрузка-данных-copy-upsert-и-обновление-витрин">6.5 Загрузка данных: COPY, UPSERT и обновление витрин</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 6 · Инженерия данных → <strong>6.5</strong><br>
+<strong>Требует:</strong> <a href="6.3-lateral-json-table.html">6.3</a>, <a href="../4-tx/4.1-transactions.html">4.1</a>, <a href="../3-write/3.5-views.html">3.5</a><br>
+<strong>Открывает:</strong> <a href="6.7-etl.html">6.7</a> Конвейер ETL<br>
+<strong>Навыки узла:</strong> <code>COPY</code> · <code>ON CONFLICT</code> как основа повторяемой загрузки ·
+<code>REFRESH</code> витрины последним шагом загрузки · цена пересчёта и
+<code>WITH NO DATA</code> (сами витрины вводит узел <a class="xref" href="../3-write/3.5-views.html">3.5</a>) · <code>\copy</code> с машины
+клиента в промежуточную таблицу</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1855">Тикет MER-1855</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1855
+ОТ:         Руководитель платформы
+КОМУ:       Инженер данных
+ПРИОРИТЕТ:  высокий
+
+Ночная загрузка каталога от поставщика. Три жалобы подряд.
+
+1. Грузим построчно, 40 тысяч позиций идут сорок минут.
+2. Прошлой ночью выгрузка оборвалась на середине: половина
+   позиций обновилась, половина нет, и никто не знает, какая.
+3. Повторный запуск после сбоя создаёт дубли, потому что
+   загрузчик не умеет отличать «эта позиция уже есть».
+
+Отдельно: дашборд по выручке пересчитывает всё заново при
+каждом открытии. Аналитики жалуются, что панель «думает».</code></pre>
+<p>Этот узел — про запись данных пачками, а не по одной строке, и про то, как
+сделать загрузку <strong>повторяемой</strong>: чтобы её можно было запустить второй раз
+после сбоя и получить то же состояние, а не удвоенный каталог.</p>
+<h2 id="651-copy-загрузка-потоком">6.5.1 COPY: загрузка потоком</h2>
+<p>Сначала — куда уходят сорок минут. Это шестьдесят миллисекунд на строку,
+а разбор, план и сама вставка одной строки занимают у сервера сотые доли
+миллисекунды. Всё остальное время загрузчик и сервер ждут, и ждут двух вещей.</p>
+<p>Первое — круг по сети. Построчный загрузчик посылает команду <code>INSERT</code>, ждёт
+ответа и только потом посылает следующую: сорок тысяч строк — сорок тысяч
+кругов туда и обратно. Если загрузчик стоит далеко от сервера, один такой
+круг — это уже десятки миллисекунд.</p>
+<p>Второе — фиксация. Команда, посланная сама по себе, и фиксируется сама по себе,
+а ответ «записано» сервер даёт, только когда запись о вставке легла на диск в
+журнал предзаписи (подробно о нём — узел <a class="xref" href="../8-admin/8.4-replication-backup.html">8.4</a> части «Администрирование»). Иначе
+сбой питания стёр бы строку, о которой загрузчику уже сказали, что она
+сохранена. Сорок тысяч команд — сорок тысяч ожиданий диска.</p>
+<p>Отсюда и лекарство: больше строк на одну команду. Многострочный <code>INSERT</code> из
+раздела <a class="xref" href="../3-write/3.1-dml.html#312-insert-%D0%B4%D0%BE%D0%B1%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D1%81%D1%82%D1%80%D0%BE%D0%BA">3.1.2</a> несёт в <code>VALUES</code> сотни строк за один круг и одну фиксацию. Можно
+оставить и отдельные команды, но фиксировать их не по одной, а пачкой разом, —
+как это делается, разбирает узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a> части «Транзакции и индексы». Это полумера:
+уходит ожидание диска, но не круги по сети — каждая команда по-прежнему ждёт
+ответа, и загрузчику, стоящему далеко, этого мало. А для файла поставщика есть
+<code>COPY</code>: одна команда, один поток данных, одна фиксация в конце. Строки потока
+сервер разбирает как значения колонок, а не как команды SQL, и ничего не
+планирует для каждой из них.</p>
+<pre><code class="language-sql">COPY events (client_id, event_type, occurred_at) FROM STDIN WITH (FORMAT csv, HEADER match);
+client_id,event_type,occurred_at
+5,promo_click,2026-08-26 12:00:00+03
+\.
+SELECT event_id, client_id, event_type
+FROM events
+WHERE event_type = 'promo_click'
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+----------+-----------+-------------+
+| event_id | client_id | event_type  |
++----------+-----------+-------------+
+|     2217 |         5 | promo_click |
++----------+-----------+-------------+</code></pre>
+<p>Разберём форму записи. <code>FROM STDIN</code> означает «данные идут следом за командой»;
+строка <code>\.</code> закрывает поток. Перечисленные в скобках колонки — те, что есть
+в файле; остальные заполняются значениями по умолчанию, а <code>event_id</code> выдаёт
+сервер, как при обычной вставке.</p>
+<p>Поток данных следом за командой и строку <code>\.</code> отправляет серверу <code>psql</code>:
+графический клиент такой блок не выполнит, а файл загружает своим мастером
+импорта (приложение «Рабочее место», раздел «<a class="xref doc" href="../../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#%D0%BC%D0%B5%D1%82%D0%B0%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%8B-psql">Метакоманды psql</a>»). Файл с вашей
+машины в <code>psql</code> читает метакоманда <code>\copy</code> — раздел <a class="xref" href="#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>.</p>
+<p>Ключевая деталь — <code>HEADER match</code>. Она не просто пропускает первую строку файла,
+а <strong>сверяет имена в заголовке с перечисленными колонками</strong>. Поставщик поменял
+порядок колонок в выгрузке — загрузка упадёт, вместо того чтобы разложить
+значения не туда. Есть и <code>HEADER true</code>: та просто выбрасывает первую строку
+не глядя, и потому опаснее.</p>
+<p>Та же команда работает и в обратную сторону:
+<code>COPY (SELECT …) TO STDOUT WITH (FORMAT csv, HEADER true)</code> выгружает результат
+запроса. Большинство параметров формата у обоих направлений общие; один
+из них, <code>NULL '…'</code>, задаёт, как в файле записывается пустое значение.</p>
+<h2 id="652-всё-или-ничего">6.5.2 Всё или ничего</h2>
+<p>Вторая жалоба из тикета — «оборвалось на середине». Посмотрим, что происходит
+на самом деле, когда в потоке встречается негодная строка.</p>
+<pre><code class="language-sql">COPY events (client_id, event_type, occurred_at) FROM STDIN WITH (FORMAT csv);
+1,ok_row_1,2026-08-26 10:00:00+03
+2,bad_row,НЕ ДАТА
+3,ok_row_3,2026-08-26 10:02:00+03
+\.</code></pre>
+<pre><code class="language-text">ERROR:  22007: invalid input syntax for type timestamp with time zone: "НЕ ДАТА"
+CONTEXT:  COPY events, line 2, column occurred_at: "НЕ ДАТА"</code></pre>
+<p>Строка <code>CONTEXT</code> — самое ценное в этом сообщении: сервер называет <strong>номер
+строки в потоке и имя колонки</strong>. С такой диагностикой негодную запись
+в сорокатысячном файле находят за секунду.</p>
+<p>А что с первой строкой, которая была в порядке?</p>
+<pre><code class="language-sql">SELECT count(*) AS loaded
+FROM events
+WHERE event_type IN ('ok_row_1', 'ok_row_3');</code></pre>
+<pre><code class="language-text">+--------+
+| loaded |
++--------+
+|      0 |
++--------+</code></pre>
+<p>Ноль. Не «одна из трёх» — ноль. <code>COPY</code> выполняется целиком или не выполняется
+вовсе, и это ровно то поведение, которого не хватало загрузчику из тикета:
+после сбоя таблица остаётся в исходном состоянии, и загрузку можно просто
+запустить заново.</p>
+<p>Иногда, впрочем, нужно противоположное: загрузить годные строки, а строки
+с негодными значениями пропустить. Для этого есть отдельный режим.</p>
+<pre><code class="language-sql">COPY events (client_id, event_type, occurred_at) FROM STDIN WITH (
+    FORMAT csv, ON_ERROR ignore, LOG_VERBOSITY verbose
+);
+1,ok_a,2026-08-26 10:00:00+03
+2,bad_1,НЕ ДАТА
+3,ok_b,2026-08-26 10:02:00+03
+\.</code></pre>
+<pre><code class="language-text">NOTICE:  00000: skipping row due to data type incompatibility at line 2 for column "occurred_at": "НЕ ДАТА"
+NOTICE:  00000: 1 row was skipped due to data type incompatibility</code></pre>
+<p>Сервер сказал о пропуске дважды: подробно про конкретную строку (это дал
+<code>LOG_VERBOSITY verbose</code>) и итогом. Проверим, что осталось в таблице:</p>
+<pre><code class="language-sql">SELECT client_id, event_type
+FROM events
+WHERE event_type IN ('ok_a', 'ok_b')
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+------------+
+| client_id | event_type |
++-----------+------------+
+|         1 | ok_a       |
+|         3 | ok_b       |
++-----------+------------+</code></pre>
+<p>Две годные строки загрузились, негодная пропущена. Режим <code>ON_ERROR ignore</code>
+берёт на себя фильтрацию, которую иначе делают снаружи, до загрузки.</p>
+<p>Пропускает он, однако, не всякую негодную строку, а только ту, где значение
+не удалось разобрать как тип колонки, — об этом и говорит <code>NOTICE</code>: «data type
+incompatibility». Строка с лишней колонкой, с пустым обязательным полем или
+с повтором уникального ключа по-прежнему роняет всю команду, и не загружается
+ничего. От дублей из тикета этот режим не спасает — ими занимается раздел
+<a class="xref" href="#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a>.</p>
+<p>Пользоваться им надо с осторожностью: молча потерять часть данных обычно хуже,
+чем не загрузить ничего. Разумная середина — параметр <code>REJECT_LIMIT</code>: он
+разрешает пропустить не больше заданного числа строк, а следующую негодную
+считает поводом оборвать всю команду. Поставим предел в одну строку и пошлём
+поток, где негодных две:</p>
+<pre><code class="language-sql">COPY events (client_id, event_type, occurred_at) FROM STDIN WITH (
+    FORMAT csv, ON_ERROR ignore, REJECT_LIMIT 1
+);
+1,ok_c,2026-08-26 10:00:00+03
+2,bad_2,НЕ ДАТА
+3,bad_3,ВЧЕРА
+4,ok_d,2026-08-26 10:02:00+03
+\.</code></pre>
+<pre><code class="language-text">ERROR:  22P02: skipped more than REJECT_LIMIT (1) rows due to data type incompatibility
+CONTEXT:  COPY events, line 3, column occurred_at: "ВЧЕРА"</code></pre>
+<p>Первую негодную строку сервер пропустил, на второй предел кончился, и команда
+упала целиком, как в начале раздела. Код, однако, другой: не <code>22007</code>, а <code>22P02</code>.
+Этот отказ поднимает сама <code>COPY</code>, когда предел превышен, и код у него один,
+какое бы значение ни оказалось негодным; само значение и строку, на которой
+предел кончился, называет <code>CONTEXT</code>. Поднимем предел до двух и пошлём тот же
+поток ещё раз:</p>
+<pre><code class="language-sql">COPY events (client_id, event_type, occurred_at) FROM STDIN WITH (
+    FORMAT csv, ON_ERROR ignore, REJECT_LIMIT 2
+);
+1,ok_c,2026-08-26 10:00:00+03
+2,bad_2,НЕ ДАТА
+3,bad_3,ВЧЕРА
+4,ok_d,2026-08-26 10:02:00+03
+\.
+SELECT client_id, event_type
+FROM events
+WHERE event_type IN ('ok_c', 'ok_d')
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">NOTICE:  00000: 2 rows were skipped due to data type incompatibility
++-----------+------------+
+| client_id | event_type |
++-----------+------------+
+|         1 | ok_c       |
+|         4 | ok_d       |
++-----------+------------+</code></pre>
+<p>Две строки пропущены, две загружены, и каждая годная лежит в таблице
+в одном экземпляре: неудачная попытка не оставила после себя ничего. Предел
+задаётся числом строк, а не их долей, и подбирают его под объём выгрузки.
+Без <code>ON_ERROR ignore</code> сервер этот параметр не примет (<code>22023</code>). Здесь нет
+<code>LOG_VERBOSITY verbose</code>, поэтому о пропуске сказано одним итогом; значение
+<code>silent</code> убирает и итог, и в ночной загрузке пропуск тогда не заметит никто.</p>
+<p>Пробные строки в журнале событий не нужны — ни <code>promo_click</code> из раздела <a class="xref" href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a>,
+ни четыре только что загруженные. Уберём их, чтобы дальше работать
+с настоящими данными:</p>
+<pre><code class="language-sql">DELETE FROM events
+WHERE event_type IN ('promo_click', 'ok_a', 'ok_b', 'ok_c', 'ok_d');</code></pre>
+<h2 id="653-upsert-загрузка-которую-можно-повторить">6.5.3 UPSERT: загрузка, которую можно повторить</h2>
+<p>Третья жалоба — дубли при повторном запуске. Лечится она не в загрузчике,
+а в самой команде вставки.</p>
+<p><code>INSERT ... ON CONFLICT DO UPDATE</code> и псевдотаблица <code>EXCLUDED</code> знакомы
+по узлу <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a>; здесь они становятся основой повторяемой загрузки. Что возвращает
+такая команда и как флаг <code>old.article IS NULL</code> отличает вставку от обновления,
+показал раздел <a class="xref" href="../3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>. Здесь важно другое — <strong>повторный запуск</strong>. Загрузим
+пачку из трёх позиций и посмотрим, что сделала каждая из них.</p>
+<pre><code class="language-sql">WITH feed(article, title, price, stock_qty) AS (
+    VALUES ('NM-5001', 'Эхо-2 Шумодав',  29900.00, 150),
+           ('NM-5002', 'Эхо-3 Диапазон', 41200.00,  96),
+           ('NM-5003', 'Эхо-4 Тишина',   58800.00,  20)
+), loaded AS (
+    INSERT INTO neuromodules (category_id, article, title, generation,
+                              price, power_draw_wt, stock_qty, is_certified, released_at)
+    SELECT 7, f.article, f.title, 4, f.price, 3.40, f.stock_qty, true, DATE '2026-08-01'
+    FROM feed AS f
+    ON CONFLICT (article) DO UPDATE
+       SET price     = EXCLUDED.price,
+           stock_qty = EXCLUDED.stock_qty
+    RETURNING article, old.article IS NULL AS вставлена
+)
+SELECT CASE WHEN вставлена THEN 'вставлено' ELSE 'обновлено' END AS результат,
+       count(*) AS строк
+FROM loaded
+GROUP BY вставлена
+ORDER BY вставлена DESC;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| результат | строк |
++-----------+-------+
+| вставлено |     1 |
+| обновлено |     2 |
++-----------+-------+</code></pre>
+<p>Две позиции в каталоге были, одной не было. В коде, написанном
+до PostgreSQL 18, тот же флаг вычисляют через служебное поле строки <code>xmax</code>.
+Этот приём держится на внутреннем устройстве хранения, а не на обещании
+документации, и <code>old</code> его заменяет.</p>
+<p>А теперь выполним <strong>тот же самый запрос ещё раз</strong>, слово в слово:</p>
+<pre><code class="language-sql">WITH feed(article, title, price, stock_qty) AS (
+    VALUES ('NM-5001', 'Эхо-2 Шумодав',  29900.00, 150),
+           ('NM-5002', 'Эхо-3 Диапазон', 41200.00,  96),
+           ('NM-5003', 'Эхо-4 Тишина',   58800.00,  20)
+), loaded AS (
+    INSERT INTO neuromodules (category_id, article, title, generation,
+                              price, power_draw_wt, stock_qty, is_certified, released_at)
+    SELECT 7, f.article, f.title, 4, f.price, 3.40, f.stock_qty, true, DATE '2026-08-01'
+    FROM feed AS f
+    ON CONFLICT (article) DO UPDATE
+       SET price     = EXCLUDED.price,
+           stock_qty = EXCLUDED.stock_qty
+    RETURNING article, old.article IS NULL AS вставлена
+)
+SELECT CASE WHEN вставлена THEN 'вставлено' ELSE 'обновлено' END AS результат,
+       count(*) AS строк
+FROM loaded
+GROUP BY вставлена
+ORDER BY вставлена DESC;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| результат | строк |
++-----------+-------+
+| обновлено |     3 |
++-----------+-------+</code></pre>
+<p>Ни одной вставки, каталог не вырос. Это и называется <strong>идемпотентностью</strong>:
+результат зависит от содержимого выгрузки, а не от того, сколько раз её
+запустили. Загрузчик из тикета можно смело перезапускать после любого сбоя.</p>
+<p>Своего <code>ON CONFLICT</code> у <code>COPY</code> нет: повтор ключа в потоке роняет всю команду
+(раздел <a class="xref" href="#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a>), и второй запуск той же выгрузки в каталог упадёт на <code>23505</code>.
+Поэтому файл поставщика грузят в два шага. Сначала <code>COPY</code> кладёт его
+в пустую промежуточную таблицу, где уникальности нет. Затем одна команда
+<code>INSERT … SELECT … ON CONFLICT</code> переносит строки в каталог. Одна команда
+выполняется целиком или никак: обрыв не оставит каталог наполовину
+обновлённым, а повтор не создаст дублей. От дубля внутри самого файла пустая
+промежуточная таблица не спасает: если артикул пришёл в выгрузке дважды,
+<code>INSERT … SELECT … ON CONFLICT DO UPDATE</code> получит две строки с одним ключом
+и упадёт целиком с кодом <code>21000</code> (узел <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a>, раздел <a class="xref" href="../3-write/3.2-upsert-merge.html#323-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.2.3</a>). Где такое возможно,
+пачку перед переносом сводят к строке на ключ группировкой. Как это выглядит
+с файлом поставщика, показывает раздел <a class="xref" href="#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>.</p>
+<h2 id="654-не-трогать-то-что-не-менялось">6.5.4 Не трогать то, что не менялось</h2>
+<p>У формы <code>DO UPDATE</code> есть продолжение — <code>WHERE</code>. Оно решает частую задачу:
+поставщик присылает весь каталог целиком, а меняется в нём три позиции
+из сорока тысяч.</p>
+<pre><code class="language-sql">WITH feed(article, price, stock_qty) AS (
+    VALUES ('NM-7001',  9400.00, 520),
+           ('NM-7002', 15400.00, 318),
+           ('NM-7004', 33100.00,  60)
+), loaded AS (
+    INSERT INTO neuromodules (category_id, article, title, generation,
+                              price, power_draw_wt, stock_qty, is_certified, released_at)
+    SELECT 10, f.article, 'Ячейка ' || f.article, 4, f.price, NULL, f.stock_qty, true, DATE '2026-08-01'
+    FROM feed AS f
+    ON CONFLICT (article) DO UPDATE
+       SET price     = EXCLUDED.price,
+           stock_qty = EXCLUDED.stock_qty
+     WHERE neuromodules.price     IS DISTINCT FROM EXCLUDED.price
+        OR neuromodules.stock_qty IS DISTINCT FROM EXCLUDED.stock_qty
+    RETURNING article, old.price AS было, new.price AS стало, stock_qty,
+              old.article IS NULL AS вставлена
+)
+SELECT article, было, стало, stock_qty, вставлена
+FROM loaded
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+---------+----------+-----------+-----------+
+| article |  было   |  стало   | stock_qty | вставлена |
++---------+---------+----------+-----------+-----------+
+| NM-7001 | 8900.00 |  9400.00 |       520 | f         |
+| NM-7004 |         | 33100.00 |        60 | t         |
++---------+---------+----------+-----------+-----------+</code></pre>
+<p>В выгрузке три позиции, а в ответе две. Позиции <code>NM-7002</code> нет: её цена
+и остаток совпали с тем, что уже лежит в базе, условие <code>WHERE</code> не выполнилось,
+и строка <strong>не переписывалась</strong>. Совсем бесплатной она всё же не становится:
+прежде чем проверить условие, сервер закрепляет найденную строку за собой,
+и эту отметку тоже приходится записать. Без неё обходится только
+<code>DO NOTHING</code>.</p>
+<p>Колонки <code>было</code> и <code>стало</code> — журнал загрузки прямо в ответе: у <code>NM-7001</code> цена
+поднялась с 8900.00 до 9400.00, у вставленной <code>NM-7004</code> колонка <code>было</code> пуста,
+потому что прежнего вида у новой строки нет. Флаг <code>вставлена</code> проверяет
+в <code>old</code> ключ конфликта — колонку, которая пустой не бывает. Возьми он колонку,
+где пустое значение разрешено, и обновлённая строка сошла бы за вставленную:
+мощность у ячеек не указана, и <code>old.power_draw_wt IS NULL</code> дал бы истину
+и для <code>NM-7001</code>.</p>
+<p>Сравнение написано через <code>IS DISTINCT FROM</code> из узла <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>, а не через <code>&lt;&gt;</code>:
+с <code>&lt;&gt;</code> строка с пустым значением никогда бы не обновилась — тонкость, которая
+здесь становится ошибкой в данных.</p>
+<h2 id="655-обновление-витрины-после-загрузки">6.5.5 Обновление витрины после загрузки</h2>
+<p>Последняя жалоба тикета — дашборд, который «думает». Механизм, который её
+снимает, читателю уже знаком: <strong>материализованные представления вводит узел
+<a class="xref" href="../3-write/3.5-views.html">3.5</a></strong>. Там разобрано, что снимок расчёта лежит на диске готовыми строками,
+что пересчитывает его команда <code>REFRESH</code> и что платой за скорость служит
+свежесть. Здесь важно другое — как такой снимок уживается с ночной загрузкой.</p>
+<p>Витрина выручки по хабам считается по трём таблицам, две из которых загрузка
+и переписывает:</p>
+<pre><code class="language-sql">CREATE MATERIALIZED VIEW mv_hub_revenue AS
+SELECT h.code AS hub_code,
+       h.city,
+       count(DISTINCT o.order_id) AS orders_cnt,
+       sum(oi.qty * oi.unit_price) AS revenue
+FROM hubs AS h
+JOIN orders AS o ON o.hub_id = h.hub_id
+JOIN order_items AS oi ON oi.order_id = o.order_id
+WHERE o.status &lt;&gt; 'cancelled'
+GROUP BY h.code, h.city;</code></pre>
+<p>Выручка здесь считается шире, чем в витрине по хабам из раздела <a class="xref" href="../3-write/3.5-views.html#351-create-view">3.5.1</a>:
+берутся все неотменённые заказы, а не только доставленные, и сумма собирается
+по позициям, поэтому с числами раздела <a class="xref" href="../3-write/3.5-views.html#351-create-view">3.5.1</a> эта витрина не совпадёт. Расчёт
+взят шире не случайно: ночная загрузка правит как раз открытые заказы.</p>
+<pre><code class="language-sql">SELECT hub_code, city, orders_cnt, revenue
+FROM mv_hub_revenue
+ORDER BY revenue DESC;</code></pre>
+<pre><code class="language-text">+-------------+-----------------+------------+------------+
+|  hub_code   |      city       | orders_cnt |  revenue   |
++-------------+-----------------+------------+------------+
+| MSK-SOUTH   | Москва          |         72 | 7052282.50 |
+| EKB-VIZ     | Екатеринбург    |         53 | 5431575.00 |
+| MSK-CENTRAL | Москва          |         79 | 5086650.00 |
+| SPB-NORTH   | Санкт-Петербург |         35 | 4666905.00 |
+| SPB-VASILEO | Санкт-Петербург |         36 | 4248025.00 |
+| NSK-ACADEM  | Новосибирск     |         47 | 4187832.50 |
+| EKB-URAL    | Екатеринбург    |         38 | 3804845.00 |
+| SPB-NEVSKY  | Санкт-Петербург |         24 | 2275855.00 |
+| NSK-SIBERIA | Новосибирск     |         37 | 2215152.50 |
++-------------+-----------------+------------+------------+</code></pre>
+<p>Дальше отработала загрузка: в одной позиции заказа изменилось количество.
+Спросим снимок и тот же расчёт по живым таблицам — рядом, в одном запросе:</p>
+<pre><code class="language-sql">UPDATE order_items SET qty = 40 WHERE order_item_id = 72;
+
+SELECT m.hub_code,
+       m.revenue AS revenue_mv,
+       live.revenue AS revenue_now
+FROM mv_hub_revenue AS m
+JOIN (SELECT h.code AS hub_code, sum(oi.qty * oi.unit_price) AS revenue
+      FROM hubs AS h
+      JOIN orders AS o ON o.hub_id = h.hub_id
+      JOIN order_items AS oi ON oi.order_id = o.order_id
+      WHERE o.status &lt;&gt; 'cancelled'
+      GROUP BY h.code) AS live USING (hub_code)
+ORDER BY m.hub_code;</code></pre>
+<pre><code class="language-text">+-------------+------------+-------------+
+|  hub_code   | revenue_mv | revenue_now |
++-------------+------------+-------------+
+| EKB-URAL    | 3804845.00 |  3804845.00 |
+| EKB-VIZ     | 5431575.00 |  5431575.00 |
+| MSK-CENTRAL | 5086650.00 |  5320350.00 |
+| MSK-SOUTH   | 7052282.50 |  7052282.50 |
+| NSK-ACADEM  | 4187832.50 |  4187832.50 |
+| NSK-SIBERIA | 2215152.50 |  2215152.50 |
+| SPB-NEVSKY  | 2275855.00 |  2275855.00 |
+| SPB-NORTH   | 4666905.00 |  4666905.00 |
+| SPB-VASILEO | 4248025.00 |  4248025.00 |
++-------------+------------+-------------+</code></pre>
+<p>У <code>MSK-CENTRAL</code> числа разошлись: загрузка прошла, снимок остался прежним.
+Остальные восемь хабов совпадают — их данных загрузка не касалась. Отсюда
+правило, которое и делает эту тему частью узла о пакетной загрузке: <strong>загрузка
+меняет таблицы и ничего не знает о витринах поверх них</strong>. Ни <code>COPY</code>,
+ни <code>ON CONFLICT</code> снимок не обновят, и молчаливого «дашборд подтянет сам»
+не будет.</p>
+<p>Обновление — отдельный шаг, и в задании загрузки он стоит последним:</p>
+<pre><code class="language-sql">REFRESH MATERIALIZED VIEW mv_hub_revenue;
+
+SELECT m.hub_code,
+       m.revenue AS revenue_mv,
+       live.revenue AS revenue_now
+FROM mv_hub_revenue AS m
+JOIN (SELECT h.code AS hub_code, sum(oi.qty * oi.unit_price) AS revenue
+      FROM hubs AS h
+      JOIN orders AS o ON o.hub_id = h.hub_id
+      JOIN order_items AS oi ON oi.order_id = o.order_id
+      WHERE o.status &lt;&gt; 'cancelled'
+      GROUP BY h.code) AS live USING (hub_code)
+WHERE m.hub_code LIKE 'MSK%'
+ORDER BY m.hub_code;</code></pre>
+<pre><code class="language-text">+-------------+------------+-------------+
+|  hub_code   | revenue_mv | revenue_now |
++-------------+------------+-------------+
+| MSK-CENTRAL | 5320350.00 |  5320350.00 |
+| MSK-SOUTH   | 7052282.50 |  7052282.50 |
++-------------+------------+-------------+</code></pre>
+<p>Порядок «сначала загрузили, потом обновили витрину» переставлять нельзя.
+Снимок, снятый на середине загрузки, ничем не отличается от правильного:
+те же колонки, те же типы, правдоподобные числа — и половина ночной пачки
+в них не учтена. Поэтому <code>REFRESH</code> ставят последним шагом задания загрузки,
+после последней пачки: пока он не выполнен, дашборд показывает прежний снимок
+целиком — старый, но связный, а не собранный из половины новых данных.</p>
+<p><strong>Сколько это стоит.</strong> <code>REFRESH</code> не досчитывает изменившееся — он выполняет
+исходный запрос заново и целиком заменяет содержимое. Цена пересчёта равна
+цене первого расчёта и от размера ночной пачки не зависит: обновились три
+строки каталога или сорок тысяч, витрина будет собрана с нуля по всем данным.
+На «Меридиане» это доли секунды, на витрине по годовому журналу телеметрии —
+минуты. Практические следствия:</p>
+<ul>
+<li>обновлять снимок <strong>один раз в конце загрузки</strong>, а не после каждой пачки:
+десять <code>REFRESH</code> подряд считают одно и то же десять раз;</li>
+<li>соразмерять частоту с ценой: витрину, которая пересчитывается пять минут,
+бессмысленно обновлять каждую минуту;</li>
+<li>если пересчёт долгий, объект создают заранее и пустым, а наполняют по
+расписанию — для этого есть форма <code>WITH NO DATA</code>.</li>
+</ul>
+<pre><code class="language-sql">CREATE MATERIALIZED VIEW mv_drone_load AS
+SELECT d.serial_no,
+       count(*) AS flights,
+       round(avg(dl.distance_km), 2) AS avg_km
+FROM drones AS d
+JOIN deliveries AS dl ON dl.drone_id = d.drone_id
+GROUP BY d.serial_no
+WITH NO DATA;
+
+SELECT serial_no, flights, avg_km FROM mv_drone_load ORDER BY serial_no;</code></pre>
+<pre><code class="language-text">ERROR:  55000: materialized view "mv_drone_load" has not been populated
+HINT:  Use the REFRESH MATERIALIZED VIEW command.</code></pre>
+<p><code>WITH NO DATA</code> создаёт объект, но не выполняет запрос. Обращение
+к ненаполненному снимку даёт ошибку <code>55000</code> («объект не в том состоянии»)
+с готовой подсказкой, а не пустой результат. Это правильно: пустая таблица
+и «данных ещё нет» — разные вещи, и путать их в отчёте нельзя.</p>
+<pre><code class="language-sql">REFRESH MATERIALIZED VIEW mv_drone_load;
+
+SELECT serial_no, flights, avg_km
+FROM mv_drone_load
+ORDER BY flights DESC, serial_no
+LIMIT 6;</code></pre>
+<pre><code class="language-text">+-------------+---------+--------+
+|  serial_no  | flights | avg_km |
++-------------+---------+--------+
+| DR-EKB-0001 |      41 |  17.76 |
+| DR-EKB-0002 |      41 |  15.17 |
+| DR-NSK-0003 |      41 |  16.87 |
+| DR-MSK-0006 |      30 |  18.75 |
+| DR-SPB-0003 |      29 |  17.36 |
+| DR-NSK-0001 |      22 |  17.70 |
++-------------+---------+--------+</code></pre>
+<h2 id="656-файл-с-машины-клиента-copy-в-промежуточную-таблицу">6.5.6 Файл с машины клиента: <code>\copy</code> в промежуточную таблицу</h2>
+<p>Поставщик прислал выгрузку файлом <code>supplier_feed.csv</code>, и файл лежит у вас
+на машине. Команда из раздела <a class="xref" href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a> умеет читать и файл — вместо <code>STDIN</code>
+в ней пишут путь:</p>
+<pre><code class="language-sql">COPY neuromodules (article, title, price, stock_qty)
+FROM 'C:\Users\reader\supplier_feed.csv' WITH (FORMAT csv, HEADER match);</code></pre>
+<pre><code class="language-text">ERROR:  58P01: could not open file "C:\Users\reader\supplier_feed.csv" for reading: No such file or directory
+HINT:  COPY FROM instructs the PostgreSQL server process to read a file. You may want a client-side facility such as psql's \copy.</code></pre>
+<p>Код <code>58P01</code> — «файла нет». Файл есть, но не там, где его искали: <code>COPY</code> с путём
+читает файловую систему <strong>сервера</strong>, а не вашей машины. Сервер книги живёт
+в контейнере, и диска <code>C:</code> у него нет; рабочий сервер стоит в другом месте
+и вашего диска не видит тем более. Что делать, подсказывает строка <code>HINT</code>:
+нужна загрузка силами клиента — метакоманда <code>\copy</code> из <code>psql</code>. Книга работает
+под суперпользователем <code>postgres</code>, а обычному пользователю рабочей базы сервер
+откажет ещё раньше, кодом <code>42501</code>: читать файлы сервера командой <code>COPY</code>
+разрешено только суперпользователю и членам служебной роли с таким правом.
+Подсказка в этом отказе называет тот же <code>\copy</code>.</p>
+<p><code>\copy</code> выглядит как <code>COPY</code>, но это метакоманда <code>psql</code>, как <code>\d</code>: <code>psql</code> сам
+открывает файл на вашей машине и отправляет его серверу как <code>COPY … FROM STDIN</code>
+— тем же потоком, что в разделе <a class="xref" href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a>, с теми же параметрами формата. Отсюда
+два её отличия. Первое — путь: это путь там, где работает <code>psql</code>. Файл книги
+лежит в <code>schema/feeds/supplier_feed.csv</code>; <code>psql</code> из контейнера видит его как
+<code>/tmp/schema/feeds/supplier_feed.csv</code> (<a class="xref doc step" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-4-%D0%B1%D0%B0%D0%B7%D0%B0">шаг 4</a> предисловия скопировал каталог
+<code>schema</code> в контейнер), а свой <code>psql</code>, запущенный из корня книги, — как
+<code>schema/feeds/supplier_feed.csv</code>. Второе — метакоманда занимает ровно одну
+строку: её конец — конец строки, переносить её нельзя, и точка с запятой
+в конце не нужна.</p>
+<p>Файл поставщика в каталог напрямую не грузят — раздел <a class="xref" href="#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a> объяснил почему:
+у <code>COPY</code> нет <code>ON CONFLICT</code>. Цепочка та же, что там описана словами:
+промежуточная таблица, <code>\copy</code> в неё и одна команда
+<code>INSERT … SELECT … ON CONFLICT</code> в каталог. Промежуточной таблице незачем жить
+дольше загрузки, поэтому она <strong>временная</strong> (<code>TEMP</code>): её видит только свой
+сеанс, а <code>ON COMMIT DROP</code> удаляет её в конце транзакции. Вся цепочка идёт
+в одной транзакции — и здесь, в книге, она откатывается, чтобы каталог остался
+прежним:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# CREATE TEMP TABLE supplier_feed (
+meridian(*#     article   text,
+meridian(*#     title     text,
+meridian(*#     price     numeric(12,2),
+meridian(*#     stock_qty integer
+meridian(*# ) ON COMMIT DROP;
+CREATE TABLE
+
+meridian=*# \copy supplier_feed FROM '/tmp/schema/feeds/supplier_feed.csv' WITH (FORMAT csv, HEADER match, ENCODING 'UTF8')
+COPY 5
+
+meridian=*# SELECT article, title, price, stock_qty FROM supplier_feed ORDER BY article;
++---------+----------------+----------+-----------+
+| article |     title      |  price   | stock_qty |
++---------+----------------+----------+-----------+
+| NM-5001 | Эхо-2 Шумодав  | 30500.00 |       140 |
+| NM-5002 | Эхо-3 Диапазон | 41900.00 |        90 |
+| NM-5003 | Эхо-4 Тишина   | 59900.00 |        18 |
+| NM-5004 | Эхо-5 Фокус    | 64500.00 |        40 |
+| NM-5005 | Эхо-6 Студия   | 71200.00 |        25 |
++---------+----------------+----------+-----------+
+
+meridian=*# WITH loaded AS (
+meridian(*#     INSERT INTO neuromodules (category_id, article, title, generation,
+meridian(*#                               price, power_draw_wt, stock_qty, is_certified, released_at)
+meridian(*#     SELECT 7, f.article, f.title, 4, f.price, 3.40, f.stock_qty, true, DATE '2026-08-01'
+meridian(*#     FROM supplier_feed AS f
+meridian(*#     ON CONFLICT (article) DO UPDATE
+meridian(*#        SET price     = EXCLUDED.price,
+meridian(*#            stock_qty = EXCLUDED.stock_qty
+meridian(*#      WHERE neuromodules.price     IS DISTINCT FROM EXCLUDED.price
+meridian(*#         OR neuromodules.stock_qty IS DISTINCT FROM EXCLUDED.stock_qty
+meridian(*#     RETURNING article, old.price AS было, new.price AS стало,
+meridian(*#               old.article IS NULL AS вставлена
+meridian(*# )
+meridian-*# SELECT article, было, стало, вставлена
+meridian-*# FROM loaded
+meridian-*# ORDER BY article;
++---------+----------+----------+-----------+
+| article |   было   |  стало   | вставлена |
++---------+----------+----------+-----------+
+| NM-5001 | 29900.00 | 30500.00 | f         |
+| NM-5002 | 41200.00 | 41900.00 | f         |
+| NM-5003 | 58800.00 | 59900.00 | f         |
+| NM-5004 |          | 64500.00 | t         |
+| NM-5005 |          | 71200.00 | t         |
++---------+----------+----------+-----------+
+
+meridian=*# ROLLBACK;
+ROLLBACK
+
+meridian=# SELECT article, price, stock_qty FROM neuromodules WHERE article LIKE 'NM-50%' ORDER BY article;
++---------+----------+-----------+
+| article |  price   | stock_qty |
++---------+----------+-----------+
+| NM-5001 | 29900.00 |       150 |
+| NM-5002 | 41200.00 |        96 |
+| NM-5003 | 58800.00 |        20 |
++---------+----------+-----------+</code></pre>
+<p><code>COPY 5</code> — ответ <code>\copy</code>: пять строк файла легли в промежуточную таблицу,
+заголовок сверен с колонками (<code>HEADER match</code>, раздел <a class="xref" href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a>). Перенос в каталог —
+команда из раздела <a class="xref" href="#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>, только источник у неё не <code>VALUES</code>, а промежуточная
+таблица: три знакомые позиции обновлены, две новые вставлены, и колонки <code>было</code>
+и <code>стало</code> снова служат журналом загрузки. Колонки каталога, которых в файле нет
+(<code>category_id</code>, <code>generation</code>, <code>released_at</code> и другие), берутся выражениями
+в <code>SELECT</code>, как в разделе <a class="xref" href="#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a>.</p>
+<p>Параметр <code>ENCODING 'UTF8'</code> в строке <code>\copy</code> называет кодировку файла. Без него
+сервер принимает поток в кодировке клиента, а свой <code>psql</code> в русской Windows
+выбирает кодировку WIN1251 (приложение «Рабочее место», раздел «<a class="xref doc" href="../../%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html#%D0%B1%D0%B5%D0%B7-docker">Без Docker</a>»).
+Загрузка и тогда ответит <code>COPY 5</code>, без единой ошибки, но названия лягут в
+таблицу кашей: «РЁСѓРјРѕРґР°РІ» вместо «Шумодав». Файлы книги записаны в UTF-8,
+а в какой кодировке выгрузка поставщика, спрашивают у поставщика.</p>
+<p>После <code>ROLLBACK</code> каталог прежний: цены и остатки — те, что оставил раздел <a class="xref" href="#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a>,
+новых артикулов нет, а промежуточная таблица исчезла вместе с транзакцией.
+На рабочем сервере на месте <code>ROLLBACK</code> стоит <code>COMMIT</code>: перенос фиксируется,
+а <code>ON COMMIT DROP</code> убирает промежуточную таблицу сам. Обрыв на любом шаге
+оставляет каталог нетронутым — вторая жалоба тикета закрыта и для файла.</p>
+<p><code>\copy</code> работает и в обратную сторону. Поставщик просит в ответ остатки по его
+позициям — выгрузим их в CSV:</p>
+<pre><code class="language-text">meridian=# \copy (SELECT article, title, stock_qty FROM neuromodules WHERE article LIKE 'NM-50%' ORDER BY article) TO STDOUT WITH (FORMAT csv, HEADER)
+article,title,stock_qty
+NM-5001,Эхо-2 Шумодав,150
+NM-5002,Эхо-3 Диапазон,96
+NM-5003,Эхо-4 Тишина,20</code></pre>
+<p>Запрос в скобках — как у <code>COPY (SELECT …) TO STDOUT</code> из раздела <a class="xref" href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a>, а вывод
+на экран нужен здесь, чтобы его было видно. В файл на своей машине выгружают,
+поставив вместо <code>STDOUT</code> имя файла:
+<code>\copy (…) TO 'остатки.csv' WITH (FORMAT csv, HEADER)</code>. Файл появится там, где
+работает <code>psql</code>: у своего — в папке, из которой его запустили, у <code>psql</code>
+из контейнера — внутри контейнера, в его корневом каталоге. Оттуда на свою
+машину его забирает команда <code>docker cp meridian-pg:/остатки.csv .</code> — точка
+в её конце означает текущую папку.</p>
+<h2 id="657-разбор-ошибок">6.5.7 Разбор ошибок</h2>
+<p><strong>Поставщик поменял заголовок выгрузки.</strong></p>
+<pre><code class="language-sql">COPY events (client_id, event_type, occurred_at) FROM STDIN WITH (FORMAT csv, HEADER match);
+client,event_type,occurred_at
+5,promo_click,2026-08-26 12:00:00+03
+\.</code></pre>
+<pre><code class="language-text">ERROR:  22P04: column name mismatch in header line field 1: got "client", expected "client_id"
+CONTEXT:  COPY events, line 1: "client,event_type,occurred_at"</code></pre>
+<p>Код <code>22P04</code> — «неверный формат данных для COPY». Сервер называет и позицию
+в заголовке, и оба имени: пришло усечённое, ожидалось <code>client_id</code>.
+С <code>HEADER true</code> вместо <code>HEADER match</code> этой ошибки не было бы — заголовок
+просто выбросили бы не глядя, и всё сошлось бы случайно, до первой
+перестановки колонок в выгрузке.</p>
+<p><strong>Попытка записать в материализованное представление.</strong></p>
+<pre><code class="language-sql">UPDATE mv_hub_revenue SET revenue = 0 WHERE hub_code = 'MSK-CENTRAL';</code></pre>
+<pre><code class="language-text">ERROR:  42809: cannot change materialized view "mv_hub_revenue"</code></pre>
+<p>Код <code>42809</code> — «объект неподходящего типа». В материализованное представление
+нельзя ни писать, ни удалять из него: единственный способ изменить его
+содержимое — <code>REFRESH</code>. Тот же код и тот же текст выдаст <code>INSERT</code>.</p>
+<p><strong>Пересчёт, не мешающий читателям.</strong></p>
+<pre><code class="language-sql">REFRESH MATERIALIZED VIEW CONCURRENTLY mv_hub_revenue;</code></pre>
+<pre><code class="language-text">ERROR:  55000: cannot refresh materialized view "public.mv_hub_revenue" concurrently
+HINT:  Create a unique index with no WHERE clause on one or more columns of the materialized view.</code></pre>
+<p>Обычный <code>REFRESH</code> на время пересчёта делает представление недоступным для
+чтения: дашборд, открытый в этот момент, будет ждать его окончания. Форма
+<code>CONCURRENTLY</code> этого не делает — но, как говорит подсказка, требует уникального
+индекса, чтобы сопоставить старое содержимое витрины с новым. Создавать индексы
+учит узел <strong><a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a></strong> части «Транзакции и индексы»; успешный пересчёт с таким
+индексом выполняет цикл вехи, узел <a class="xref" href="6.7-etl.html">6.7</a>, раздел <a class="xref" href="6.7-etl.html#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>.</p>
+<h2 id="658-проверьте-себя">6.5.8 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/6.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Загрузчик сверяет мощность из выгрузки поставщика с каталогом
+и переписывает только те позиции, у которых колонка <code>changed</code> истинна.
+У ячейки <code>NM-7001</code> мощность в каталоге не указана, а в выгрузке пришла
+впервые. Перепишет ли загрузчик эту позицию? Чем заменить сравнение?</p>
+<pre><code class="language-sql">WITH feed(article, power_draw_wt) AS (
+    VALUES ('NM-7001', 0.50),
+           ('NM-8001', 0.90)
+)
+SELECT f.article,
+       m.power_draw_wt AS было,
+       f.power_draw_wt AS стало,
+       m.power_draw_wt &lt;&gt; f.power_draw_wt AS changed
+FROM feed AS f
+JOIN neuromodules AS m ON m.article = f.article
+ORDER BY f.article;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Дашборд читает снимок <code>mv_hub_revenue</code> из раздела <a class="xref" href="#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>.
+У скольких хабов выручка снимка совпадёт с расчётом по живым таблицам, если
+сверить их сразу после главы?</p>
+<pre><code class="language-sql">SELECT count(*) AS hubs,
+       sum(CASE WHEN m.revenue = live.revenue THEN 1 ELSE 0 END) AS same_revenue
+FROM mv_hub_revenue AS m
+JOIN (SELECT h.code AS hub_code, sum(oi.qty * oi.unit_price) AS revenue
+      FROM hubs AS h
+      JOIN orders AS o ON o.hub_id = h.hub_id
+      JOIN order_items AS oi ON oi.order_id = o.order_id
+      WHERE o.status &lt;&gt; 'cancelled'
+      GROUP BY h.code) AS live USING (hub_code);</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.5.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Витрина раздела <a class="xref" href="#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a> считает заказы хаба через
+<code>count(DISTINCT o.order_id)</code>. Что вышло бы с <code>count(*)</code>? Ниже обе колонки
+рядом для хаба <code>MSK-SOUTH</code>. Какое правило узла <a class="xref" href="../1-core/1.6-joins.html">1.6</a> объясняет разницу?</p>
+<pre><code class="language-sql">SELECT h.code AS hub_code,
+       count(*) AS join_rows,
+       count(DISTINCT o.order_id) AS orders_cnt
+FROM hubs AS h
+JOIN orders AS o ON o.hub_id = h.hub_id
+JOIN order_items AS oi ON oi.order_id = o.order_id
+WHERE o.status &lt;&gt; 'cancelled'
+  AND h.code = 'MSK-SOUTH'
+GROUP BY h.code;</code></pre>
+<p><a href="../../solutions/6.5.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="659-задачи">6.5.9 Задачи</h2>
+<ol>
+<li>Загрузите через <code>COPY</code> пять записей телеметрии для дрона 3. Проверьте,
+что <code>telemetry_id</code> выдал сервер, а не файл. Контроль: 5 строк.</li>
+<li>В потоке того же вида, что в задаче 1, испортите одну строку и убедитесь,
+что не загрузилось ничего. Затем повторите с <code>ON_ERROR ignore</code> и сравните
+номера, которые выдал сервер, с номерами задачи 1.</li>
+<li>Выгрузите каталог модулей в CSV через <code>COPY (SELECT ...) TO STDOUT</code>
+так, чтобы пустые значения выглядели как <code>∅</code>, а не как пустая строка.</li>
+<li>Напишите загрузку клиентов, идемпотентную по <code>external_ref</code>: повторный
+запуск не должен ни создавать дублей, ни переписывать неизменившиеся строки.
+Контроль: повторный запуск — 0 строк.</li>
+<li>Прошивка одного борта записала температуру строкой с запятой: <code>"21,0"</code>.
+Загрузите такой замер дрону 3 через <code>COPY</code> к загруженным в задачах 1 и 2
+и посчитайте среднюю температуру его замеров за 26 августа дважды:
+приведением значения из документа к числу (раздел <a class="xref" href="6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>) и через
+<code>JSON_TABLE</code> из узла <a class="xref" href="6.3-lateral-json-table.html">6.3</a>. Чем разошлись ответы и какой способ годится
+для проверки ночной загрузки?</li>
+<li>Ночное задание меняет позиции заказов двумя пачками: первая ставит
+<code>qty</code> = 2 в позиции 111, вторая — <code>qty</code> = 3 в позиции 32 (номера —
+<code>order_item_id</code>). Покажите на витрине <code>mv_hub_revenue</code> из раздела <a class="xref" href="#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>,
+что увидит дашборд по хабам этих двух позиций, если <code>REFRESH</code> выполнить
+между пачками, а не после последней. Контроль: в сумме <code>revenue_mv</code> —
+8 870 137,50.</li>
+<li>Заведите ненаполненный снимок <code>mv_client_orders</code> — число заказов
+по внешнему коду клиента, <code>WITH NO DATA</code>, — и выясните по <code>pg_matviews</code>,
+какие материализованные представления в базе наполнены. Как узнать, когда
+снимок пересчитывали в последний раз, — и что придётся сделать, если такой
+информации в базе нет?</li>
+<li>Ночная загрузка остатков поставщика идёт с <code>ON_ERROR ignore</code>
+и <code>LOG_VERBOSITY silent</code>, и о пропущенных строках не узнаёт никто. Пошлите
+поток из пяти позиций — артикул, название, цена, остаток, — где у одной
+цена записана с пробелом между разрядами, а у другой остаток словом,
+в промежуточную таблицу с типами, как это делает загрузчик, и тот же
+поток — в таблицу, где все колонки текстовые. Найдите сверкой по артикулу,
+какие строки не дошли и какое значение их погубило.</li>
+<li>Загрузчик завёл промежуточную таблицу, в которой название стоит первым,
+а артикул вторым, — не в порядке файла. Загрузите в неё <code>supplier_feed.csv</code>
+из раздела <a class="xref" href="#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a> через <code>\copy</code> дважды, с <code>HEADER match</code> и с <code>HEADER true</code>,
+и сравните ответы. Какая из двух загрузок опаснее и почему?</li>
+<li>Аналитики просят выручку по хабам из витрины <code>mv_hub_revenue</code> — такой,
+какой её оставила задача 6, — файлом CSV: код хаба, город, число заказов,
+выручка — от большей выручки к меньшей. Выгрузите её через <code>\copy</code>
+на экран и скажите, как положить тот же CSV в файл на своей машине.</li>
+</ol>
+<p>Задачи решаются на базе, какой её оставила глава: разборы опираются на позиции
+каталога и витрины, созданные по ходу. Всё, что глава и задачи меняют в таблицах
+«Меридиана», возвращает к исходному виду раздел «Уборка» в конце решений. Если
+задачи вы не решаете, выполните эту уборку сразу после главы.</p>
+<h2 id="6510-коротко">6.5.10 Коротко</h2>
+<ul>
+<li><code>COPY … FROM STDIN</code> грузит поток одной командой с одной фиксацией, а
+<code>HEADER match</code> сверяет заголовок файла с перечисленными колонками и при
+перестановке колонок отказывает (разделы <a class="xref" href="#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a> и <a class="xref" href="#657-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.5.7</a>).</li>
+<li><code>COPY</code> выполняется целиком или никак: негодная строка роняет всю команду;
+<code>ON_ERROR ignore</code> пропускает только строки с неразборчивым значением,
+а <code>REJECT_LIMIT</code> ставит пропускам предел (раздел <a class="xref" href="#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a>).</li>
+<li>Повторяемую загрузку строят на <code>ON CONFLICT … DO UPDATE</code>, а условие <code>WHERE</code>
+с <code>IS DISTINCT FROM</code> не даёт переписывать неизменившиеся строки
+(разделы <a class="xref" href="#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a> и <a class="xref" href="#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>).</li>
+<li>Загрузка ничего не знает о витринах: <code>REFRESH MATERIALIZED VIEW</code> ставят
+последним шагом задания, один раз после последней пачки (раздел <a class="xref" href="#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>).</li>
+<li>Снимок, созданный <code>WITH NO DATA</code>, до первого <code>REFRESH</code> отвечает <code>55000</code>,
+а не пустым результатом (раздел <a class="xref" href="#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>).</li>
+<li><code>COPY</code> с путём читает файл на сервере (<code>58P01</code>); файл со своей машины
+читает метакоманда <code>\copy</code> и кладёт во временную промежуточную таблицу,
+откуда строки идут в каталог одной командой (раздел <a class="xref" href="#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Загрузка стала пачечной, повторяемой и предсказуемой при сбое, а витрина узла
+<a class="xref" href="../3-write/3.5-views.html">3.5</a> получила своё место в её расписании — последним шагом. Узел <strong><a class="xref" href="6.7-etl.html">6.7</a> Конвейер
+ETL</strong> продолжает эту загрузку конвейером: проверка значений до приведения,
+отбраковка негодного, приёмник с секциями и сверка ступеней. Как резать растущую
+таблицу на секции по времени — см. узел <a class="xref" href="6.6-partitioning.html">6.6</a>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="6.4-text-search.html">← 6.4 Поиск по тексту</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.5.html">Решения задач</a> <a class="next" href="6.6-partitioning.html">6.6 Секционирование таблиц →</a></nav>
+</body>
+</html>

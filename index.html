@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="README.html">О книге</a></nav>
+<main>
+<h1 id="postgresql-дерево-навыков">PostgreSQL. Дерево навыков</h1>
+<p>Учебник по PostgreSQL 18 на сквозной базе корпорации «Меридиан».
+Опорный момент датасета — 2026-08-25.</p>
+<p>Начните с <a href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html">Предисловия</a>: для кого книга, первый час работы (установка, база, первый запрос) и как читать вывод. Без Docker, в графическом клиенте и что у вас выйдет иначе, чем в книге, — приложение <a href="%D0%A0%D0%90%D0%91%D0%9E%D0%A7%D0%95%D0%95-%D0%9C%D0%95%D0%A1%D0%A2%D0%9E.html">«Рабочее место»</a>.</p>
+<p>В книге 57 узлов. Вводный курс — 19 узлов: 1.0–1.6, 2.1–2.4, 3.1–3.6, 4.1, 4.3; они ничего сверх себя не требуют. Остальное — практикум для продолжающих.</p>
+<p>Справочники: <a href="%D0%93%D0%9B%D0%9E%D0%A1%D0%A1%D0%90%D0%A0%D0%98%D0%99.html">Глоссарий</a> — где вводится термин, <a href="%D0%9A%D0%9E%D0%94%D0%AB-%D0%9E%D0%A8%D0%98%D0%91%D0%9E%D0%9A.html">Коды ошибок</a> — что означает <code>SQLSTATE</code> и где он разобран, <a href="%D0%91%D0%90%D0%97%D0%90-%D0%9C%D0%95%D0%A0%D0%98%D0%94%D0%98%D0%90%D0%9D.html">База «Меридиан»</a> — таблицы, ключи и связи учебной базы.</p>
+<p>Обозначения: ○ для новичка · ◐ средний · ● продвинутый; «≈ N ч» — оценка времени на узел: чтение основного хода (без подразделов «Для любопытных»), примеры, вопросы и задачи.</p>
+<p>Какие узлы читать под свою работу — в конце оглавления, раздел <a href="#маршруты-по-ролям">«Маршруты по ролям»</a>.</p>
+<h2 id="часть-1--основы">Часть 1 · Основы</h2>
+<p>Таблицы и первый запрос, порядок и фильтры, агрегаты, группировка, соединения.</p>
+<ul>
+<li>○ <strong>1.0</strong> — <a href="book/1-core/1.0-data-model.html">Как устроены данные: таблица, строка, ключ, первый запрос</a> · <a href="solutions/1.0.html">решения</a><br>
+≈ 2,5 ч</li>
+<li>○ <strong>1.1</strong> — <a href="book/1-core/1.1-order-limit.html">Порядок и порции выдачи: AS, ORDER BY, LIMIT</a> · <a href="solutions/1.1.html">решения</a><br>
+требует: 1.0 · ≈ 2 ч</li>
+<li>○ <strong>1.2</strong> — <a href="book/1-core/1.2-where.html">Фильтры условий: WHERE, AND, OR, NOT, BETWEEN, IN</a> · <a href="solutions/1.2.html">решения</a><br>
+требует: 1.1 · ≈ 2 ч</li>
+<li>○ <strong>1.3</strong> — <a href="book/1-core/1.3-like-null.html">Шаблоны LIKE, строковые функции, DISTINCT и NULL</a> · <a href="solutions/1.3.html">решения</a><br>
+требует: 1.2 · ≈ 2,5 ч</li>
+<li>○ <strong>1.4</strong> — <a href="book/1-core/1.4-aggregates.html">Агрегатные функции и приведение типов: COUNT, SUM, AVG, MIN, MAX, CAST</a> · <a href="solutions/1.4.html">решения</a><br>
+требует: 1.3 · ≈ 2,5 ч</li>
+<li>○ <strong>1.5</strong> — <a href="book/1-core/1.5-group-by.html">Группировка данных: GROUP BY, HAVING</a> · <a href="solutions/1.5.html">решения</a><br>
+требует: 1.4 · ≈ 2 ч</li>
+<li>○ <strong>1.6</strong> — <a href="book/1-core/1.6-joins.html">Соединение таблиц: INNER JOIN, LEFT JOIN</a> · <a href="solutions/1.6.html">решения</a><br>
+требует: 1.5 · ≈ 3 ч</li>
+</ul>
+<h2 id="часть-2--сложные-запросы">Часть 2 · Сложные запросы</h2>
+<p>FULL и CROSS JOIN, UNION, CASE и COALESCE, подзапросы и CTE, даты и время.</p>
+<ul>
+<li>◐ <strong>2.1</strong> — <a href="book/2-sql/2.1-full-cross-union.html">FULL и CROSS JOIN, UNION</a> · <a href="solutions/2.1.html">решения</a><br>
+требует: 1.6 · ≈ 2,5 ч</li>
+<li>◐ <strong>2.2</strong> — <a href="book/2-sql/2.2-case-coalesce.html">Условия в выражениях: CASE, COALESCE</a> · <a href="solutions/2.2.html">решения</a><br>
+требует: 2.1 · ≈ 2,5 ч</li>
+<li>◐ <strong>2.3</strong> — <a href="book/2-sql/2.3-subqueries-cte.html">Подзапросы и CTE</a> · <a href="solutions/2.3.html">решения</a><br>
+требует: 2.2 · ≈ 2,5 ч</li>
+<li>◐ <strong>2.4</strong> — <a href="book/2-sql/2.4-dates.html">Даты и время: DATE_TRUNC, AGE, INTERVAL</a> · <a href="solutions/2.4.html">решения</a><br>
+требует: 2.3 · ≈ 2,5 ч</li>
+</ul>
+<h2 id="часть-3--изменение-данных-и-структура">Часть 3 · Изменение данных и структура</h2>
+<p>INSERT, UPDATE, DELETE, UPSERT и MERGE, структура, ограничения, представления, проектирование схемы.</p>
+<ul>
+<li>◐ <strong>3.1</strong> — <a href="book/3-write/3.1-dml.html">Изменение данных: INSERT, UPDATE, DELETE, RETURNING</a> · <a href="solutions/3.1.html">решения</a><br>
+требует: 1.6 · ≈ 2,5 ч</li>
+<li>◐ <strong>3.2</strong> — <a href="book/3-write/3.2-upsert-merge.html">Вставить или обновить: UPSERT и MERGE</a> · <a href="solutions/3.2.html">решения</a><br>
+требует: 3.1 · ≈ 2 ч</li>
+<li>◐ <strong>3.3</strong> — <a href="book/3-write/3.3-ddl.html">Структура: CREATE, ALTER, TRUNCATE</a> · <a href="solutions/3.3.html">решения</a><br>
+требует: 3.2 · ≈ 2,5 ч</li>
+<li>◐ <strong>3.4</strong> — <a href="book/3-write/3.4-constraints.html">Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK</a> · <a href="solutions/3.4.html">решения</a><br>
+требует: 3.3 · ≈ 3,5 ч</li>
+<li>◐ <strong>3.5</strong> — <a href="book/3-write/3.5-views.html">Представления: обычные, материализованные, обновляемые</a> · <a href="solutions/3.5.html">решения</a><br>
+требует: 3.1, 2.4 · ≈ 3,5 ч<br>
+справки на месте: транзакции (узел <a class="xref" href="book/4-tx/4.1-transactions.html">4.1</a>)</li>
+<li>◐ <strong>3.6</strong> — <a href="book/3-write/3.6-schema-design.html">Проектирование схемы: сущности, связи, нормальные формы</a> · <a href="solutions/3.6.html">решения</a><br>
+требует: 3.4 · ≈ 3 ч</li>
+</ul>
+<h2 id="часть-4--транзакции-и-индексы">Часть 4 · Транзакции и индексы</h2>
+<p>Транзакции, блокировки и уровни изоляции, индексы, EXPLAIN и EXPLAIN ANALYZE.</p>
+<ul>
+<li>◐ <strong>4.1</strong> — <a href="book/4-tx/4.1-transactions.html">Транзакции: BEGIN, COMMIT, ROLLBACK, SAVEPOINT</a> · <a href="solutions/4.1.html">решения</a><br>
+требует: 3.4 · ≈ 2,5 ч</li>
+<li>● <strong>4.2</strong> — <a href="book/4-tx/4.2-locks-isolation.html">Блокировки и уровни изоляции: FOR UPDATE</a> · <a href="solutions/4.2.html">решения</a><br>
+требует: 4.1 · ≈ 3 ч</li>
+<li>◐ <strong>4.3</strong> — <a href="book/4-tx/4.3-indexes-explain.html">Индексы и EXPLAIN: B-Tree, Seq Scan против Index Scan</a> · <a href="solutions/4.3.html">решения</a><br>
+требует: 4.1 · ≈ 4,5 ч</li>
+</ul>
+<h2 id="часть-5--аналитика">Часть 5 · Аналитика</h2>
+<p>Оконные функции, ранги и смещения, рамка окна, воронки и когорты, панель выручки.</p>
+<ul>
+<li>● <strong>5.1</strong> — <a href="book/5-bi/5.1-windows.html">Оконные функции: OVER, PARTITION BY</a> · <a href="solutions/5.1.html">решения</a><br>
+требует: 2.4 · ≈ 2 ч</li>
+<li>● <strong>5.2</strong> — <a href="book/5-bi/5.2-ranks.html">Ранги и смещения: ROW_NUMBER, RANK, LAG, LEAD</a> · <a href="solutions/5.2.html">решения</a><br>
+требует: 5.1 · ≈ 2,5 ч<br>
+справки на месте: generate_series (узел <a class="xref" href="book/3-write/3.1-dml.html">3.1</a>)</li>
+<li>● <strong>5.3</strong> — <a href="book/5-bi/5.3-frames.html">Рамка окна: ROWS, RANGE, GROUPS</a> · <a href="solutions/5.3.html">решения</a><br>
+требует: 5.2 · ≈ 2,5 ч</li>
+<li>● <strong>5.4</strong> — <a href="book/5-bi/5.4-funnels-cohorts.html">Воронки, когорты, LTV и CAC</a> · <a href="solutions/5.4.html">решения</a><br>
+требует: 5.3 · ≈ 2,5 ч<br>
+<strong>веха: Продуктовый аналитик</strong></li>
+<li>● <strong>5.5</strong> — <a href="book/5-bi/5.5-revenue-dashboard.html">Панель выручки и когорт: витрины для BI</a> · <a href="solutions/5.5.html">решения</a><br>
+требует: 5.4, 3.5 · ≈ 4 ч<br>
+справки на месте: EXPLAIN и планы выполнения (узел <a class="xref" href="book/4-tx/4.3-indexes-explain.html">4.3</a>)<br>
+<strong>веха: BI-инженер</strong></li>
+</ul>
+<h2 id="часть-6--инженерия-данных">Часть 6 · Инженерия данных</h2>
+<p>Иерархии, JSONB, LATERAL, поиск по тексту, загрузка, секции, ETL.</p>
+<ul>
+<li>● <strong>6.1</strong> — <a href="book/6-data/6.1-recursive.html">Иерархии: WITH RECURSIVE</a> · <a href="solutions/6.1.html">решения</a><br>
+требует: 2.3 · ≈ 3 ч</li>
+<li>● <strong>6.2</strong> — <a href="book/6-data/6.2-jsonb-arrays.html">JSONB, массивы и UNNEST</a> · <a href="solutions/6.2.html">решения</a><br>
+требует: 2.3 · ≈ 3,5 ч</li>
+<li>● <strong>6.3</strong> — <a href="book/6-data/6.3-lateral-json-table.html">LATERAL и JSON_TABLE: документ в строки</a> · <a href="solutions/6.3.html">решения</a><br>
+требует: 6.2 · ≈ 2 ч</li>
+<li>● <strong>6.4</strong> — <a href="book/6-data/6.4-text-search.html">Поиск по тексту: регулярные выражения и полнотекстовый поиск</a> · <a href="solutions/6.4.html">решения</a><br>
+требует: 2.3, 4.3 · ≈ 2,5 ч<br>
+справки на месте: элемент массива (узел <a class="xref" href="book/6-data/6.2-jsonb-arrays.html">6.2</a>); VACUUM / ANALYZE (узел <a class="xref" href="book/8-admin/8.2-vacuum-bloat.html">8.2</a>)</li>
+<li>● <strong>6.5</strong> — <a href="book/6-data/6.5-batch-load.html">Загрузка данных: COPY, UPSERT и обновление витрин</a> · <a href="solutions/6.5.html">решения</a><br>
+требует: 6.3, 4.1, 3.5 · ≈ 4 ч</li>
+<li>● <strong>6.6</strong> — <a href="book/6-data/6.6-partitioning.html">Секционирование таблиц: RANGE, LIST, HASH</a> · <a href="solutions/6.6.html">решения</a><br>
+требует: 6.2, 4.3 · ≈ 4,5 ч</li>
+<li>● <strong>6.7</strong> — <a href="book/6-data/6.7-etl.html">Конвейер ETL: от журнала событий до витрины</a> · <a href="solutions/6.7.html">решения</a><br>
+требует: 6.6, 6.5 · ≈ 6 ч<br>
+справки на месте: DISTINCT ON (узел <a class="xref" href="book/5-bi/5.2-ranks.html">5.2</a>); рекомендательный замок (узел <a class="xref" href="book/4-tx/4.2-locks-isolation.html">4.2</a>)<br>
+<strong>веха: Data-инженер</strong></li>
+</ul>
+<h2 id="часть-7--разработка-приложений">Часть 7 · Разработка приложений</h2>
+<p>Фикстуры, функции и триггеры, надёжная запись, наблюдение за приложением, SQL из приложения, пул и миграции.</p>
+<ul>
+<li>◐ <strong>7.1</strong> — <a href="book/7-dev/7.1-fixtures.html">Фикстуры, сброс стенда и проверки ссылочной целостности</a> · <a href="solutions/7.1.html">решения</a><br>
+требует: 4.1, 2.3 · ≈ 3 ч<br>
+<strong>веха: QA-инженер</strong></li>
+<li>● <strong>7.2</strong> — <a href="book/7-dev/7.2-functions-triggers.html">Функции и триггеры: устройство</a> · <a href="solutions/7.2.html">решения</a><br>
+требует: 4.1, 2.4 · ≈ 2,5 ч</li>
+<li>● <strong>7.3</strong> — <a href="book/7-dev/7.3-triggers-practice.html">Триггеры в деле: журнал изменений, страж перехода, UPSERT</a> · <a href="solutions/7.3.html">решения</a><br>
+требует: 7.2 · ≈ 2,5 ч</li>
+<li>● <strong>7.4</strong> — <a href="book/7-dev/7.4-robust-crud.html">Надёжная запись: повтор транзакций и гонки</a> · <a href="solutions/7.4.html">решения</a><br>
+требует: 4.2, 4.3, 2.3 · ≈ 3 ч</li>
+<li>● <strong>7.5</strong> — <a href="book/7-dev/7.5-dev-monitoring.html">Наблюдение за приложением: задержка p95/p99 и целостность</a> · <a href="solutions/7.5.html">решения</a><br>
+требует: 7.4 · ≈ 3 ч</li>
+<li>● <strong>7.6</strong> — <a href="book/7-dev/7.6-app-sql.html">Драйвер: подключение, параметры, транзакции, ошибки и повторы</a> · <a href="solutions/7.6.html">решения</a><br>
+требует: 7.4 · ≈ 3 ч<br>
+справки на месте: параметры запроса (узел <a class="xref" href="book/9-sec/9.3-injections.html">9.3</a>); pg_stat_activity (узел <a class="xref" href="book/8-admin/8.3-diagnostics.html">8.3</a>)<br>
+<strong>веха: Backend-разработчик</strong></li>
+<li>● <strong>7.7</strong> — <a href="book/7-dev/7.7-app-pool.html">Пул, тест без следа и миграции</a> · <a href="solutions/7.7.html">решения</a><br>
+требует: 7.6 · ≈ 2,5 ч<br>
+справки на месте: параметры запроса (узел <a class="xref" href="book/9-sec/9.3-injections.html">9.3</a>) — в решениях</li>
+</ul>
+<h2 id="часть-8--администрирование">Часть 8 · Администрирование</h2>
+<p>Глубокий разбор плана и статистика, очистка, диагностика, репликация, копии и восстановление на момент времени, память, блокировки и пул соединений, мониторинг.</p>
+<ul>
+<li>● <strong>8.1</strong> — <a href="book/8-admin/8.1-explain-analyze.html">Глубокий разбор плана: EXPLAIN ANALYZE</a> · <a href="solutions/8.1.html">решения</a><br>
+требует: 6.3, 6.6, 2.4 · ≈ 4,5 ч</li>
+<li>● <strong>8.2</strong> — <a href="book/8-admin/8.2-vacuum-bloat.html">Обслуживание: VACUUM и раздувание таблиц</a> · <a href="solutions/8.2.html">решения</a><br>
+требует: 8.1, 5.2, 4.2 · ≈ 4 ч</li>
+<li>● <strong>8.3</strong> — <a href="book/8-admin/8.3-diagnostics.html">Диагностика: pg_stat_activity и зависшие сессии</a> · <a href="solutions/8.3.html">решения</a><br>
+требует: 8.2 · ≈ 3,5 ч</li>
+<li>● <strong>8.4</strong> — <a href="book/8-admin/8.4-replication-backup.html">Репликация и резервное копирование</a> · <a href="solutions/8.4.html">решения</a><br>
+требует: 8.3 · ≈ 4 ч<br>
+справки на месте: роли и права (узел <a class="xref" href="book/9-sec/9.1-dcl.html">9.1</a>)</li>
+<li>● <strong>8.5</strong> — <a href="book/8-admin/8.5-dba-tuning.html">Память и планировщик: work_mem, shared_buffers, стоимости</a> · <a href="solutions/8.5.html">решения</a><br>
+требует: 8.3 · ≈ 3 ч</li>
+<li>● <strong>8.6</strong> — <a href="book/8-admin/8.6-deadlocks-connections.html">Взаимоблокировки, соединения и пул</a> · <a href="solutions/8.6.html">решения</a><br>
+требует: 8.5 · ≈ 3 ч</li>
+<li>● <strong>8.7</strong> — <a href="book/8-admin/8.7-dba-monitoring.html">Мониторинг сервера: счётчики, TPS, кэш и учёт запросов</a> · <a href="solutions/8.7.html">решения</a><br>
+требует: 8.6 · ≈ 4 ч</li>
+<li>● <strong>8.8</strong> — <a href="book/8-admin/8.8-dba-dashboard.html">Панель дежурного: временные файлы, ожидания и блокировки</a> · <a href="solutions/8.8.html">решения</a><br>
+требует: 8.7, 8.4 · ≈ 3 ч<br>
+<strong>веха: Администратор баз данных</strong></li>
+<li>● <strong>8.9</strong> — <a href="book/8-admin/8.9-point-in-time.html">Восстановление на момент времени: архив журнала и PITR</a> · <a href="solutions/8.9.html">решения</a><br>
+требует: 8.4 · ≈ 2 ч</li>
+</ul>
+<h2 id="часть-9--безопасность">Часть 9 · Безопасность</h2>
+<p>Вход на сервер, роли и права, политики изоляции строк, инъекции, шифрование, аудит, периметр доступа.</p>
+<ul>
+<li>● <strong>9.0</strong> — <a href="book/9-sec/9.0-server-access.html">Вход на сервер: pg_hba.conf, пароли и TLS</a> · <a href="solutions/9.0.html">решения</a><br>
+требует: 1.6 · ≈ 2,5 ч<br>
+справки на месте: роли и права (узел <a class="xref" href="book/9-sec/9.1-dcl.html">9.1</a>)</li>
+<li>◐ <strong>9.1</strong> — <a href="book/9-sec/9.1-dcl.html">Управление доступом: CREATE ROLE, GRANT, REVOKE</a> · <a href="solutions/9.1.html">решения</a><br>
+требует: 1.6 · ≈ 3,5 ч</li>
+<li>● <strong>9.2</strong> — <a href="book/9-sec/9.2-rls.html">Row-Level Security: политики изоляции строк</a> · <a href="solutions/9.2.html">решения</a><br>
+требует: 9.1, 4.1, 2.3 · ≈ 3,5 ч</li>
+<li>● <strong>9.3</strong> — <a href="book/9-sec/9.3-injections.html">Защита от инъекций: подготовленные выражения</a> · <a href="solutions/9.3.html">решения</a><br>
+требует: 9.2, 7.2 · ≈ 3 ч</li>
+<li>● <strong>9.4</strong> — <a href="book/9-sec/9.4-pgcrypto.html">Криптография: pgcrypto и маскирование персональных данных</a> · <a href="solutions/9.4.html">решения</a><br>
+требует: 9.3 · ≈ 3,5 ч</li>
+<li>● <strong>9.5</strong> — <a href="book/9-sec/9.5-pgaudit.html">Журнал аудита сервера: pgaudit</a> · <a href="solutions/9.5.html">решения</a><br>
+требует: 9.4, 7.3 · ≈ 3 ч</li>
+<li>● <strong>9.6</strong> — <a href="book/9-sec/9.6-audit-triggers.html">Аудит триггерами и SECURITY DEFINER</a> · <a href="solutions/9.6.html">решения</a><br>
+требует: 9.5 · ≈ 3 ч</li>
+<li>● <strong>9.7</strong> — <a href="book/9-sec/9.7-rls-perimeter.html">Периметр доступа: RLS, маски и пути обхода</a> · <a href="solutions/9.7.html">решения</a><br>
+требует: 9.6, 3.5, 4.3, 9.0 · ≈ 3 ч<br>
+справки на месте: pg_stat_activity (узел <a class="xref" href="book/8-admin/8.3-diagnostics.html">8.3</a>)</li>
+<li>● <strong>9.8</strong> — <a href="book/9-sec/9.8-incident-panel.html">Панель инцидентов информационной безопасности</a> · <a href="solutions/9.8.html">решения</a><br>
+требует: 9.7 · ≈ 4 ч<br>
+справки на месте: VACUUM / ANALYZE (узел <a class="xref" href="book/8-admin/8.2-vacuum-bloat.html">8.2</a>); FILTER (WHERE ...) (узел <a class="xref" href="book/5-bi/5.4-funnels-cohorts.html">5.4</a>) — в решениях<br>
+<strong>веха: Инженер по безопасности</strong></li>
+</ul>
+<h2 id="маршруты-по-ролям">Маршруты по ролям</h2>
+<p>Маршрут роли — её веха и всё, что веха требует, в порядке чтения. Узлы вне маршрута роли не обязательны: их читают по интересу. Часы — сумма оценок узлов маршрута.</p>
+<table>
+<thead>
+<tr><th>роль</th><th>узлов</th><th>маршрут</th><th>веха</th><th>часов</th></tr>
+</thead>
+<tbody>
+<tr><td>Продуктовый аналитик</td><td>15</td><td>1.0–1.6, 2.1–2.4, 5.1–5.4</td><td>5.4 Воронки, когорты, LTV и CAC</td><td>≈ 36</td></tr>
+<tr><td>BI-инженер</td><td>18</td><td>1.0–1.6, 2.1–2.4, 3.1, 3.5, 5.1–5.5</td><td>5.5 Панель выручки и когорт</td><td>≈ 46</td></tr>
+<tr><td>Data-инженер</td><td>23</td><td>1.0–1.6, 2.1–2.4, 3.1–3.5, 4.1, 4.3, 6.2, 6.3, 6.5–6.7</td><td>6.7 Конвейер ETL</td><td>≈ 67</td></tr>
+<tr><td>QA-инженер</td><td>16</td><td>1.0–1.6, 2.1–2.3, 3.1–3.4, 4.1, 7.1</td><td>7.1 Фикстуры, сброс стенда и проверки ссылочной целостности</td><td>≈ 40</td></tr>
+<tr><td>Backend-разработчик</td><td>19</td><td>1.0–1.6, 2.1–2.3, 3.1–3.4, 4.1–4.3, 7.4, 7.6</td><td>7.6 Драйвер</td><td>≈ 50</td></tr>
+<tr><td>Администратор баз данных</td><td>31</td><td>1.0–1.6, 2.1–2.4, 3.1–3.4, 4.1–4.3, 5.1, 5.2, 6.2, 6.3, 6.6, 8.1–8.8</td><td>8.8 Панель дежурного</td><td>≈ 90</td></tr>
+<tr><td>Инженер по безопасности</td><td>29</td><td>1.0–1.6, 2.1–2.4, 3.1–3.5, 4.1, 4.3, 7.2, 7.3, 9.0–9.8</td><td>9.8 Панель инцидентов информационной безопасности</td><td>≈ 81</td></tr>
+</tbody>
+</table>
+<p><strong>Продуктовый аналитик.</strong> Вы готовы к SQL-части этой работы: воронки, когорты, удержание, LTV и CAC. В книге для этой роли есть ещё узлы: 3.5, 5.5, 6.2. Вместе с предпосылками, которых на маршруте нет: 3.5 — 2 узла, 5.5 — 3 узла. Вне книги роли нужны: статистика и A/B-тесты, BI-инструмент.</p>
+<p><strong>BI-инженер.</strong> Вы готовы к SQL-части этой работы: витрины, представления и запросы панели. В книге для этой роли есть ещё узлы: 4.3, 6.5, 8.1. Вместе с предпосылками, которых на маршруте нет: 4.3 — 5 узлов, 6.5 — 7 узлов, 8.1 — 9 узлов. Вне книги роли нужны: Superset или Metabase, моделирование хранилища, планировщик заданий.</p>
+<p><strong>Data-инженер.</strong> Вы готовы к SQL-части этой работы: загрузка, идемпотентная дозагрузка, JSONB, секции, витрины, сверка. В книге для этой роли есть ещё узлы: 3.6, 6.1, 6.4, 7.2, 8.1. Вне книги роли нужны: оркестратор, захват изменений (CDC), колоночные хранилища.</p>
+<p><strong>QA-инженер.</strong> Вы готовы к SQL-части этой работы: фикстуры, сброс стенда, проверки ссылочной целостности. В книге для этой роли есть ещё узлы: 3.6, 4.2, 7.3, 7.4, 7.6, 7.7. Вместе с предпосылками, которых на маршруте нет: 7.3 — 3 узла, 7.4 — 3 узла, 7.6 — 4 узла, 7.7 — 5 узлов. Вне книги роли нужны: фреймворк тестов, CI.</p>
+<p><strong>Backend-разработчик.</strong> Вы готовы к SQL-части этой работы: запись и ограничения, транзакции, блокировки и повторы, индексы, SQL из кода приложения. В книге для этой роли есть ещё узлы: 3.6, 6.2, 6.4, 7.2, 7.3, 7.5, 7.7, 8.6, 9.3. Вместе с предпосылками, которых на маршруте нет: 7.2 — 2 узла, 7.3 — 3 узла, 8.6 — 11 узлов, 9.3 — 5 узлов. Вне книги роли нужны: инструменты миграций схемы, ORM.</p>
+<p><strong>Администратор баз данных.</strong> Вы готовы к SQL-части этой работы: планы, очистка, диагностика, репликация и копии, память, блокировки, мониторинг. В книге для этой роли есть ещё узлы: 6.5, 6.7, 8.9, 9.0, 9.1, 9.5. Вместе с предпосылками, которых на маршруте нет: 6.5 — 2 узла, 6.7 — 3 узла, 9.5 — 7 узлов. Вне книги роли нужны: ОС и диски, pgBackRest или Patroni, Prometheus.</p>
+<p><strong>Инженер по безопасности.</strong> Вы готовы к SQL-части этой работы: вход на сервер, роли и права, политики изоляции строк, инъекции, шифрование, аудит, проверка периметра. В книге для этой роли есть ещё узлы: 7.6, 8.3, 8.4. Вместе с предпосылками, которых на маршруте нет: 7.6 — 3 узла, 8.3 — 9 узлов, 8.4 — 10 узлов. Вне книги роли нужны: сеть и ОС, SIEM, центр сертификации и выпуск сертификатов.</p>
+<h2 id="коротко-по-частям-и-маршрутам">Коротко по частям и маршрутам</h2>
+<p><a href="%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Итоги узлов на одном листе</a> — разделы «Коротко» глав по частям книги, по вводному курсу и по маршрутам ролей.</p>
+<p><a href="short/intro.html">Лист вводного курса</a> — его узлы по порядку и итоговая работа.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="README.html">О книге</a></nav>
+</body>
+</html>

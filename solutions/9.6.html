@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 9.6 «Аудит триггерами и SECURITY DEFINER» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.6-audit-triggers.html">← Глава 9.6 Аудит триггерами и SECURITY DEFINER</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-96-аудит-триггерами-и-security-definer">Решения к узлу 9.6 «Аудит триггерами и SECURITY DEFINER»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава после «Уборки» <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#9610-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.6.10</a>:
+ни одной учебной роли в кластере нет, таблицы <code>hub_access</code>, <code>clients_audit</code>
+и <code>login_audit</code> удалены, все функции главы удалены вместе с ними, триггера
+на вход в базе нет. Следов в данных
+глава тоже не оставляет: клиенту 1, которого опыт <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#963-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%B2%D0%B8%D0%B4%D0%B8%D1%82-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B3%D0%BE">9.6.3</a> перевёл в уровень
+<code>plus</code>, уборка вернула исходный <code>premium</code>.</p>
+<p>Поэтому каждая задача заводит нужные ей роли и объекты сама и убирает
+за собой в том же разделе: роли живут в кластере, а не в базе, и забытая
+роль достанется следующей задаче и следующему узлу. Имена ролей начинаются
+с приставки mer_, как во всей части «Безопасность».</p>
+<p>Отсутствие права проверяется здесь не только отказом, но и запросом
+к каталогу: <code>has_table_privilege</code>, <code>has_column_privilege</code>
+и <code>has_function_privilege</code> отвечают на вопрос «есть ли у роли такое
+право» до того, как роль это право попробует. В работе с правами это
+основной инструмент: отказ показывает, что право отсутствует сейчас
+и на этом объекте, а каталог отвечает про любую пару «роль — объект»
+и не требует переключаться на роль.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#9611-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.6.11</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>искать в public</code> = <code>f</code>, <code>создать в public</code> = <code>f</code>,
+<code>временная таблица</code> = <code>t</code>.</p>
+<pre><code class="language-sql">SELECT has_schema_privilege('public', 'public', 'USAGE') AS "искать в public",
+       has_schema_privilege('public', 'public', 'CREATE') AS "создать в public",
+       has_database_privilege('public', current_database(), 'TEMP')
+           AS "временная таблица";</code></pre>
+<pre><code class="language-text">+-----------------+------------------+-------------------+
+| искать в public | создать в public | временная таблица |
++-----------------+------------------+-------------------+
+| f               | f                | t                 |
++-----------------+------------------+-------------------+</code></pre>
+<p>У псевдороли <code>PUBLIC</code> на схему <code>public</code> в «Меридиане» нет ни <code>USAGE</code>,
+ни <code>CREATE</code>: схема пересоздана при сборке базы без подразумеваемых прав.
+Положить подставную таблицу в <code>public</code> роль не может, поэтому в разделе <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#965-%D0%BE%D0%B1%D0%BE%D1%80%D0%BE%D1%82%D0%BD%D0%B0%D1%8F-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B0-%D1%87%D1%83%D0%B6%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D0%BF%D0%BE%D0%B4-%D1%82%D0%B5%D0%BC-%D0%B6%D0%B5-%D0%B8%D0%BC%D0%B5%D0%BD%D0%B5%D0%BC">9.6.5</a>
+ей понадобилась своя схема. А право <code>TEMP</code> на базу у <code>PUBLIC</code> есть
+по умолчанию: временную таблицу создаст любая роль без единого <code>GRANT</code>,
+и схема <code>pg_temp</code>, если её не назвать в пути, просматривается первой. Отсюда
+и правило: в закреплённом пути <code>pg_temp</code> — последний. Перечитать: раздел
+<a class="xref" href="../book/9-sec/9.6-audit-triggers.html#966-%D0%B7%D0%B0%D1%89%D0%B8%D1%82%D0%B0-%D0%B7%D0%B0%D0%BA%D1%80%D0%B5%D0%BF%D0%B8%D1%82%D1%8C-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0">9.6.6</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>переписать</code> = <code>t</code>, <code>стереть</code> = <code>t</code>: журнал такая роль не прочтёт,
+но перепишет и сотрёт.</p>
+<pre><code class="language-sql">SELECT has_table_privilege('pg_write_all_data', 'clients', 'INSERT') AS "дописать",
+       has_table_privilege('pg_write_all_data', 'clients', 'SELECT') AS "прочитать",
+       has_table_privilege('pg_write_all_data', 'clients', 'UPDATE') AS "переписать",
+       has_table_privilege('pg_write_all_data', 'clients', 'DELETE') AS "стереть";</code></pre>
+<pre><code class="language-text">+----------+-----------+------------+---------+
+| дописать | прочитать | переписать | стереть |
++----------+-----------+------------+---------+
+| t        | f         | t          | t       |
++----------+-----------+------------+---------+</code></pre>
+<p>Предопределённая роль <code>pg_write_all_data</code> даёт на все таблицы <code>INSERT</code>,
+<code>UPDATE</code> и <code>DELETE</code>, а <code>SELECT</code> не даёт. «Пишет, но не читает» — не то же,
+что «только дописывает»: команда <code>UPDATE</code> без условия переподпишет строки
+журнала чужим именем, а <code>DELETE</code> без условия очистит его целиком, и для этого
+не нужно прочитать ни строки. Журнал на дозапись строят иначе: одно право
+<code>INSERT</code>, и то только на колонки, которые передаёт триггер. Перечитать:
+раздел <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#963-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%B2%D0%B8%D0%B4%D0%B8%D1%82-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B3%D0%BE">9.6.3</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>lower</code> = <code>t</code>, <code>pg_read_file</code> = <code>f</code>.</p>
+<pre><code class="language-sql">SELECT has_function_privilege('public', 'lower(text)', 'EXECUTE') AS "lower",
+       has_function_privilege('public', 'pg_read_file(text)', 'EXECUTE') AS "pg_read_file";</code></pre>
+<pre><code class="language-text">+-------+--------------+
+| lower | pg_read_file |
++-------+--------------+
+| t     | f            |
++-------+--------------+</code></pre>
+<p>Правило действует и на встроенные функции: при создании право <code>EXECUTE</code>
+получает <code>PUBLIC</code>, поэтому <code>lower</code> вызовет любая роль. Опасные функции сервер
+закрывает сам — тем же приёмом, что раздел <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>, отзывом <code>EXECUTE</code>
+у <code>PUBLIC</code>: файлы на машине сервера по умолчанию читает суперпользователь
+и тот, кому это право выдали поимённо. Перечитать: раздел <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: через функцию — маски вида «a***@meridian.example», в каталоге — «f» на
+почту и «t» на маску: читать почту роль не может, вызывать функцию — может.</p>
+<p>Задача повторяет ход раздела <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#961-%D1%87%D1%8C%D0%B8-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0-%D1%83-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8">9.6.1</a>, только маскируется не телефон,
+а почта. Три шага обязательны, и пропуск любого меняет результат.
+Первый — выдать роли право на те колонки, которые ей положены,
+и <strong>не</strong> выдавать на <code>email</code>. Второй — объявить функцию с правами
+владельца и закреплённым путём поиска: без <code>SET search_path</code> функция
+попадает в находки проверки по каталогу из раздела <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#966-%D0%B7%D0%B0%D1%89%D0%B8%D1%82%D0%B0-%D0%B7%D0%B0%D0%BA%D1%80%D0%B5%D0%BF%D0%B8%D1%82%D1%8C-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0">9.6.6</a>. Третий — забрать
+<code>EXECUTE</code> у <code>PUBLIC</code> и выдать его поимённо, как в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>; без этого дверь
+к почте открыта любой роли в базе.</p>
+<p>Колонка <code>email</code> объявлена <code>NOT NULL</code>, поэтому <code>coalesce</code> здесь, в отличие
+от телефона в главе, не нужен. Маска оставляет первую букву и домен
+целиком: этого хватает, чтобы отличить один адрес от другого в разговоре
+с клиентом, и мало, чтобы написать по нему письмо.</p>
+<pre><code class="language-sql">CREATE ROLE mer_support;
+GRANT USAGE ON SCHEMA public TO mer_support;
+GRANT SELECT (client_id, display_name) ON clients TO mer_support;
+
+CREATE FUNCTION email_mask(p_client integer) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT left(email, 1) || '***@' || split_part(email, '@', 2)
+    FROM clients WHERE client_id = p_client
+$$;
+
+REVOKE EXECUTE ON FUNCTION email_mask(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION email_mask(integer) TO mer_support;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">SELECT client_id, display_name, email_mask(client_id) AS "почта"
+FROM clients
+WHERE client_id IN (1, 3, 5)
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+----------------+-----------------------+
+| client_id |  display_name  |         почта         |
++-----------+----------------+-----------------------+
+|         1 | Анна Смирнова  | a***@meridian.example |
+|         3 | Вера Ильина    | v***@meridian.example |
+|         5 | Дарья Кузьмина | d***@meridian.example |
++-----------+----------------+-----------------------+</code></pre>
+<p>Через функцию почта видна. Напрямую — нет: та же роль, та же колонка,
+тот же сеанс:</p>
+<pre><code class="language-sql">SELECT client_id, email FROM clients ORDER BY client_id LIMIT 3;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table clients</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Каталог показывает обе половины устройства сразу: читать <code>email</code> роль
+не может, вызывать функцию, которая его читает, — может.</p>
+<pre><code class="language-sql">SELECT has_column_privilege('mer_support', 'clients', 'display_name', 'SELECT') AS "имя",
+       has_column_privilege('mer_support', 'clients', 'email', 'SELECT')        AS "почта",
+       has_function_privilege('mer_support', 'email_mask(integer)', 'EXECUTE')  AS "маска";</code></pre>
+<pre><code class="language-text">+-----+-------+-------+
+| имя | почта | маска |
++-----+-------+-------+
+| t   | f     | t     |
++-----+-------+-------+</code></pre>
+<p>Стоит вглядеться в напечатанный выше отказ. Сервер говорит
+«for table», а не «for column email»: проверка
+прав на колонки заканчивается отказом на уровне таблицы, и по тексту
+ошибки нельзя понять, какой именно колонки не хватило. Это не мелочь
+при разборе чужого отказа — колонку приходится искать по каталогу,
+запросом вроде приведённого выше.</p>
+<p>Уборка. Функция принадлежит <code>postgres</code>, поэтому <code>DROP OWNED BY</code> её
+не тронет — снимет только выданные роли права; функцию удаляем отдельно.</p>
+<pre><code class="language-sql">DROP OWNED BY mer_support;
+DROP ROLE mer_support;
+DROP FUNCTION email_mask(integer);</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: таблицу соответствия курьер не видит — код <code>42501</code>, а заказы видит только
+своего хаба: минимальный и максимальный хаб — 2.</p>
+<p>В разделе <a class="xref" href="../book/9-sec/9.2-rls.html#924-%D1%80%D0%B0%D0%B1%D0%BE%D1%87%D0%B8%D0%B9-%D1%81%D0%BF%D0%BE%D1%81%D0%BE%D0%B1-%D0%BF%D1%80%D0%B8%D0%B2%D1%8F%D0%B7%D0%BA%D0%B0-%D0%BA-%D1%80%D0%BE%D0%BB%D0%B8">9.2.4</a> таблицу соответствия пришлось открыть на чтение: условие
+политики выполняется с правами спрашивающего, и без <code>GRANT SELECT ON hub_access</code> запрос к заказам падал бы с отказом на таблице, о которой
+курьер даже не знает. Функция с правами владельца снимает это требование:
+внутри неё таблицу читает <code>postgres</code>, а роли достаточно права <code>EXECUTE</code>.</p>
+<p>Ключевая деталь — та же, что в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#962-%D1%81%D0%BF%D1%80%D1%8F%D1%82%D0%B0%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0-%D1%81%D0%BE%D0%BE%D1%82%D0%B2%D0%B5%D1%82%D1%81%D1%82%D0%B2%D0%B8%D1%8F">9.6.2</a>: <code>current_user</code> вычисляется
+<strong>снаружи</strong>, в тексте политики, и туда попадает вызывающий. Написав
+<code>WHERE role_name = current_user</code> внутри тела функции, вы получили бы хаб
+роли <code>postgres</code>, которой в таблице нет, — функция вернула бы <code>NULL</code>,
+условие политики не выполнилось бы ни на одной строке, и курьер увидел
+бы пустой список. Именно так ломается первая попытка.</p>
+<pre><code class="language-sql">CREATE ROLE mer_courier;
+GRANT USAGE ON SCHEMA public TO mer_courier;
+GRANT SELECT ON orders TO mer_courier;
+
+CREATE TABLE hub_access (
+    role_name text PRIMARY KEY,
+    hub_id    integer NOT NULL
+);
+INSERT INTO hub_access (role_name, hub_id) VALUES ('mer_courier', 2);
+
+CREATE FUNCTION hub_of(p_role text) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT hub_id FROM hub_access WHERE role_name = p_role
+$$;
+
+REVOKE EXECUTE ON FUNCTION hub_of(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION hub_of(text) TO mer_courier;
+
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY orders_own_hub ON orders
+    FOR SELECT
+    TO mer_courier
+    USING (hub_id = hub_of(current_user));</code></pre>
+<p>Роль получила право на заказы и на вызов функции — и не получила права
+на таблицу соответствия:</p>
+<pre><code class="language-sql">SELECT has_table_privilege('mer_courier', 'orders', 'SELECT')          AS "заказы",
+       has_table_privilege('mer_courier', 'hub_access', 'SELECT')      AS "соответствия",
+       has_function_privilege('mer_courier', 'hub_of(text)', 'EXECUTE') AS "функция";</code></pre>
+<pre><code class="language-text">+--------+--------------+---------+
+| заказы | соответствия | функция |
++--------+--------------+---------+
+| t      | f            | t       |
++--------+--------------+---------+</code></pre>
+<p>Переключимся на курьера и попробуем прочитать таблицу соответствия
+напрямую:</p>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT role_name, hub_id FROM hub_access;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table hub_access</code></pre>
+<p>А политика, которая читает ту же самую таблицу через функцию с правами
+владельца, работает:</p>
+<pre><code class="language-sql">SELECT current_user AS "действует",
+       count(*)     AS "видит заказов",
+       min(hub_id)  AS "минимальный хаб",
+       max(hub_id)  AS "максимальный хаб"
+FROM orders;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-----------------+------------------+
+|  действует  | видит заказов | минимальный хаб | максимальный хаб |
++-------------+---------------+-----------------+------------------+
+| mer_courier |            36 |               2 |                2 |
++-------------+---------------+-----------------+------------------+</code></pre>
+<p>Видно 36 заказов из 439, и минимум с максимумом хаба совпали: курьер
+видит только второй хаб. Третий пункт тикета закрыт — таблица
+соответствия невидима, а изоляция строк работает.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Уборка. Политика удаляется до отзыва прав, изоляция строк выключается,
+чтобы следующие задачи работали со всеми 439 заказами.</p>
+<pre><code class="language-sql">DROP POLICY orders_own_hub ON orders;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY mer_courier;
+DROP ROLE mer_courier;
+DROP FUNCTION hub_of(text);
+DROP TABLE hub_access;</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: чтение, изменение и удаление журнала от роли получают один и тот же код
+<code>42501</code>, а обновление заказов 4 и 7 ложится в журнал двумя записями с её именем.</p>
+<p>Журнал повторяет устройство из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#963-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%B2%D0%B8%D0%B4%D0%B8%D1%82-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B3%D0%BE">9.6.3</a>, перенесённое на заказы. Три места,
+где ошибаются:</p>
+<ul>
+<li>триггерная функция остаётся <code>SECURITY INVOKER</code> — иначе в <code>actor</code>
+окажется владелец, как показал опыт <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#964-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BD%D0%B5-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D1%81-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0%D0%BC%D0%B8-%D0%B2%D0%BB%D0%B0%D0%B4%D0%B5%D0%BB%D1%8C%D1%86%D0%B0">9.6.4</a>;</li>
+<li>колонку <code>actor</code> триггер не заполняет: её ставит значение по умолчанию,
+и <code>current_user</code> в нём вычисляется в момент вставки, то есть в сеансе
+действующего;</li>
+<li>право выдаётся не на таблицу целиком, а на <strong>две колонки</strong>, которые
+передаёт триггер. Выдать <code>INSERT</code> на всю таблицу — значит позволить
+роли подписать запись чужим именем.</li>
+</ul>
+<pre><code class="language-sql">CREATE ROLE mer_dispatch;
+GRANT USAGE ON SCHEMA public TO mer_dispatch;
+GRANT SELECT, UPDATE ON orders TO mer_dispatch;
+
+CREATE TABLE orders_audit (
+    audit_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    order_id integer NOT NULL,
+    action   text    NOT NULL,
+    actor    text    NOT NULL DEFAULT current_user
+);
+
+CREATE FUNCTION log_orders() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO orders_audit (order_id, action)
+    VALUES (NEW.order_id, TG_OP);
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER orders_audit_trg
+    AFTER UPDATE ON orders
+    FOR EACH ROW EXECUTE FUNCTION log_orders();
+
+GRANT INSERT (order_id, action) ON orders_audit TO mer_dispatch;</code></pre>
+<p>Расстановка прав видна в каталоге ещё до первой попытки: у роли есть
+дозапись в две колонки — и нет ни чтения, ни изменения, ни удаления.</p>
+<pre><code class="language-sql">SELECT has_column_privilege('mer_dispatch', 'orders_audit', 'order_id', 'INSERT') AS "дозапись",
+       has_table_privilege('mer_dispatch', 'orders_audit', 'SELECT')              AS "чтение",
+       has_table_privilege('mer_dispatch', 'orders_audit', 'UPDATE')              AS "изменение",
+       has_table_privilege('mer_dispatch', 'orders_audit', 'DELETE')              AS "удаление";</code></pre>
+<pre><code class="language-text">+----------+--------+-----------+----------+
+| дозапись | чтение | изменение | удаление |
++----------+--------+-----------+----------+
+| t        | f      | f         | f        |
++----------+--------+-----------+----------+</code></pre>
+<p>Теперь сами отказы — те три, ради которых журнал и устроен так.
+Переключаемся на диспетчера:</p>
+<pre><code class="language-sql">SET ROLE mer_dispatch;</code></pre>
+<p>Чтение журнала:</p>
+<pre><code class="language-sql">SELECT count(*) FROM orders_audit;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table orders_audit</code></pre>
+<p>Изменение уже записанного — попытка переподписать запись чужим именем:</p>
+<pre><code class="language-sql">UPDATE orders_audit SET actor = 'postgres';</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table orders_audit</code></pre>
+<p>Удаление записей:</p>
+<pre><code class="language-sql">DELETE FROM orders_audit;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table orders_audit</code></pre>
+<p>Три команды отвергнуты слово в слово одинаково, и это не совпадение:
+причина одна — роли дан <code>INSERT</code> на две колонки и больше ничего.
+Ни одна из трёх не доходит до строк и не зависит от того, сколько строк
+она собиралась тронуть: отказ приходит на таблицу.</p>
+<p>Проверим, что при этом сама работа делается. Заказы 4 и 7 были в пути;
+диспетчер, не выходя из той же роли, отмечает их доставленными.</p>
+<pre><code class="language-sql">UPDATE orders SET status = 'delivered' WHERE order_id IN (4, 7);</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Обновление прошло: у роли есть <code>INSERT</code> на те колонки, которые передаёт
+триггер, и записи в журнал легли.</p>
+<pre><code class="language-sql">SELECT audit_id, order_id, action, actor FROM orders_audit ORDER BY audit_id;</code></pre>
+<pre><code class="language-text">+----------+----------+--------+--------------+
+| audit_id | order_id | action |    actor     |
++----------+----------+--------+--------------+
+|        1 |        4 | UPDATE | mer_dispatch |
+|        2 |        7 | UPDATE | mer_dispatch |
++----------+----------+--------+--------------+</code></pre>
+<p>Две строки на два изменённых заказа, и в обеих стоит <code>mer_dispatch</code> —
+тот, кто действовал, а не тот, кто подключился. Ограничение из <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#732-%D1%87%D0%B5%D0%B3%D0%BE-%D1%8D%D1%82%D0%BE%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D1%91%D1%82">7.3.2</a>
+в силе: журнал живёт в одной транзакции с изменением, и откат уносит
+запись вместе с обновлением заказа.</p>
+<p>Уборка. Сначала снимается триггер, затем заказы 4 и 7 возвращаются
+в статус <code>in_transit</code>, в котором их застала задача: иначе следующие
+задачи и узлы увидят их доставленными.</p>
+<pre><code class="language-sql">DROP TRIGGER orders_audit_trg ON orders;
+UPDATE orders SET status = 'in_transit' WHERE order_id IN (4, 7);
+DROP FUNCTION log_orders();
+DROP TABLE orders_audit;
+DROP OWNED BY mer_dispatch;
+DROP ROLE mer_dispatch;</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: подменённая временная таблица даёт роли ставку 90 вместо 5; после правки
+пути, где <code>pg_temp</code> назван последним, функция снова отдаёт 5.</p>
+<p>Опасность из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#966-%D0%B7%D0%B0%D1%89%D0%B8%D1%82%D0%B0-%D0%B7%D0%B0%D0%BA%D1%80%D0%B5%D0%BF%D0%B8%D1%82%D1%8C-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0">9.6.6</a>: если <code>pg_temp</code> в закреплённом пути не назван, сервер
+просматривает временную схему первой, и роли не нужна своя схема — хватит
+одной временной таблицы. Возьмём таблицу процентных ставок: настоящая ставка
+роли — 5 процентов. Путь у функции закреплён, но без <code>pg_temp</code>:</p>
+<pre><code class="language-sql">CREATE ROLE mer_shadow;
+GRANT USAGE ON SCHEMA public TO mer_shadow;
+
+CREATE TABLE zone_rate (
+    role_name text PRIMARY KEY,
+    rate_pct  integer NOT NULL
+);
+INSERT INTO zone_rate (role_name, rate_pct) VALUES ('mer_shadow', 5);
+
+CREATE FUNCTION rate_of(p_role text) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT rate_pct FROM zone_rate WHERE role_name = p_role
+$$;</code></pre>
+<p>Своей схемы у роли нет, права на <code>zone_rate</code> тоже, а <code>EXECUTE</code> осталось
+у <code>PUBLIC</code>. Временную таблицу с тем же именем роль создаёт без всякого
+<code>GRANT</code>: право <code>TEMP</code> на базу есть у <code>PUBLIC</code>. Свой <code>search_path</code> роль
+не трогает:</p>
+<pre><code class="language-sql">SET ROLE mer_shadow;</code></pre>
+<pre><code class="language-sql">CREATE TEMP TABLE zone_rate (role_name text, rate_pct integer);
+INSERT INTO pg_temp.zone_rate (role_name, rate_pct) VALUES ('mer_shadow', 90);</code></pre>
+<pre><code class="language-sql">SELECT rate_of(current_user) AS "моя ставка";</code></pre>
+<pre><code class="language-text">+------------+
+| моя ставка |
++------------+
+|         90 |
++------------+</code></pre>
+<p>Девяносто процентов вместо пяти — число, которое роль вписала себе сама.
+Схема <code>public</code> в закреплённом пути названа, но временная схема, которой
+в нём нет, просматривается раньше всех, и имя <code>zone_rate</code> в теле функции
+нашлось в ней.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Чинится одной строкой, и пересоздавать функцию для этого не нужно:
+путь поиска — такое же свойство объявления, как режим прав, а свойства
+меняет <code>ALTER FUNCTION</code> (в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#969-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.6.9</a> им же переключали <code>SECURITY INVOKER</code>).</p>
+<pre><code class="language-sql">ALTER FUNCTION rate_of(text) SET search_path = pg_catalog, public, pg_temp;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_shadow;</code></pre>
+<pre><code class="language-sql">SELECT rate_of(current_user) AS "моя ставка";</code></pre>
+<pre><code class="language-text">+------------+
+| моя ставка |
++------------+
+|          5 |
++------------+</code></pre>
+<p>Временная таблица никуда не делась, а функция читает настоящую: названная
+в конце списка, <code>pg_temp</code> просматривается последней, и до неё дело
+не доходит, пока имя находится в <code>public</code>.</p>
+<pre><code class="language-sql">DROP TABLE pg_temp.zone_rate;
+RESET ROLE;</code></pre>
+<pre><code class="language-sql">DROP OWNED BY mer_shadow;
+DROP ROLE mer_shadow;
+DROP FUNCTION rate_of(text);
+DROP TABLE zone_rate;</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: в свежей базе таких функций 0; подложенную находку — «orders_total_def» с
+владельцем «postgres» — запрос видит.</p>
+<p>Запрос из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#966-%D0%B7%D0%B0%D1%89%D0%B8%D1%82%D0%B0-%D0%B7%D0%B0%D0%BA%D1%80%D0%B5%D0%BF%D0%B8%D1%82%D1%8C-%D0%BF%D1%83%D1%82%D1%8C-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0">9.6.6</a> отличается от нужного двумя мелочами. Там он был сужен
+до схемы <code>public</code> и до имён <code>hub_of%</code> — потому что искал три конкретные
+функции главы. Аудиту нужен весь каталог: ограничение по схеме
+и по имени убирается, а условие переворачивается — интересны те функции,
+у которых <code>prosecdef</code> истинно, а закреплённого пути <strong>нет</strong>.</p>
+<p>Проверка на <code>proconfig IS NULL</code> одна не годится: список <code>proconfig</code>
+хранит все <code>SET</code> из объявления, и функция, у которой закреплён,
+например, <code>statement_timeout</code>, дала бы непустой список без всякого
+пути поиска. Поэтому проверяется вхождение подстроки <code>search_path=</code>.</p>
+<pre><code class="language-sql">SELECT count(*) AS "опасных функций"
+FROM pg_proc AS p
+JOIN pg_namespace AS n ON n.oid = p.pronamespace
+WHERE p.prosecdef
+  AND (p.proconfig IS NULL
+       OR p.proconfig::text NOT LIKE '%search_path=%');</code></pre>
+<pre><code class="language-text">+-----------------+
+| опасных функций |
++-----------------+
+|               0 |
++-----------------+</code></pre>
+<p>Ноль — и это ответ на вопрос задачи. В свежей базе «Меридиана» своих
+функций с правами владельца нет вовсе, а системные функции <code>pg_catalog</code>
+под условие не подпадают.</p>
+<p>Ноль, полученный запросом, который не нашёл бы ничего и будучи
+написанным неверно, доверия не заслуживает. Поэтому подложим находку —
+функцию с правами владельца и без закреплённого пути:</p>
+<pre><code class="language-sql">CREATE FUNCTION orders_total_def() RETURNS numeric
+LANGUAGE sql STABLE SECURITY DEFINER
+AS $$ SELECT sum(total_amount) FROM orders $$;</code></pre>
+<pre><code class="language-sql">SELECT n.nspname                   AS "схема",
+       p.proname                   AS "функция",
+       pg_get_userbyid(p.proowner) AS "владелец"
+FROM pg_proc AS p
+JOIN pg_namespace AS n ON n.oid = p.pronamespace
+WHERE p.prosecdef
+  AND (p.proconfig IS NULL
+       OR p.proconfig::text NOT LIKE '%search_path=%')
+ORDER BY n.nspname, p.proname;</code></pre>
+<pre><code class="language-text">+--------+------------------+----------+
+| схема  |     функция      | владелец |
++--------+------------------+----------+
+| public | orders_total_def | postgres |
++--------+------------------+----------+</code></pre>
+<p>Запрос находку видит. Колонка «владелец» в таком отчёте важнее, чем
+кажется: по последней строке таблицы из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a> функция с владельцем
+<code>postgres</code> — это дыра в весь сервер, а функция с владельцем-ролью,
+у которой есть право на одну таблицу, — дыра в одну таблицу.</p>
+<pre><code class="language-sql">DROP FUNCTION orders_total_def();</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: владелец читает клиентов — «t», заказы — «f»; функция от роли без прав
+насчитала 300 клиентов, а на заказах отказ пришёл на таблицу внутри функции.</p>
+<p>Роль и функцию из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#969-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.6.9</a> глава убрала, поэтому владельца заводим заново —
+и на этот раз выдаём ему одно право: читать <code>clients</code>.</p>
+<pre><code class="language-sql">CREATE ROLE mer_owner;
+GRANT USAGE, CREATE ON SCHEMA public TO mer_owner;
+GRANT SELECT ON clients TO mer_owner;</code></pre>
+<p>Функции создаются <strong>от имени роли</strong>: владельцем становится тот, кто
+выполнил <code>CREATE FUNCTION</code>, а не тот, кто указан где-то в объявлении.
+Отдельного способа назначить владельца при создании нет — есть
+<code>ALTER FUNCTION … OWNER TO</code> после. Функций две: одна считает клиентов,
+другая — заказы.</p>
+<pre><code class="language-sql">SET ROLE mer_owner;
+CREATE FUNCTION count_clients_def() RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$ SELECT count(*) FROM clients $$;
+CREATE FUNCTION count_orders_def() RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$ SELECT count(*) FROM orders $$;
+RESET ROLE;</code></pre>
+<p>Каталог заранее показывает, где пройдёт граница, — по правам владельца:</p>
+<pre><code class="language-sql">SELECT has_table_privilege('mer_owner', 'clients', 'SELECT') AS "владелец читает клиентов",
+       has_table_privilege('mer_owner', 'orders', 'SELECT')  AS "владелец читает заказы";</code></pre>
+<pre><code class="language-text">+--------------------------+------------------------+
+| владелец читает клиентов | владелец читает заказы |
++--------------------------+------------------------+
+| t                        | f                      |
++--------------------------+------------------------+</code></pre>
+<p>Вызывать функции будет роль, у которой нет прав ни на одну таблицу, —
+только на схему:</p>
+<pre><code class="language-sql">CREATE ROLE mer_report;
+GRANT USAGE ON SCHEMA public TO mer_report;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_report;</code></pre>
+<pre><code class="language-sql">SELECT count_clients_def() AS "клиентов";</code></pre>
+<pre><code class="language-text">+----------+
+| клиентов |
++----------+
+|      300 |
++----------+</code></pre>
+<pre><code class="language-sql">SELECT count_orders_def();</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for table orders</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>У <code>mer_report</code> нет права читать <code>clients</code>, а первая функция посчитала всех
+клиентов: внутри неё действуют права владельца. Те же права остановили
+вторую функцию на <code>orders</code> — владельцу это право не выдано, и вызывающий
+здесь ничего не решает: в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#969-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.6.9</a> тот же отказ получил суперпользователь.
+Отказ приходит не на функцию, а на таблицу внутри неё — <code>for table orders</code>,
+а не «for function».</p>
+<p>Функция с правами владельца достаёт ровно до того, до чего достаёт её
+владелец. Право на <code>clients</code> выдано целиком, поэтому функция, написанная
+иначе, достала бы и телефоны: владельцу выдают ровно то, что нужно его
+функциям, вплоть до колонок, — это и есть последняя строка таблицы <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>.</p>
+<pre><code class="language-sql">DROP OWNED BY mer_report;
+DROP ROLE mer_report;
+DROP OWNED BY mer_owner;
+DROP ROLE mer_owner;</code></pre>
+<p><code>DROP OWNED BY mer_owner</code> удаляет и обе функции: они принадлежат роли,
+а не <code>postgres</code>, — отдельный <code>DROP FUNCTION</code> не нужен.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: выключенный триггер в каталоге — «D», и вход ночных работ не записан — 0;
+включённый — «O», и в журнале 1 запись — вход под <code>psql</code>.</p>
+<p>Журнал входов глава убрала вместе с триггером (<a class="xref" href="../book/9-sec/9.6-audit-triggers.html#9610-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.6.10</a>), поэтому заводим
+его заново — тем же объявлением, что в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#968-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B2%D1%85%D0%BE%D0%B4%D0%BE%D0%B2-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%BD%D0%B0-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">9.6.8</a>.</p>
+<pre><code class="language-sql">CREATE TABLE login_audit (
+    audit_id   bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    login_role text        NOT NULL,
+    app_name   text        NOT NULL,
+    logged_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION log_login() RETURNS event_trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF pg_is_in_recovery() THEN
+        RETURN;
+    END IF;
+    INSERT INTO login_audit (login_role, app_name)
+    VALUES (session_user, current_setting('application_name'));
+END;
+$$;
+
+CREATE EVENT TRIGGER login_audit_trg ON login
+    EXECUTE FUNCTION log_login();</code></pre>
+<p>Выключает триггер <code>ALTER EVENT TRIGGER</code>. Выключенный, он остаётся
+в каталоге, его функция и таблица — на месте; меняется одна буква
+в колонке <code>evtenabled</code>:</p>
+<pre><code class="language-sql">ALTER EVENT TRIGGER login_audit_trg DISABLE;</code></pre>
+<pre><code class="language-sql">SELECT evtname AS "триггер", evtevent AS "событие", evtenabled AS "состояние"
+FROM pg_event_trigger ORDER BY evtname;</code></pre>
+<pre><code class="language-text">+-----------------+---------+-----------+
+|     триггер     | событие | состояние |
++-----------------+---------+-----------+
+| login_audit_trg | login   | D         |
++-----------------+---------+-----------+</code></pre>
+<p><code>D</code> — выключен (от disabled); включённый показывал <code>O</code>. Каталог говорит,
+что триггер выключен, а молчит ли он, проверяет новое подключение — тем же
+приёмом, что в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#968-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B2%D1%85%D0%BE%D0%B4%D0%BE%D0%B2-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%BD%D0%B0-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">9.6.8</a>:</p>
+<pre><code class="language-text">meridian=# \c -reuse-previous=on "application_name=night-works"
+You are now connected to database "meridian" as user "postgres".
+meridian=# SELECT count(*) AS "входов записано" FROM login_audit;
++-----------------+
+| входов записано |
++-----------------+
+|               0 |
++-----------------+</code></pre>
+<p>Вход был, а строки нет. Работы закончены — включаем:</p>
+<pre><code class="language-sql">ALTER EVENT TRIGGER login_audit_trg ENABLE;</code></pre>
+<pre><code class="language-sql">SELECT evtname AS "триггер", evtevent AS "событие", evtenabled AS "состояние"
+FROM pg_event_trigger ORDER BY evtname;</code></pre>
+<pre><code class="language-text">+-----------------+---------+-----------+
+|     триггер     | событие | состояние |
++-----------------+---------+-----------+
+| login_audit_trg | login   | O         |
++-----------------+---------+-----------+</code></pre>
+<p>И подключаемся ещё раз:</p>
+<pre><code class="language-text">meridian=# \c -reuse-previous=on "application_name=psql"
+You are now connected to database "meridian" as user "postgres".
+meridian=# SELECT audit_id, login_role, app_name FROM login_audit ORDER BY audit_id;
++----------+------------+----------+
+| audit_id | login_role | app_name |
++----------+------------+----------+
+|        1 | postgres   | psql     |
++----------+------------+----------+</code></pre>
+<p>Запись одна — вход при включённом триггере; вход ночных работ в журнал
+не попал. Имя <code>psql</code> заодно возвращает терминалу то, под которым psql
+подключается по умолчанию.</p>
+<p>Выключение лучше удаления не только тем, что его легко отменить.
+Выключенный триггер не срабатывает вовсе, поэтому на время работ, которые
+трогают саму таблицу журнала, вход не запрёт и сломанная функция. Но
+выключить триггер может только тот, кто вошёл: если вход уже заперт,
+сначала — <code>PGOPTIONS</code> с <code>event_triggers=off</code> из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#968-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B2%D1%85%D0%BE%D0%B4%D0%BE%D0%B2-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%BD%D0%B0-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">9.6.8</a>.</p>
+<p>Уборка — в том же порядке, что в главе: триггер раньше функции и таблицы.</p>
+<pre><code class="language-sql">DROP EVENT TRIGGER IF EXISTS login_audit_trg;
+DROP FUNCTION IF EXISTS log_login();
+DROP TABLE IF EXISTS login_audit;</code></pre>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: решение одно — с чьими правами выполняется код: маске и таблице
+соответствия — <code>SECURITY DEFINER</code>, журналу — права вызывающего, иначе он назовёт
+«postgres»; владелец функции — не суперпользователь.</p>
+<p>Решение одно, и оно не в триггере и не в политике, а в ответе на вопрос
+<strong>с чьими правами выполняется код</strong>. Два пункта тикета из трёх закрывает
+<code>SECURITY DEFINER</code>. Второй — маска телефона: она сделана в <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#961-%D1%87%D1%8C%D0%B8-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0-%D1%83-%D1%84%D1%83%D0%BD%D0%BA%D1%86%D0%B8%D0%B8">9.6.1</a>, а тот
+же приём на почте повторяет задача 1. Третий — спрятанная таблица
+соответствия (задача 2). Оба случая одинаковы по устройству: роль
+получает не данные, а функцию, которая сама решает, что из данных
+показать. Первый пункт — журнал действующего — закрывается обратным
+выбором: триггерной функцией <strong>с правами вызывающего</strong> и правом <code>INSERT</code>
+без <code>SELECT</code>, <code>UPDATE</code> и <code>DELETE</code> (задача 3).</p>
+<p>Почему нельзя закрыть все три одним <code>SECURITY DEFINER</code>, видно из опыта
+<a class="xref" href="../book/9-sec/9.6-audit-triggers.html#964-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BD%D0%B5-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D1%81-%D0%BF%D1%80%D0%B0%D0%B2%D0%B0%D0%BC%D0%B8-%D0%B2%D0%BB%D0%B0%D0%B4%D0%B5%D0%BB%D1%8C%D1%86%D0%B0">9.6.4</a> и проверяется одной парой функций, различающихся ровно режимом:</p>
+<pre><code class="language-sql">CREATE ROLE mer_support;
+GRANT USAGE ON SCHEMA public TO mer_support;
+
+CREATE FUNCTION whoami_inv() RETURNS text
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, public, pg_temp
+AS $$ SELECT current_user::text $$;
+
+CREATE FUNCTION whoami_def() RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$ SELECT current_user::text $$;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует",
+       whoami_inv() AS "права вызывающего",
+       whoami_def() AS "права владельца";</code></pre>
+<pre><code class="language-text">+-------------+-------------------+-----------------+
+|  действует  | права вызывающего | права владельца |
++-------------+-------------------+-----------------+
+| mer_support | mer_support       | postgres        |
++-------------+-------------------+-----------------+</code></pre>
+<p>Журнал, который пишет функция с правами владельца, запишет <code>postgres</code> —
+то есть ровно ту же неправду, что журнал сервера из 9.5. Поэтому
+инструментов два, а не один: <code>SECURITY DEFINER</code> — чтобы прочитать
+закрытое, <code>SECURITY INVOKER</code> — чтобы записать, кто это сделал.</p>
+<p>Журнал входов из <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#968-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B2%D1%85%D0%BE%D0%B4%D0%BE%D0%B2-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80-%D0%BD%D0%B0-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">9.6.8</a> этому не противоречит. Его функция пишет с правами
+владельца, но имя берёт из <code>session_user</code>, а не из <code>current_user</code>, и потому
+называет того, кто подключился. Кто действовал после <code>SET ROLE</code>, он
+не знает: переключение роли входом не считается.</p>
+<p>Условий, при которых первый инструмент безопасен, четыре, и они
+перечислены в таблице <a class="xref" href="../book/9-sec/9.6-audit-triggers.html#967-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D1%8B%D0%B7%D0%B2%D0%B0%D1%82%D1%8C">9.6.7</a>. Если из них выбирать одно, называть надо
+последнее: <strong>владелец функции не должен быть суперпользователем</strong>.
+Первые три условия защищают от известных способов подмены — чужой
+таблицы под тем же именем, лишнего вызывающего, непроверенного
+параметра. Четвёртое ограничивает ущерб от способа, который ещё
+не придумали: у слабого владельца удачная подмена даёт злоумышленнику
+одну таблицу, у суперпользователя — сервер целиком. В этой главе
+владельцем был <code>postgres</code>, и это допущение учебника, а не образец
+для рабочего сервера.</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">DROP OWNED BY mer_support;
+DROP ROLE mer_support;
+DROP FUNCTION whoami_inv();
+DROP FUNCTION whoami_def();</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.6-audit-triggers.html">← Глава 9.6 Аудит триггерами и SECURITY DEFINER</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 1.5 «Группировка данных: GROUP BY, HAVING» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/1-core/1.5-group-by.html">← Глава 1.5 Группировка данных</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-15-группировка-данных-group-by-having">Решения к узлу 1.5 «Группировка данных: GROUP BY, HAVING»</h1>
+<p>Глава 1.5 только читает данные, поэтому задачи решаются на той же базе,
+на которой вы читали главу; подойдёт и только что загруженная база.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/1-core/1.5-group-by.html#157-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">1.5.7</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 5 строк; категории без родителя попали в выдачу одной строкой —
+с пустым <code>parent_category_id</code> и числом 4.</p>
+<pre><code class="language-sql">SELECT parent_category_id, count(*) AS "категорий"
+FROM module_categories
+GROUP BY parent_category_id
+ORDER BY parent_category_id;</code></pre>
+<pre><code class="language-text">+--------------------+-----------+
+| parent_category_id | категорий |
++--------------------+-----------+
+|                  1 |         3 |
+|                  5 |         3 |
+|                  9 |         2 |
+|                 12 |         1 |
+|                    |         4 |
++--------------------+-----------+</code></pre>
+<p>Для агрегата пустота — не значение, в счёт она не идёт (узел <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>). Для
+группировки пустота — такое же значение, как любое другое: все категории
+с пустым <code>parent_category_id</code> легли в одну группу, и <code>count(*)</code> посчитал
+её строки. Последней она стала потому, что при порядке по возрастанию
+PostgreSQL ставит пустые значения в конец (узел <a class="xref" href="../book/1-core/1.1-order-limit.html">1.1</a>, раздел <a class="xref" href="../book/1-core/1.1-order-limit.html#112-order-by-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B2%D1%8B%D0%B4%D0%B0%D1%87%D0%B8">1.1.2</a>).
+Перечитать: раздел <a class="xref" href="../book/1-core/1.5-group-by.html#152-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83">1.5.2</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: 12 строк вместо четырёх: в <code>GROUP BY</code> лишний <code>tier</code>.</p>
+<pre><code class="language-sql">SELECT city, count(*) AS "клиентов"
+FROM clients
+GROUP BY city, tier
+ORDER BY city, tier;</code></pre>
+<pre><code class="language-text">+-----------------+----------+
+|      city       | клиентов |
++-----------------+----------+
+| Екатеринбург    |       53 |
+| Екатеринбург    |        2 |
+| Екатеринбург    |        5 |
+| Москва          |       65 |
+| Москва          |       41 |
+| Москва          |       13 |
+| Новосибирск     |       39 |
+| Новосибирск     |       14 |
+| Новосибирск     |        7 |
+| Санкт-Петербург |       41 |
+| Санкт-Петербург |       14 |
+| Санкт-Петербург |        6 |
++-----------------+----------+</code></pre>
+<p>Группа — сочетание значений всех колонок <code>GROUP BY</code>, а не только тех, что
+стоят в <code>SELECT</code>. Каждый город распался на группы по уровню клиента,
+и <code>count(*)</code> посчитал каждую отдельно: по самой выдаче не понять, откуда
+у Москвы три разных числа. Колонка группировки, которой нет в <code>SELECT</code>,
+допустима, но здесь она лишняя:</p>
+<pre><code class="language-sql">SELECT city, count(*) AS "клиентов"
+FROM clients
+GROUP BY city
+ORDER BY city;</code></pre>
+<pre><code class="language-text">+-----------------+----------+
+|      city       | клиентов |
++-----------------+----------+
+| Екатеринбург    |       60 |
+| Москва          |      119 |
+| Новосибирск     |       60 |
+| Санкт-Петербург |       61 |
++-----------------+----------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/1-core/1.5-group-by.html#153-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8">1.5.3</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: 2 строки, категории 10 и 13; <code>с потреблением</code> = 0, а колонка
+среднего пуста у обеих.</p>
+<pre><code class="language-sql">SELECT category_id,
+       count(*)             AS "позиций",
+       count(power_draw_wt) AS "с потреблением",
+       avg(power_draw_wt)   AS "среднее потребление"
+FROM neuromodules
+GROUP BY category_id
+HAVING count(power_draw_wt) &lt; count(*)
+ORDER BY category_id;</code></pre>
+<pre><code class="language-text">+-------------+---------+----------------+---------------------+
+| category_id | позиций | с потреблением | среднее потребление |
++-------------+---------+----------------+---------------------+
+|          10 |       3 |              0 |                     |
+|          13 |       2 |              0 |                     |
++-------------+---------+----------------+---------------------+</code></pre>
+<p>Внутри группы агрегаты ведут себя так же, как над всей таблицей в узле <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>:
+<code>count(*)</code> считает строки, <code>count(power_draw_wt)</code> — непустые значения, а <code>avg</code>
+пустоту пропускает. <code>HAVING</code> оставил группы, где у части позиций потребление
+не измерено, но непустых значений в них нет вовсе. Среднему считать нечего,
+и оно пусто, а не ноль. Перечитать: узел <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>, раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#142-sum-avg-min-max">1.4.2</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: больше всего позиций во втором и третьем поколениях: у поколения 2 — 6, у
+поколения 3 — 6; меньше всего — по 2 в пятом и шестом.</p>
+<p>Группа — поколение, агрегат — <code>count(*)</code>. Раздел <a class="xref" href="../book/1-core/1.5-group-by.html#154-having-%D0%BE%D1%82%D0%B1%D0%BE%D1%80-%D0%BF%D0%BE-%D1%80%D0%B5%D0%B7%D1%83%D0%BB%D1%8C%D1%82%D0%B0%D1%82%D1%83-%D0%B0%D0%B3%D1%80%D0%B5%D0%B3%D0%B0%D1%82%D0%B0">1.5.4</a> показал те же поколения
+уже с фильтром <code>HAVING count(*) &gt; 2</code>; здесь фильтра нет, и в выдаче все шесть
+поколений, включая пятое и шестое с двумя позициями каждое.</p>
+<pre><code class="language-sql">SELECT generation, count(*) AS "позиций"
+FROM neuromodules
+GROUP BY generation
+ORDER BY generation;</code></pre>
+<pre><code class="language-text">+------------+---------+
+| generation | позиций |
++------------+---------+
+|          1 |       4 |
+|          2 |       6 |
+|          3 |       6 |
+|          4 |       4 |
+|          5 |       2 |
+|          6 |       2 |
++------------+---------+</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: у категории 11 — 12 300,00 и 12 300,00: позиция там одна; у категории 13
+— 4 700,00 и 6 150,00.</p>
+<p>Два агрегата в одной группе — обычное дело: <code>min</code> и <code>max</code> считаются по одним
+и тем же строкам категории. Единственная колонка вне агрегата, <code>category_id</code>,
+стоит в <code>GROUP BY</code>, так что правило раздела <a class="xref" href="../book/1-core/1.5-group-by.html#151-group-by-%D1%80%D0%B0%D0%B7%D0%B1%D0%B8%D1%82%D1%8C-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%BD%D0%B0-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D1%8B">1.5.1</a> соблюдено. У категории 11
+одна позиция, поэтому минимум и максимум совпали.</p>
+<pre><code class="language-sql">SELECT category_id,
+       min(price) AS "минимум",
+       max(price) AS "максимум"
+FROM neuromodules
+GROUP BY category_id
+ORDER BY category_id;</code></pre>
+<pre><code class="language-text">+-------------+-----------+-----------+
+| category_id |  минимум  | максимум  |
++-------------+-----------+-----------+
+|           2 |  33750.00 |  52400.00 |
+|           3 | 184900.00 | 312500.00 |
+|           4 |  74200.00 | 121300.00 |
+|           6 |  45900.00 |  89400.00 |
+|           7 |  28700.00 |  41200.00 |
+|           8 |  19900.00 | 143700.00 |
+|          10 |   8900.00 |  27600.00 |
+|          11 |  12300.00 |  12300.00 |
+|          13 |   4700.00 |   6150.00 |
++-------------+-----------+-----------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: вторая — категория 10 с 11 650 400,00, хотя цены там низкие; последняя
+строка — 11 и 2 521 500,00.</p>
+<p>Стоимость остатка одной позиции — <code>price * stock_qty</code> (арифметика из узла <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>);
+стоимость остатка категории — сумма этих произведений по группе. Заметьте, что
+агрегат принимает выражение, а не только имя колонки. Сортировка по псевдониму
+в <code>ORDER BY</code> допустима — он вычислен на шаге <code>SELECT</code>, который идёт раньше.
+Порядок неожиданный: категория 10 со средней ценой 17 300 ₽ стоит второй —
+за счёт остатка в 915 штук. А самая дешёвая категория 13 (5 425 ₽) даже
+с остатком в 1055 штук осталась лишь восьмой.</p>
+<pre><code class="language-sql">SELECT category_id,
+       sum(price * stock_qty) AS "стоимость остатка"
+FROM neuromodules
+GROUP BY category_id
+ORDER BY "стоимость остатка" DESC;</code></pre>
+<pre><code class="language-text">+-------------+-------------------+
+| category_id | стоимость остатка |
++-------------+-------------------+
+|           2 |       17222500.00 |
+|          10 |       11650400.00 |
+|           7 |        8920300.00 |
+|           8 |        8134700.00 |
+|           4 |        7851200.00 |
+|           3 |        7415300.00 |
+|           6 |        5871600.00 |
+|          13 |        5560250.00 |
+|          11 |        2521500.00 |
++-------------+-------------------+</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: условие стоит в <code>WHERE</code>, до группировки: оно касается отдельного клиента;
+у «Москва» — 117: оба неактивных клиента московские.</p>
+<p>Условие «только активные» относится к отдельной строке, а не к группе: у каждого
+клиента свой <code>is_active</code>. Значит, его место — в <code>WHERE</code>, до группировки:
+неактивные клиенты отбрасываются, и в счётчик города они не попадают. Сравните
+с разделом <a class="xref" href="../book/1-core/1.5-group-by.html#152-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83">1.5.2</a>: в Москве было 119 клиентов, стало 117 — оба неактивных клиента
+(раздел <a class="xref" href="../book/1-core/1.5-group-by.html#153-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BE%D0%BA-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8">1.5.3</a> показал, что их два и оба на <code>basic</code>) оказались московскими.</p>
+<pre><code class="language-sql">SELECT city, count(*) AS "активных"
+FROM clients
+WHERE is_active
+GROUP BY city
+ORDER BY "активных" DESC, city;</code></pre>
+<pre><code class="language-text">+-----------------+----------+
+|      city       | активных |
++-----------------+----------+
+| Москва          |      117 |
+| Санкт-Петербург |       61 |
+| Екатеринбург    |       60 |
+| Новосибирск     |       60 |
++-----------------+----------+</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: у «Москва» — 119, у «Санкт-Петербург» — 61; Екатеринбург и Новосибирск
+ровно с шестьюдесятью клиентами отсеивает строгое <code>&gt; 60</code>.</p>
+<p>Здесь условие наложено на результат агрегата — число клиентов в городе.
+Отдельная строка о нём ничего не знает, так что <code>WHERE</code> не подходит,
+а <code>HAVING</code> — единственный инструмент. Порог «больше шестидесяти» строгий:
+Екатеринбург и Новосибирск ровно с шестьюдесятью клиентами отсеиваются.</p>
+<pre><code class="language-sql">SELECT city, count(*) AS "клиентов"
+FROM clients
+GROUP BY city
+HAVING count(*) &gt; 60
+ORDER BY "клиентов" DESC;</code></pre>
+<pre><code class="language-text">+-----------------+----------+
+|      city       | клиентов |
++-----------------+----------+
+| Москва          |      119 |
+| Санкт-Петербург |       61 |
++-----------------+----------+</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: у категории 3 — 265 350,00, у категории 4 — 98 033,33; условие стоит в
+<code>HAVING</code> без округления, а <code>round</code> — только для показа.</p>
+<p>Условие на среднюю цену — тоже <code>HAVING</code>. В нём агрегат повторяется без
+округления: сравнивать нужно настоящую среднюю, а <code>round</code> — только для показа.
+Псевдоним в <code>HAVING</code> не сработал бы: по лестнице из раздела <a class="xref" href="../book/1-core/1.5-group-by.html#155-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">1.5.5</a> <code>HAVING</code> —
+шаг 4, а псевдонимы появляются на шаге 5.</p>
+<pre><code class="language-sql">SELECT category_id, round(avg(price), 2) AS "средняя цена"
+FROM neuromodules
+GROUP BY category_id
+HAVING avg(price) &gt; 70000
+ORDER BY "средняя цена" DESC;</code></pre>
+<pre><code class="language-text">+-------------+--------------+
+| category_id | средняя цена |
++-------------+--------------+
+|           3 |    265350.00 |
+|           4 |     98033.33 |
+|           8 |     73300.00 |
++-------------+--------------+</code></pre>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: несертифицированных 5, сертифицированных 19: <code>boolean</code> даёт ровно две
+группы.</p>
+<p>Колонка <code>is_certified</code> имеет тип <code>boolean</code>, и у неё всего два значения — две
+группы, по строке на каждую. Никакого <code>WHERE</code> не нужно: группировка сама
+разложит позиции на сертифицированные и нет. Если бы колонка допускала
+<code>NULL</code>, появилась бы третья группа (раздел <a class="xref" href="../book/1-core/1.5-group-by.html#152-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83">1.5.2</a>), но в схеме «Меридиана»
+пустых значений в <code>is_certified</code> быть не может.</p>
+<pre><code class="language-sql">SELECT is_certified, count(*) AS "позиций"
+FROM neuromodules
+GROUP BY is_certified
+ORDER BY is_certified;</code></pre>
+<pre><code class="language-text">+--------------+---------+
+| is_certified | позиций |
++--------------+---------+
+| f            |       5 |
+| t            |      19 |
++--------------+---------+</code></pre>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: хабы 1, 5 и 8, у хаба 1 — 71; с условием на статус в <code>HAVING</code> сервер
+отвечает кодом <code>42803</code>: у группы хаба нет единственного статуса.</p>
+<p>Условие на статус касается отдельного заказа: его место — <code>WHERE</code>, шаг 2
+лестницы раздела <a class="xref" href="../book/1-core/1.5-group-by.html#155-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B8%D0%B9-%D0%BF%D0%BE%D1%80%D1%8F%D0%B4%D0%BE%D0%BA-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%B0-%D1%86%D0%B5%D0%BB%D0%B8%D0%BA%D0%BE%D0%BC">1.5.5</a>, до группировки. Число заказов есть только у группы,
+после <code>GROUP BY</code> (шаг 3), поэтому порог стоит в <code>HAVING</code> (шаг 4).</p>
+<pre><code class="language-sql">SELECT hub_id, count(*) AS "доставлено"
+FROM orders
+WHERE status = 'delivered'
+GROUP BY hub_id
+HAVING count(*) &gt; 40
+ORDER BY hub_id;</code></pre>
+<pre><code class="language-text">+--------+------------+
+| hub_id | доставлено |
++--------+------------+
+|      1 |         71 |
+|      5 |         60 |
+|      8 |         47 |
++--------+------------+</code></pre>
+<p>Перенесём условие на статус в <code>HAVING</code>. К шагу 4 отдельных заказов уже нет,
+есть группы по хабу, а у группы нет единственного значения <code>status</code>: в хабе 1
+есть и доставленные заказы, и отменённые. Сервер отвечает той же ошибкой, что
+и для лишней колонки в <code>SELECT</code> (раздел <a class="xref" href="../book/1-core/1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a>):</p>
+<pre><code class="language-sql">SELECT hub_id, count(*) AS "доставлено"
+FROM orders
+GROUP BY hub_id
+HAVING status = 'delivered' AND count(*) &gt; 40;</code></pre>
+<pre><code class="language-text">ERROR:  42803: column "orders.status" must appear in the GROUP BY clause or be used in an aggregate function
+LINE 4: HAVING status = 'delivered' AND count(*) &gt; 40;
+               ^</code></pre>
+<p>Обратный перенос, <code>count(*) &gt; 40</code> в <code>WHERE</code>, тоже кончается кодом <code>42803</code>, но
+с другим текстом: в отборе строк агрегат не разрешён, групп там ещё нет
+(раздел <a class="xref" href="../book/1-core/1.5-group-by.html#156-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">1.5.6</a>). Формально ошибку можно обойти, добавив <code>status</code> в <code>GROUP BY</code>:
+группой станет пара «хаб, статус», и условие на отдельный заказ окажется
+записанным как условие на группу. Читать такой запрос труднее, а место условия
+на строку — <code>WHERE</code>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/1-core/1.5-group-by.html">← Глава 1.5 Группировка данных</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

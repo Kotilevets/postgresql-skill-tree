@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.5 «Наблюдение за приложением: задержка p95/p99 и целостность» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.5-dev-monitoring.html">← Глава 7.5 Наблюдение за приложением</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-75-наблюдение-за-приложением-задержка-p95p99-и-целостность">Решения к узлу 7.5 «Наблюдение за приложением: задержка p95/p99 и целостность»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе с уборкой
+<a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#758-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.5.8</a>: схема <code>app</code> и таблица <code>app.request_log</code> существуют (свёртку
+<code>app.latency_rollup</code> уборка уже удалила), но сырой журнал очищен за час 10:00
+и хранит только 24 запроса <code>GET /catalog</code> за час 11:00. Задачи 1–4 и 8 без
+первого часа не имеют смысла, и условие перед ними просит вернуть журналу три
+<code>INSERT</code> часа 10:00 из раздела <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#751-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">7.5.1</a> — те же формулы, те же 147 строк. Вот
+они; если вы их уже выполнили, второй раз не нужно, иначе час 10:00
+задвоится. Схему <code>app</code> со всеми таблицами удаляет раздел «Уборка» в конце
+файла.</p>
+<pre><code class="language-sql">INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 10:00+00', 'GET /orders/{id}', (g.n * 37) % 90 + 25, true
+FROM generate_series(1, 60) AS g(n);
+
+INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 10:00+00', 'POST /orders', (g.n * 53) % 300 + 60,
+       g.n % 20 NOT IN (2, 5)
+FROM generate_series(1, 60) AS g(n);
+
+INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 10:00+00', 'POST /orders', 2400 + (g.n * 17) % 600, false
+FROM generate_series(1, 3) AS g(n);</code></pre>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#759-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.5.9</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера; журнал <code>app.request_log</code> вопросы не читают, поэтому вставки
+выше на их ответы не влияют.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>avg_total</code> = 92 861, <code>p50_total</code> = 46 600,00: среднее почти вдвое
+больше медианы, и на дашборд ставят медиану — сумму настоящего заказа.</p>
+<pre><code class="language-sql">SELECT round(avg(total_amount)) AS avg_total,
+       percentile_disc(0.50) WITHIN GROUP (ORDER BY total_amount) AS p50_total,
+       max(total_amount) AS max_total
+FROM orders;</code></pre>
+<pre><code class="language-text">+-----------+-----------+------------+
+| avg_total | p50_total | max_total  |
++-----------+-----------+------------+
+|     92861 |  46600.00 | 1038500.00 |
++-----------+-----------+------------+</code></pre>
+<p>Немногие крупные заказы — самый дорогой больше миллиона — тянут среднее
+вверх, а сами в нём теряются, как три повисших запроса в средней задержке.
+Медиана описывает типичный заказ: половина заказов дешевле, половина дороже.
+И это сумма одного из заказов: <code>percentile_disc</code> возвращает значение из самого
+набора, а не результат арифметики. Перечитать: раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#752-%D1%81%D1%80%D0%B5%D0%B4%D0%BD%D0%B5%D0%B5-%D0%B8-%D0%BF%D0%B5%D1%80%D1%86%D0%B5%D0%BD%D1%82%D0%B8%D0%BB%D0%B8">7.5.2</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: нет: <code>not_certified</code> = 0 при любых данных, а модулей без сертификата
+в каталоге 5.</p>
+<pre><code class="language-sql">SELECT count(*) AS modules,
+       count(*) - count(is_certified) AS not_certified
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">+---------+---------------+
+| modules | not_certified |
++---------+---------------+
+|      24 |             0 |
++---------+---------------+</code></pre>
+<p><code>count</code> с колонкой пропускает только <code>NULL</code>, а ложь — не <code>NULL</code>:
+<code>count(is_certified)</code> сосчитал все модули, и разность с <code>count(*)</code> равна нулю
+при любом каталоге. Колонка <code>is_certified</code> к тому же обязательная, так что
+такой запрос молчал бы всегда — как соединение вместо внешнего в разделе
+<a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#757-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.5.7</a>. Свёртка считает неудачи через <code>count(ok OR NULL)</code>: <code>OR NULL</code>
+превращает ложь в <code>NULL</code>, и <code>count</code> её пропускает. Исправленный запрос
+находит модули без сертификата:</p>
+<pre><code class="language-sql">SELECT count(*) AS modules,
+       count(*) - count(is_certified OR NULL) AS not_certified
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">+---------+---------------+
+| modules | not_certified |
++---------+---------------+
+|      24 |             5 |
++---------+---------------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#755-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D1%82%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%BE%D0%B1%D0%BB%D0%B5%D0%BC%D0%BE%D0%B9">7.5.5</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: нет: <code>orders_total</code> = 439, а <code>neuro25</code> = 31 и <code>other_promo</code> = 25 —
+заказы без промокода не попали ни в одну из двух колонок.</p>
+<pre><code class="language-sql">SELECT count(*) AS orders_total,
+       count(CASE WHEN promo_code = 'NEURO25' THEN 1 END) AS neuro25,
+       count(CASE WHEN promo_code &lt;&gt; 'NEURO25' THEN 1 END) AS other_promo
+FROM orders;</code></pre>
+<pre><code class="language-text">+--------------+---------+-------------+
+| orders_total | neuro25 | other_promo |
++--------------+---------+-------------+
+|          439 |      31 |          25 |
++--------------+---------+-------------+</code></pre>
+<p>У заказа без промокода <code>promo_code</code> пуст, и оба сравнения дают не истину
+и не ложь, а <code>NULL</code> (узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>). <code>CASE</code> берёт ветку <code>THEN</code> только при истине,
+поэтому такой заказ получает <code>NULL</code> в обеих колонках и не сосчитан нигде.
+Монитор цен держит строку <code>o.promo_code IS NULL</code> по той же причине: без неё
+позиция заказа без промокода выпала бы из проверки молча. Перечитать:
+раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#756-%D0%BC%D0%BE%D0%BD%D0%B8%D1%82%D0%BE%D1%80-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.5.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: p95 выше у неуспешных: 2451 против 308; хвост дают три ответа <code>504</code>,
+а быстрые отказы <code>409</code> держат p95 на 345.</p>
+<p>Колонку кода ответа заводим с <code>DEFAULT 200</code>, чтобы не заполнять её для
+138 успешных строк, и двумя <code>UPDATE</code> размечаем неуспешные: шесть отказов
+при оформлении — <code>409</code>, три «повисших» запроса — <code>504</code>. Код здесь
+зависит от строки, а <code>SET</code> присваивает всем отобранным строкам одно и то же
+значение — поэтому проход не один, а два, и группу каждому задаёт свой <code>WHERE</code>.</p>
+<pre><code class="language-sql">ALTER TABLE app.request_log ADD COLUMN status_code integer NOT NULL DEFAULT 200;
+
+UPDATE app.request_log SET status_code = 409 WHERE NOT ok AND duration_ms &lt; 1000;
+UPDATE app.request_log SET status_code = 504 WHERE NOT ok AND duration_ms &gt;= 1000;</code></pre>
+<pre><code class="language-sql">SELECT ok, count(*) AS n,
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95,
+       max(duration_ms) AS max_ms
+FROM app.request_log
+GROUP BY ok
+ORDER BY ok DESC;</code></pre>
+<pre><code class="language-text">+----+-----+------+--------+
+| ok |  n  | p95  | max_ms |
++----+-----+------+--------+
+| t  | 138 |  308 |    344 |
+| f  |   9 | 2451 |   2451 |
++----+-----+------+--------+</code></pre>
+<p>У неуспешных p95 выше в восемь раз, и причина видна по коду ответа: три
+из девяти неудач — это те самые запросы по 2,4 секунды, которые не дождались
+ответа и закончились тайм-аутом. При девяти строках 95-й перцентиль — это
+просто максимум, и он целиком задан хвостом.</p>
+<pre><code class="language-sql">SELECT status_code, ok, count(*) AS n,
+       percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms) AS p50,
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95
+FROM app.request_log
+GROUP BY status_code, ok
+ORDER BY status_code;</code></pre>
+<pre><code class="language-text">+-------------+----+-----+------+------+
+| status_code | ok |  n  | p50  | p95  |
++-------------+----+-----+------+------+
+|         200 | t  | 138 |   82 |  308 |
+|         409 | f  |   6 |  186 |  345 |
+|         504 | f  |   3 | 2434 | 2451 |
++-------------+----+-----+------+------+</code></pre>
+<p>Отказы <code>409</code> по задержке неотличимы от успешных <code>POST /orders</code> — сервер
+быстро ответил «нельзя». Медленны только <code>504</code>: неуспех здесь не причина
+задержки, а её следствие.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: разрыв больше всего у «POST /orders» — 2247 мс, в 12,0 раза: он один
+пишет и ждёт чужих блокировок, а чтение их не ждёт.</p>
+<p>Разрыв в миллисекундах — разность двух перцентилей одной группы, в разах —
+их частное. Оба можно посчитать прямо в списке выборки и отсортировать
+по псевдониму. Перцентили здесь целые, как и сами длительности, поэтому
+перед делением p99 умножен на <code>1.0</code>: иначе деление целых отбросило бы
+дробную часть.</p>
+<pre><code class="language-sql">SELECT endpoint,
+       percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms) AS p50,
+       percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms) AS p99,
+       percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms)
+       - percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms) AS gap_ms,
+       round(percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms) * 1.0
+             / percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms), 1)
+           AS gap_x
+FROM app.request_log
+GROUP BY endpoint
+ORDER BY gap_ms DESC;</code></pre>
+<pre><code class="language-text">+------------------+-----+------+--------+-------+
+|     endpoint     | p50 | p99  | gap_ms | gap_x |
++------------------+-----+------+--------+-------+
+| POST /orders     | 204 | 2451 |   2247 |  12.0 |
+| GET /orders/{id} |  70 |  114 |     44 |   1.6 |
+| GET /catalog     |  44 |   73 |     29 |   1.7 |
++------------------+-----+------+--------+-------+</code></pre>
+<p>У читающих эндпоинтов хвост отстоит от медианы на десятки миллисекунд,
+меньше чем вдвое, у <code>POST /orders</code> — на две с лишним секунды, в двенадцать
+раз.</p>
+<p>Гипотеза в терминах узла <a class="xref" href="../book/7-dev/7.4-robust-crud.html">7.4</a>. <code>POST /orders</code> — единственный эндпоинт,
+который пишет: он вставляет заказ и позиции и меняет остаток на складе.
+Два одновременных оформления, задевшие одну строку <code>neuromodules</code>, встают
+в очередь за блокировкой строки; если первая транзакция держит её долго —
+например, ждёт ответа платёжного шлюза, не закрыв транзакцию, — вторая
+получает ровно такой профиль: код тот же, медиана нормальная, а редкие
+запросы ждут секундами. Лечение — из 7.4: короткие транзакции, внешние
+вызовы вне транзакции, <code>NOWAIT</code> или тайм-аут ожидания вместо бесконечной
+очереди.</p>
+<p>Читающие эндпоинты блокировок строк не берут и чужих не ждут: обычный
+<code>SELECT</code> видит версию строки, зафиксированную к началу команды, даже пока
+её меняет пишущая транзакция (раздел <a class="xref" href="../book/4-tx/4.2-locks-isolation.html#422-%D0%B1%D0%BB%D0%BE%D0%BA%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B8-%D1%81%D1%82%D1%80%D0%BE%D0%BA-%D0%B2%D0%BE%D0%B7%D0%BD%D0%B8%D0%BA%D0%B0%D1%8E%D1%82-%D1%81%D0%B0%D0%BC%D0%B8">4.2.2</a>). Это не значит, что чтению
+нечего ждать: другие причины хвоста из раздела <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#753-%D1%80%D0%B0%D0%B7%D1%80%D0%B5%D0%B7-%D0%BF%D0%BE-%D1%8D%D0%BD%D0%B4%D0%BF%D0%BE%D0%B8%D0%BD%D1%82%D0%B0%D0%BC">7.5.3</a> — диск, другой план,
+очередь за соединением — бывают и у него. В нашем журнале их нет:
+длительности чтения заданы формулами раздела <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#751-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">7.5.1</a> и не выходят за 114 мс,
+а три «повисших» запроса мы вставили только для <code>POST /orders</code>.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: пороги 345, 109 и 71 мс; медленнее порога 3 запроса оформления,
+3 просмотра и 1 запрос каталога, везде не больше 5 %.</p>
+<p>В <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#754-%D0%BF%D0%BE%D1%80%D0%BE%D0%B3%D0%B8-%D0%B8-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.5.4</a> порог был задан (200 мс) и искали долю, которая в него уложилась.
+Здесь наоборот: доля задана (95 %), ищем порог — это и есть определение
+<code>percentile_disc(0.95)</code>, только теперь по каждому эндпоинту.</p>
+<pre><code class="language-sql">SELECT endpoint, count(*) AS n,
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS threshold_ms
+FROM app.request_log
+GROUP BY endpoint
+ORDER BY threshold_ms DESC;</code></pre>
+<pre><code class="language-text">+------------------+----+--------------+
+|     endpoint     | n  | threshold_ms |
++------------------+----+--------------+
+| POST /orders     | 63 |          345 |
+| GET /orders/{id} | 60 |          109 |
+| GET /catalog     | 24 |           71 |
++------------------+----+--------------+</code></pre>
+<p>Проверка в прямую сторону, как в <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#754-%D0%BF%D0%BE%D1%80%D0%BE%D0%B3%D0%B8-%D0%B8-%D0%B4%D0%BE%D0%BB%D1%8F-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.5.4</a>: сколько запросов медленнее
+найденного порога у каждого эндпоинта.</p>
+<pre><code class="language-sql">SELECT endpoint, count(*) AS slow
+FROM app.request_log
+WHERE (endpoint = 'POST /orders'     AND duration_ms &gt; 345)
+   OR (endpoint = 'GET /orders/{id}' AND duration_ms &gt; 109)
+   OR (endpoint = 'GET /catalog'     AND duration_ms &gt; 71)
+GROUP BY endpoint
+ORDER BY slow DESC;</code></pre>
+<pre><code class="language-text">+------------------+------+
+|     endpoint     | slow |
++------------------+------+
+| GET /orders/{id} |    3 |
+| POST /orders     |    3 |
+| GET /catalog     |    1 |
++------------------+------+</code></pre>
+<p>Три из 63, три из 60, один из 24 — везде не больше 5 %. Обещание
+«95 % быстрее 200 мс» из этих трёх порогов выполняет только чтение;
+оформление заказа на деле держит порог 345 мс.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: <code>percentile_disc</code> даёт 327 — длительность настоящего запроса,
+а <code>percentile_cont</code> — 326,7: он интерполирует между соседями 326 и 327.</p>
+<p>Обе функции отвечают на один вопрос по одному и тому же упорядоченному
+набору, но по-разному выбирают позицию.</p>
+<pre><code class="language-sql">SELECT count(*) AS n,
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_disc,
+       percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_cont
+FROM app.request_log;</code></pre>
+<pre><code class="language-text">+-----+----------+----------+
+|  n  | p95_disc | p95_cont |
++-----+----------+----------+
+| 147 |      327 |    326.7 |
++-----+----------+----------+</code></pre>
+<p><code>percentile_disc</code> берёт первое значение, до которого включительно лежит
+не меньше 95 % набора: 0,95 × 147 = 139,65, значит, 140-е по порядку.
+<code>percentile_cont</code> считает дробную позицию 1 + 0,95 × (147 − 1) = 139,7
+и интерполирует между 139-м и 140-м значениями. Посмотрим на эти соседей:</p>
+<pre><code class="language-sql">SELECT duration_ms
+FROM app.request_log
+ORDER BY duration_ms
+OFFSET 138 LIMIT 2;</code></pre>
+<pre><code class="language-text">+-------------+
+| duration_ms |
++-------------+
+|         326 |
+|         327 |
++-------------+</code></pre>
+<p>326 + 0,7 × (327 − 326) = 326,7 — запроса с такой длительностью в журнале
+не было. Для задержек это и есть довод в пользу дискретной версии: 327 мс —
+реальный запрос, на который можно посмотреть; 326,7 — арифметика.
+Разница мала только потому, что значения рядом идут с шагом в миллисекунду;
+на хвосте с провалами между соседями интерполяция ушла бы далеко от любого
+настоящего значения.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: «POST /orders» за 10:00 распался на две группы: успешных 54 запроса
+с p99 344 мс, неуспешных 9 с p99 2451 мс.</p>
+<p>Журнал заполняем заново целиком: <code>TRUNCATE</code> из узла <a class="xref" href="../book/3-write/3.3-ddl.html">3.3</a> уместен именно
+здесь — сбрасываем всё, а не закрытый час. Затем те же четыре <code>INSERT</code>
+из <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#751-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81%D0%BE%D0%B2">7.5.1</a>. Для свёртки по тройке нужна отдельная таблица: у неё другой ключ,
+и колонка <code>failed</code> в ней лишняя — успешность теперь часть ключа. Колонка
+кода ответа, если вы её добавили, никуда не делась, но в свёртку не входит.</p>
+<pre><code class="language-sql">TRUNCATE app.request_log;
+
+INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 10:00+00', 'GET /orders/{id}', (g.n * 37) % 90 + 25, true
+FROM generate_series(1, 60) AS g(n);
+
+INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 10:00+00', 'POST /orders', (g.n * 53) % 300 + 60,
+       g.n % 20 NOT IN (2, 5)
+FROM generate_series(1, 60) AS g(n);
+
+INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 11:00+00', 'GET /catalog', (g.n * 29) % 60 + 15, true
+FROM generate_series(1, 24) AS g(n);
+
+INSERT INTO app.request_log (hour_start, endpoint, duration_ms, ok)
+SELECT '2026-08-25 10:00+00', 'POST /orders', 2400 + (g.n * 17) % 600, false
+FROM generate_series(1, 3) AS g(n);
+
+CREATE TABLE app.latency_rollup_ok (
+    hour_start timestamptz NOT NULL,
+    endpoint   text        NOT NULL,
+    ok         boolean     NOT NULL,
+    requests   integer     NOT NULL,
+    p50_ms     integer     NOT NULL,
+    p95_ms     integer     NOT NULL,
+    p99_ms     integer     NOT NULL,
+    PRIMARY KEY (endpoint, hour_start, ok)
+);
+
+INSERT INTO app.latency_rollup_ok
+    (hour_start, endpoint, ok, requests, p50_ms, p95_ms, p99_ms)
+SELECT hour_start, endpoint, ok,
+       count(*),
+       percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms),
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms),
+       percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms)
+FROM app.request_log
+GROUP BY hour_start, endpoint, ok
+ON CONFLICT (endpoint, hour_start, ok) DO UPDATE
+   SET requests = EXCLUDED.requests,
+       p50_ms   = EXCLUDED.p50_ms, p95_ms = EXCLUDED.p95_ms,
+       p99_ms   = EXCLUDED.p99_ms;</code></pre>
+<pre><code class="language-sql">SELECT * FROM app.latency_rollup_ok ORDER BY hour_start, endpoint, ok DESC;</code></pre>
+<pre><code class="language-text">+------------------------+------------------+----+----------+--------+--------+--------+
+|       hour_start       |     endpoint     | ok | requests | p50_ms | p95_ms | p99_ms |
++------------------------+------------------+----+----------+--------+--------+--------+
+| 2026-08-25 10:00:00+00 | GET /orders/{id} | t  |       60 |     70 |    109 |    114 |
+| 2026-08-25 10:00:00+00 | POST /orders     | t  |       54 |    202 |    328 |    344 |
+| 2026-08-25 10:00:00+00 | POST /orders     | f  |        9 |    326 |   2451 |   2451 |
+| 2026-08-25 11:00:00+00 | GET /catalog     | t  |       24 |     44 |     71 |     73 |
++------------------------+------------------+----+----------+--------+--------+--------+</code></pre>
+<p>Строка <code>POST /orders</code> за 10:00 (63 запроса, p50 = 204, p95 = 345,
+p99 = 2451) распалась на две. У 54 успешных p99 стал 344 мс вместо 2451:
+весь хвост ушёл в строку неуспешных, где при девяти запросах p95 и p99
+равны максимуму. Так свёртка отвечает на вопрос, которого в исходной
+не было: успешно оформленные заказы укладываются в треть секунды, а секунды
+ждали только те, кто в итоге получил ошибку. Плата — вдвое больше строк
+на «больном» эндпоинте и p95 по эндпоинту в целом, которого из двух строк
+уже не собрать. Число запросов складывается — 54 + 9 = 63, — а перцентили
+не складываются и не усредняются (раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#755-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%B4%D0%BE%D0%BB%D0%B6%D0%B5%D0%BD-%D1%81%D1%82%D0%B0%D1%82%D1%8C-%D0%BF%D1%80%D0%BE%D0%B1%D0%BB%D0%B5%D0%BC%D0%BE%D0%B9">7.5.5</a>): ни среднее 328 и 2451,
+ни большее из них не равно прежним 345. Нужен общий p95 — его пересчитывают
+по сырым данным или по гистограмме, если свёртка её хранит.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: на чистых данных — 0 строк, после порчи доставки 1 — 1 строка; отметку
+вручения возвращает обратный <code>UPDATE</code>.</p>
+<p>Норма — ноль строк. Сочетание колонок ограничению <code>CHECK</code> доступно:
+в схеме <code>deliveries</code> их два, и <code>deliveries_carrier_chk</code> как раз о сочетании —
+у доставки должен быть дрон или курьер. Но связку «статус <code>handed_over</code> —
+значит, <code>delivered_at</code> заполнена» не проверяет ни одно из них, поэтому нужен
+монитор. Проверяем его по правилу раздела <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#757-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.5.7</a>: сначала на чистых данных,
+затем на данных с заведомой порчей.</p>
+<pre><code class="language-sql">SELECT delivery_id, order_id, status, delivered_at
+FROM deliveries
+WHERE status = 'handed_over' AND delivered_at IS NULL
+ORDER BY delivery_id;</code></pre>
+<pre><code class="language-text">+-------------+----------+--------+--------------+
+| delivery_id | order_id | status | delivered_at |
++-------------+----------+--------+--------------+
++-------------+----------+--------+--------------+</code></pre>
+<p>Портим одну строку: стираем отметку у вручённой доставки 1 (её настоящее
+значение — <code>2026-01-09 07:00+00</code>, оно понадобится, чтобы вернуть всё назад).</p>
+<pre><code class="language-sql">UPDATE deliveries SET delivered_at = NULL WHERE delivery_id = 1;</code></pre>
+<pre><code class="language-sql">SELECT delivery_id, order_id, status, delivered_at
+FROM deliveries
+WHERE status = 'handed_over' AND delivered_at IS NULL
+ORDER BY delivery_id;</code></pre>
+<pre><code class="language-text">+-------------+----------+-------------+--------------+
+| delivery_id | order_id |   status    | delivered_at |
++-------------+----------+-------------+--------------+
+|           1 |        1 | handed_over |              |
++-------------+----------+-------------+--------------+</code></pre>
+<p>Монитор ловит. Возвращаем строку в исходное состояние — испорченные данные
+в базе оставлять нельзя даже ради проверки монитора.</p>
+<pre><code class="language-sql">UPDATE deliveries SET delivered_at = '2026-01-09 07:00+00' WHERE delivery_id = 1;</code></pre>
+<pre><code class="language-sql">SELECT delivery_id, status, delivered_at FROM deliveries WHERE delivery_id = 1;</code></pre>
+<pre><code class="language-text">+-------------+-------------+------------------------+
+| delivery_id |   status    |      delivered_at      |
++-------------+-------------+------------------------+
+|           1 | handed_over | 2026-01-09 07:00:00+00 |
++-------------+-------------+------------------------+</code></pre>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: схема двух действующих подписок не запрещает, а данные пока чисты —
+0 строк; с тестовой подпиской у клиента 1 — 2 действующие, после отката
+подписок снова 20.</p>
+<p>Сначала — правило, потом запрос, как в <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#756-%D0%BC%D0%BE%D0%BD%D0%B8%D1%82%D0%BE%D1%80-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.5.6</a>. Схема ответа не даёт:
+у <code>subscriptions</code> нет ограничения уникальности по клиенту, только индекс
+<code>subscriptions_client_id_idx</code> и два <code>CHECK</code> — про положительную плату
+и порядок дат. Данные тоже не доказывают запрет, они лишь с ним не спорят:
+двадцать подписок у двадцати разных клиентов, ни у кого нет двух даже
+с учётом закрытых.</p>
+<pre><code class="language-sql">SELECT client_id, count(*) AS total
+FROM subscriptions
+GROUP BY client_id
+HAVING count(*) &gt; 1
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| client_id | total |
++-----------+-------+
++-----------+-------+</code></pre>
+<p>Правило поэтому берут у владельца, и его ответ стоит в условии: «Базовый»,
+«Плюс» и «Про» — уровни одной услуги, две действующие подписки означают двойное
+списание. Значит, это нарушение, и монитор нужен. Подвох в слове «активная»: это
+не только <code>ended_at IS NULL</code>, но и подписка, у которой дата окончания ещё не
+наступила; опорная дата датасета — 25 августа 2026.</p>
+<pre><code class="language-sql">SELECT client_id, count(*) AS active
+FROM subscriptions
+WHERE ended_at IS NULL OR ended_at &gt; '2026-08-25'
+GROUP BY client_id
+HAVING count(*) &gt; 1
+ORDER BY client_id;</code></pre>
+<pre><code class="language-text">+-----------+--------+
+| client_id | active |
++-----------+--------+
++-----------+--------+</code></pre>
+<p>Проверяем на заведомом нарушении: добавляем клиенту 1 вторую действующую
+подписку. Нужна она только на время проверки, поэтому, в отличие от задачи 6,
+возвращать данные руками не будем: вставляем её в транзакции и откатываем
+(узел <a class="xref" href="../book/4-tx/4.1-transactions.html">4.1</a>), и ни одна другая сессия тестовой строки не увидит.
+<code>subscription_id</code> — <code>IDENTITY BY DEFAULT</code>, его не передаём.</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# INSERT INTO subscriptions (client_id, plan, monthly_fee, started_at)
+meridian-*# VALUES (1, 'Меридиан Плюс', 1490.00, '2026-08-01');
+INSERT 0 1
+
+meridian=*# SELECT client_id, count(*) AS active
+meridian-*# FROM subscriptions
+meridian-*# WHERE ended_at IS NULL OR ended_at &gt; '2026-08-25'
+meridian-*# GROUP BY client_id
+meridian-*# HAVING count(*) &gt; 1
+meridian-*# ORDER BY client_id;
++-----------+--------+
+| client_id | active |
++-----------+--------+
+|         1 |      2 |
++-----------+--------+
+
+meridian=*# ROLLBACK;
+ROLLBACK
+
+meridian=# SELECT count(*) AS rows FROM subscriptions;
++------+
+| rows |
++------+
+|   20 |
++------+</code></pre>
+<p>Монитор ловит, а после отката подписок снова двадцать. Не вернул откат
+только номер: последовательность, выдавшая тестовой строке
+<code>subscription_id</code> 21, живёт вне транзакций (узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>), и следующая настоящая
+подписка получила бы 22. Возвращаем счётчик к наибольшему номеру, который
+остался в таблице, — до проверки он и был последним выданным: <code>setval</code>
+объявляет число последним выданным значением последовательности, и повторять
+эту команду безопасно.</p>
+<pre><code class="language-sql">SELECT setval('subscriptions_subscription_id_seq', max(subscription_id))
+FROM subscriptions;</code></pre>
+<pre><code class="language-text">+--------+
+| setval |
++--------+
+|     20 |
++--------+</code></pre>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: 1 строка — «POST /orders» за 10:00: среднее 308 мс в зелёной зоне,
+p99 — 2451 мс.</p>
+<p>Условие на группу — <code>HAVING</code> из узла <a class="xref" href="../book/1-core/1.5-group-by.html">1.5</a>: среднее и перцентиль считаются
+по той же группе «час + эндпоинт», по которой их печатает запрос.</p>
+<pre><code class="language-sql">SELECT hour_start, endpoint, count(*) AS requests,
+       round(avg(duration_ms)) AS avg_ms,
+       percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms) AS p99_ms
+FROM app.request_log
+GROUP BY hour_start, endpoint
+HAVING avg(duration_ms) &lt;= 400
+   AND percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms) &gt; 1000
+ORDER BY hour_start, endpoint;</code></pre>
+<pre><code class="language-text">+------------------------+--------------+----------+--------+--------+
+|       hour_start       |   endpoint   | requests | avg_ms | p99_ms |
++------------------------+--------------+----------+--------+--------+
+| 2026-08-25 10:00:00+00 | POST /orders |       63 |    308 |   2451 |
++------------------------+--------------+----------+--------+--------+</code></pre>
+<p>Среднее оформления сложено из шестидесяти быстрых запросов и трёх
+по 2,4 секунды: хвост в нём растворился, и дашборд горит зелёным. А p99
+говорит, что каждый сотый клиент ждёт дольше двух секунд, — жалобы приходят
+от них. Поэтому порог ставят на p99, а не на среднее. Среднее по всему API,
+168 мс из тикета, прячет хвост ещё глубже: к оформлению в нём добавлены
+быстрые чтения.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Если задачи вы не решаете, выполните её сразу после главы. Свёртку
+<code>app.latency_rollup</code> уже убрал раздел <a class="xref" href="../book/7-dev/7.5-dev-monitoring.html#758-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.5.8</a>; остались журнал
+<code>app.request_log</code>, который в задаче 1 получил колонку <code>status_code</code>, и свёртка
+по тройке <code>app.latency_rollup_ok</code> из задачи 5. Удаляем таблицы, затем
+опустевшую схему. <code>IF EXISTS</code> делает уборку безопасной при повторе и после
+любой одной задачи — например, если задачу 5 вы не решали
+и <code>app.latency_rollup_ok</code> не появилась. Схема удаляется без <code>CASCADE</code>: если
+в ней осталось что-то ещё, сервер откажется и назовёт этот объект, а не удалит
+его вместе со схемой.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS app.latency_rollup_ok;
+DROP TABLE IF EXISTS app.request_log;
+DROP SCHEMA IF EXISTS app;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.5-dev-monitoring.html">← Глава 7.5 Наблюдение за приложением</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

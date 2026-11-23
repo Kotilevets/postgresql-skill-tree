@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 8.4 «Репликация и резервное копирование» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.4-replication-backup.html">← Глава 8.4 Репликация и резервное копирование</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-10">Задача 10</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-84-репликация-и-резервное-копирование">Решения к узлу 8.4 «Репликация и резервное копирование»</h1>
+<p>У этого узла две площадки, и путать их нельзя. Задачи делаются на стенде
+<code>lab/replication</code> — три контейнера <code>mer-a</code>, <code>mer-b</code>, <code>mer-c</code>, которые
+поднимаются отдельно от вашего основного сервера <code>meridian-pg</code> (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>).
+Стенд создаётся с нуля и живёт до <code>down.sh</code>. Вывод команд стенда напечатан под
+ними; позиции в журнале, объёмы, число сводок и файлов у вас будут свои, а всё
+остальное должно совпасть. Задачу можно взять любую: если она меняет стенд,
+в разборе есть команды, которые убирают сделанное, и другие задачи и команды
+главы печатают то же, что напечатано здесь и в главе.</p>
+<p>Зато почти в каждой задаче есть что спросить и у <code>meridian-pg</code>. Глава оставила
+его таким, каким нашла, — первичным и одиноким: реплик нет, а пробный слот
+<code>slot_probe</code> из <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a> удалён сразу же. Такой <code>meridian-pg</code> показывает ровно то
+состояние, из которого задачи выводят «Меридиан». Запросы к <code>meridian-pg</code> ниже
+приведены с результатами.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8412-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.4.12</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом <code>meridian-pg</code>.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: у <code>wal_level</code> и <code>max_wal_senders</code> — «postmaster», у
+<code>hot_standby_feedback</code> и <code>max_standby_streaming_delay</code> — «sighup».</p>
+<pre><code class="language-sql">SELECT name, context
+FROM pg_settings
+WHERE name IN ('wal_level', 'max_wal_senders', 'hot_standby_feedback',
+               'max_standby_streaming_delay')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+-----------------------------+------------+
+|            name             |  context   |
++-----------------------------+------------+
+| hot_standby_feedback        | sighup     |
+| max_standby_streaming_delay | sighup     |
+| max_wal_senders             | postmaster |
+| wal_level                   | postmaster |
++-----------------------------+------------+</code></pre>
+<p>Колонка <code>context</code> говорит, когда новое значение вступает в силу: <code>sighup</code> —
+после перечитывания конфигурации, <code>pg_reload_conf()</code>, как
+<code>synchronous_standby_names</code> в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>; <code>postmaster</code> — только после
+перезапуска сервера. Поэтому уровень журнала и число получателей потока
+задают заранее, ещё до первой реплики, — на <code>meridian-pg</code> они уже подходят
+(разделы <a class="xref" href="../book/8-admin/8.4-replication-backup.html#841-%D0%BE%D0%B4%D0%B8%D0%BD%D0%BE%D1%87%D0%BD%D1%8B%D0%B9-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%87%D1%82%D0%BE-%D0%BE%D0%BD-%D1%81%D0%B0%D0%BC-%D0%BE-%D1%81%D0%B5%D0%B1%D0%B5-%D0%B7%D0%BD%D0%B0%D0%B5%D1%82">8.4.1</a> и <a class="xref" href="../book/8-admin/8.4-replication-backup.html#842-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BF%D1%80%D0%B5%D0%B4%D0%B7%D0%B0%D0%BF%D0%B8%D1%81%D0%B8--%D1%82%D0%BE-%D0%B8%D0%B7-%D1%87%D0%B5%D0%B3%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B2%D1%81%D1%91-%D0%BE%D1%81%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5">8.4.2</a>), а настройки отчётов на реплике меняют на ходу.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: не ждёт: у «synchronous_commit» — «on», но список
+<code>synchronous_standby_names</code> пуст, и фиксация ждёт только записи журнала на свой
+диск.</p>
+<pre><code class="language-sql">SELECT name, setting
+FROM pg_settings
+WHERE name IN ('synchronous_commit', 'synchronous_standby_names')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+---------------------------+---------+
+|           name            | setting |
++---------------------------+---------+
+| synchronous_commit        | on      |
+| synchronous_standby_names |         |
++---------------------------+---------+</code></pre>
+<p><code>synchronous_commit = on</code> велит фиксации дождаться журнала на диске — своём
+и синхронных реплик, если они есть. Синхронной реплику делает её подпись
+в списке <code>synchronous_standby_names</code>, как <code>mer_c</code> в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>; пока список
+пуст, синхронных реплик нет, и <code>on</code> сводится к своему диску. Поэтому на
+<code>meridian-pg</code> и на стенде до команд раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a> фиксация реплик не ждёт.
+Перечитать: раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: у «walwriter» — <code>t</code>; у «walsender» и «walreceiver» — <code>f</code>;
+у «walsummarizer» — <code>f</code>.</p>
+<pre><code class="language-sql">SELECT t.backend_type,
+       EXISTS (SELECT 1 FROM pg_stat_activity AS a
+               WHERE a.backend_type = t.backend_type) AS running
+FROM (VALUES ('walsender'),
+             ('walreceiver'),
+             ('walsummarizer'),
+             ('walwriter')) AS t(backend_type)
+ORDER BY t.backend_type;</code></pre>
+<pre><code class="language-text">+---------------+---------+
+| backend_type  | running |
++---------------+---------+
+| walreceiver   | f       |
+| walsender     | f       |
+| walsummarizer | f       |
+| walwriter     | t       |
++---------------+---------+</code></pre>
+<p>Процесс <code>walsender</code> первичный сервер заводит на каждого получателя потока,
+<code>walreceiver</code> работает на реплике, <code>walsummarizer</code> — там, где включены сводки
+журнала (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>). У <code>meridian-pg</code> нет ни получателей, ни потока, ни
+сводок, и из четырёх работает только <code>walwriter</code>, который сбрасывает журнал
+на диск. Спрашиваем «есть ли» по приёму узла <a class="xref" href="../book/8-admin/8.3-diagnostics.html">8.3</a>: число процессов <code>walsender</code>
+меняется вместе с числом подключённых реплик, а их наличие — устойчивый ответ.
+Перечитать: узел <a class="xref" href="../book/8-admin/8.3-diagnostics.html">8.3</a>, раздел <a class="xref" href="../book/8-admin/8.3-diagnostics.html#834-%D0%BD%D0%B5-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D1%8B">8.3.4</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: обе реплики в <code>streaming</code>; копия весит десятки мегабайт и снимается
+за секунды, у вас числа свои.</p>
+<p>Стенд поднимается одной командой из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>.</p>
+<pre><code class="language-bash">bash lab/replication/up.sh</code></pre>
+<p>Отдельная проверка не нужна: <code>up.sh</code> заканчивается тем самым запросом к
+<code>pg_stat_replication</code>, а перед ним до тридцати секунд ждёт, пока обе реплики
+перейдут в <code>streaming</code>. Если в напечатанной таблице меньше двух строк или в
+колонке <code>state</code> стоит не <code>streaming</code> — стенд не сошёлся, и смотреть надо в
+журнал реплики внутри её контейнера (<code>/tmp/standby.log</code>, куда <code>up.sh</code>
+перенаправляет вывод сервера). Второй способ увидеть то же самое — запрос из
+раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a> (<code>bash lab/replication/steps/01-topology.sh</code>): он добавляет к трём
+колонкам вычисленное <code>sent_lsn = replay_lsn</code>.</p>
+<p>Со временем создания реплики сложнее, и именно на этом вопросе задача полезна.
+Замерить целиком просто — <code>time bash lab/replication/up.sh</code>, — но замерите вы не
+то: в эти секунды входят удаление прежнего стенда, старт первичного сервера,
+загрузка трёх файлов схемы и только потом два вызова <code>pg_basebackup</code>.
+Копированием заняты лишь последние.</p>
+<p>Поэтому замеряют саму копию. Команда ниже снимает ту же копию, что <code>up.sh</code>
+снимает для реплики (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>), только на самом <code>mer-a</code> и без ключа <code>-R</code>:
+каталог реплики здесь не нужен. Время берётся часами контейнера до и после
+<code>pg_basebackup</code> — в одном <code>docker exec</code>, чтобы запуск самого docker в замер не
+попал, — а объём меряет <code>du -sb</code> по снятому каталогу. Каталог команда удаляет
+сама: до копии и сразу после замера объёма.</p>
+<pre><code class="language-bash">docker exec mer-a bash -c '
+  rm -rf /tmp/mer-task1 &amp;&amp;
+  t0=$(date +%s.%N) &amp;&amp;
+  pg_basebackup -U postgres -D /tmp/mer-task1 -Fp -Xs -c fast &amp;&amp;
+  t1=$(date +%s.%N) &amp;&amp;
+  copied=$(du -sb /tmp/mer-task1 | cut -f1) &amp;&amp;
+  rm -rf /tmp/mer-task1 &amp;&amp;
+  psql -U postgres -c "
+SELECT make_interval(secs =&gt; $t1 - $t0)  AS took,
+       pg_size_pretty($copied::bigint) AS copied;"'</code></pre>
+<pre><code class="language-text">+-----------------+--------+
+|      took       | copied |
++-----------------+--------+
+| 00:00:02.900115 | 72 MB  |
++-----------------+--------+</code></pre>
+<p>Время и объём у вас будут свои: время зависит от диска, а объём — от того,
+сколько журнала и служебных файлов успело накопиться на стенде. Порядок величины
+— десятки мегабайт за несколько секунд, и в эти секунды входит контрольная
+точка, которую ключ <code>-c fast</code> просит у сервера немедленно. Скопирован не один
+«Меридиан», а весь кластер: <code>pg_basebackup</code> снимает <strong>побайтовую копию всего
+каталога данных</strong> — со всеми базами и журналом, накопившимся за время
+копирования. Отсюда и вывод, который стоит унести с собой: время копии растёт не
+от числа таблиц, а от объёма данных. На базе в сотни гигабайт та же команда
+работает часами, и в план восстановления записывают измеренное на своём сервере
+число, а не «одну команду».</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: догнала: у реплики «mer_b» — «streaming» и «t», у хаба 97 на <code>mer-b</code> —
+«KZN-GAP»; а у «wal_keep_size» на вашем сервере — 0: запаса на такой разрыв
+у него нет.</p>
+<p>Останавливают реплику так, как показывает конец раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>: не контейнер,
+а сам сервер внутри него, и поднимают той же командой, что записана в <code>up.sh</code>.
+Между остановкой и запуском — записи на первичном сервере, а перед ними
+команда запоминает в переменной <code>START</code> нынешнюю позицию журнала: по ней потом
+видно, сколько журнала эти записи дали. Если перед этим вы решали задачу 4
+и не вернули стенд к асинхронному умолчанию её последним блоком, сделайте это
+сейчас: пока <code>mer_b</code> синхронная, первичный сервер ждёт её подтверждения,
+и вставка при остановленной <code>mer-b</code> повиснет.</p>
+<pre><code class="language-bash">docker exec -u postgres mer-b pg_ctl -D /var/lib/postgresql/standby stop
+START=$(docker exec mer-a psql -U postgres -t -A -c "SELECT pg_current_wal_lsn()")
+docker exec mer-a psql -U postgres -d meridian -q -c "
+INSERT INTO hubs (hub_id, parent_hub_id, code, city, capacity_units, opened_at)
+VALUES (97, 1, 'KZN-GAP', 'Казань', 300, DATE '2026-08-28')
+ON CONFLICT (hub_id) DO NOTHING;
+INSERT INTO drone_telemetry (drone_id, recorded_at, battery_pct, altitude_m)
+SELECT 1, TIMESTAMPTZ '2026-08-28 03:00:00+03' + g * INTERVAL '1 second',
+       60, 120.0
+FROM generate_series(1, 40000) AS g;"
+docker exec -u postgres -d mer-b bash -c "
+    postgres -D /var/lib/postgresql/standby -c port=5432 -c shared_buffers=32MB \
+             -c max_connections=30 -c hot_standby=on &gt; /tmp/standby.log 2&gt;&amp;1"</code></pre>
+<p><code>ON CONFLICT (hub_id) DO NOTHING</code> здесь по той же причине, что и в разделе
+<a class="xref" href="../book/8-admin/8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a>: чтобы команды можно было выполнить дважды. Телеметрии такая оговорка не
+нужна — у неё нет кода, по которому строки различают, и повторный запуск просто
+добавит ещё сорок тысяч записей.</p>
+<p>Записей здесь две, и вторая объёмная не случайно. Одну короткую строку реплика
+проигрывает быстрее, чем к ней успеваешь подключиться с вопросом, а задача
+просит «несколько записей» именно затем, чтобы разрыв было видно.</p>
+<p>Догнала ли реплика, видно в трёх местах, и смотреть стоит во все три.
+Первое — колонка <code>state</code> в <code>pg_stat_replication</code> на <code>mer-a</code>. Пока реплика
+разбирает накопленное, там стоит <code>catchup</code>; когда разобрала — снова <code>streaming</code>.
+Второе — сравнение позиций <code>sent_lsn = replay_lsn</code> из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>: пока
+реплика отстаёт, выражение даёт <code>f</code>. Третье — сама строка: хаб 97 на <code>mer-b</code>
+из пустой выборки становится непустой. Первым запросом ниже спросим ещё и
+объём журнала, записанного с позиции <code>START</code>:</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -c "
+SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), '$START')) AS wal_written;"
+docker exec mer-a psql -U postgres -c "
+SELECT application_name, state, sent_lsn = replay_lsn AS caught_up
+FROM pg_stat_replication
+ORDER BY application_name;"
+docker exec mer-b psql -U postgres -d meridian -c "
+SELECT hub_id, code, city FROM hubs WHERE hub_id = 97;"</code></pre>
+<pre><code class="language-text">+-------------+
+| wal_written |
++-------------+
+| 11 MB       |
++-------------+
+
++------------------+-----------+-----------+
+| application_name |   state   | caught_up |
++------------------+-----------+-----------+
+| mer_b            | streaming | t         |
+| mer_c            | streaming | t         |
++------------------+-----------+-----------+
+
++--------+---------+--------+
+| hub_id |  code   |  city  |
++--------+---------+--------+
+|     97 | KZN-GAP | Казань |
++--------+---------+--------+</code></pre>
+<p>Сорок тысяч строк телеметрии дают десяток с лишним мегабайт журнала — заметно
+для реплики и по-прежнему в пределах того запаса, о котором ниже. У вас число
+будет своё: если незадолго до вставки сервер прошёл контрольную
+точку (см. узел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html">8.5</a>, раздел <a class="xref" href="../book/8-admin/8.5-dba-tuning.html#858-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B5-%D0%B2-%D0%BA%D1%8D%D1%88%D0%B5-%D1%83%D1%85%D0%BE%D0%B4%D0%B8%D1%82-%D0%BD%D0%B0-%D0%B4%D0%B8%D1%81%D0%BA">8.5.8</a>), первое после неё изменение каждой страницы
+пишет в журнал страницу целиком, и журнала выходит больше.</p>
+<p>Первые два признака мимолётны: <code>catchup</code> и <code>f</code> живут ровно столько, сколько идёт
+проигрывание, — на таком объёме это секунда-другая. Здесь напечатан итог: обе
+реплики снова в <code>streaming</code> и догнали первичный сервер. Чтобы застать сам
+догон, запрос к <code>pg_stat_replication</code> дают сразу после запуска реплики и
+повторяют подряд несколько раз. Третий признак ловить не нужно: строка на
+<code>mer-b</code> либо появилась, либо нет, и он остаётся ответом на вопрос задачи, даже
+если <code>catchup</code> увидеть не успели.</p>
+<p>Почему реплика вообще смогла догнать, а не потребовала пересоздания. Первичный
+сервер стенда поднят с <code>wal_keep_size=64MB</code> — это видно в <code>up.sh</code> среди ключей
+<code>-c</code>. Шестьдесят четыре мегабайта журнала он держит про запас, и короткая
+остановка в них укладывается. У <code>meridian-pg</code> запаса нет вовсе:</p>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name IN ('wal_keep_size', 'archive_mode')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+---------------+---------+------+------------+
+|     name      | setting | unit |  context   |
++---------------+---------+------+------------+
+| archive_mode  | off     |      | postmaster |
+| wal_keep_size | 0       | MB   | sighup     |
++---------------+---------+------+------------+</code></pre>
+<p>Ноль мегабайт запаса и выключенное архивирование: реплике, отставшей от этого
+сервера, после ближайшей контрольной точки возвращаться было бы некуда. Колонка
+<code>context</code> говорит, чего стоит починка: <code>wal_keep_size</code> меняется перечитыванием
+конфигурации, <code>archive_mode</code> — только перезапуском сервера.</p>
+<p>Запас в мегабайтах — оценка на глаз: неизвестно, сколько журнала успеет
+натечь за время простоя. Точное обещание вместо оценки — это слот из
+задачи 3.</p>
+<p>Сорок тысяч строк телеметрии и хаб 97 стенду больше не нужны: с ними
+логическая копия из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a> насчитала бы 52 000 строк телеметрии вместо
+12 000. Уборка удаляет их по моменту записи и возвращает счётчик телеметрии:</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -d meridian -q -c "
+DELETE FROM drone_telemetry WHERE recorded_at &gt; TIMESTAMPTZ '2026-08-28 03:00:00+03';
+DELETE FROM hubs WHERE hub_id = 97;
+SELECT setval('drone_telemetry_telemetry_id_seq', max(telemetry_id)) FROM drone_telemetry;" &gt;/dev/null</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: после подключения реплики <code>active</code> = <code>t</code>, <code>never_used</code> = <code>f</code>: к слоту
+подключён приёмник журнала, и у слота появилась позиция <code>restart_lsn</code>.</p>
+<p>Первую половину задачи делают команды из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a> — они заводят слот и
+показывают его неиспользованным; на стенде они лежат в скрипте <code>05-slots.sh</code>.
+Вторую половину — добавить реплике параметр и перезапустить её — делают руками,
+а потом запускают тот же скрипт ещё раз.</p>
+<pre><code class="language-bash">bash lab/replication/steps/05-slots.sh</code></pre>
+<pre><code class="language-bash">docker exec -u postgres mer-b bash -c "
+    echo \"primary_slot_name = 'slot_reserve'\" &gt;&gt; /var/lib/postgresql/standby/postgresql.auto.conf"
+docker exec -u postgres mer-b pg_ctl -D /var/lib/postgresql/standby stop
+docker exec -u postgres -d mer-b bash -c "
+    postgres -D /var/lib/postgresql/standby -c port=5432 -c shared_buffers=32MB \
+             -c max_connections=30 -c hot_standby=on &gt; /tmp/standby.log 2&gt;&amp;1"</code></pre>
+<pre><code class="language-bash">bash lab/replication/steps/05-slots.sh</code></pre>
+<p>Оба запуска скрипта печатают список слотов — до подключения реплики и после.
+Если во втором <code>active</code> ещё <code>f</code>, реплика не успела подключиться: повторите
+через секунду.</p>
+<pre><code class="language-text">+--------------+-----------+--------+------------+
+|  slot_name   | slot_type | active | never_used |
++--------------+-----------+--------+------------+
+| slot_reserve | physical  | f      | t          |
++--------------+-----------+--------+------------+
+
++--------------+-----------+--------+------------+
+|  slot_name   | slot_type | active | never_used |
++--------------+-----------+--------+------------+
+| slot_reserve | physical  | t      | f          |
++--------------+-----------+--------+------------+</code></pre>
+<p>Файл <code>postgresql.auto.conf</code> в каталоге реплики — тот самый, куда <code>up.sh</code>
+вписывал <code>primary_conninfo</code>; параметр <code>primary_slot_name</code> кладётся туда же. Оба
+параметра перечитываемые — это видно по той же колонке <code>context</code>, что и в задаче
+2, и спросить можно прямо у <code>meridian-pg</code>:</p>
+<pre><code class="language-sql">SELECT name, context
+FROM pg_settings
+WHERE name IN ('primary_conninfo', 'primary_slot_name')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+-------------------+---------+
+|       name        | context |
++-------------------+---------+
+| primary_conninfo  | sighup  |
+| primary_slot_name | sighup  |
++-------------------+---------+</code></pre>
+<p>Значит, реплику достаточно попросить перечитать настройки:
+<code>docker exec mer-b psql -U postgres -c "SELECT pg_reload_conf()"</code>. Приёмник
+журнала переподключится, теперь уже через слот. Перезапуск, как выше, тоже
+годится, но он не обязателен.</p>
+<p>После второго запуска <code>05-slots.sh</code> изменились обе колонки. <code>active</code> стал <code>t</code>: к
+слоту подключён приёмник журнала реплики, и <code>pg_replication_slots</code> показывает
+это подключение так же, как <code>pg_stat_replication</code> показывает его с другой
+стороны. <code>never_used</code> стал <code>f</code>: у слота появился <code>restart_lsn</code> — позиция,
+начиная с которой первичный сервер обязан хранить журнал для этого получателя.
+До подключения хранить было нечего, потому что не с чего начинать.</p>
+<p>Исходное состояние — то, что <code>05-slots.sh</code> печатает в первый раз, — можно
+получить и на <code>meridian-pg</code>: слот заводится там же, где и всё остальное, потому
+что живёт он в кластере, а не в базе.</p>
+<pre><code class="language-sql">SELECT pg_create_physical_replication_slot('slot_reserve');</code></pre>
+<pre><code class="language-text">+-------------------------------------+
+| pg_create_physical_replication_slot |
++-------------------------------------+
+| (slot_reserve,)                     |
++-------------------------------------+</code></pre>
+<p>Возвращённая пара — имя слота и позиция в журнале, и вторая половина пары
+пуста. Это и есть <code>restart_lsn IS NULL</code> ещё до того, как мы посмотрели
+в представление:</p>
+<pre><code class="language-sql">SELECT slot_name, slot_type, active, restart_lsn IS NULL AS never_used
+FROM pg_replication_slots
+ORDER BY slot_name;</code></pre>
+<pre><code class="language-text">+--------------+-----------+--------+------------+
+|  slot_name   | slot_type | active | never_used |
++--------------+-----------+--------+------------+
+| slot_reserve | physical  | f      | t          |
++--------------+-----------+--------+------------+</code></pre>
+<p>Ровно та же строка, что у стенда до перезапуска реплики. Убираем за собой
+немедленно — по правилу из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>: слот переживёт и базу, в которой его
+завели.</p>
+<pre><code class="language-sql">SELECT pg_drop_replication_slot('slot_reserve');</code></pre>
+<p>На стенде за собой тоже убирают. Слот, к которому раз подключались,
+«неиспользованным» больше не станет: <code>restart_lsn</code> после отключения реплики
+не пустеет, и <code>05-slots.sh</code> вместе с задачей 7 показывали бы <code>never_used = f</code>.
+Поэтому строку <code>primary_slot_name</code> убирают из файла реплики, реплике велят
+перечитать настройки — так она отключается от слота без перезапуска, — а через
+пару секунд, когда слот освободится, его удаляют. Следующий запуск
+<code>05-slots.sh</code> заведёт его заново, неиспользованным:</p>
+<pre><code class="language-bash">docker exec -u postgres mer-b sed -i "/^primary_slot_name/d" /var/lib/postgresql/standby/postgresql.auto.conf
+docker exec mer-b psql -U postgres -t -A -q -c "SELECT pg_reload_conf();" &gt;/dev/null
+sleep 2
+docker exec mer-a psql -U postgres -q -c "SELECT pg_drop_replication_slot('slot_reserve');" &gt;/dev/null</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у «mer_b» — «sync», у «mer_c» — «async»; обе остались в «streaming».</p>
+<p>Список <code>synchronous_standby_names</code> — это список <strong>подписей</strong> реплик, а не
+серверов. Подпись задаётся в <code>primary_conninfo</code> (<code>up.sh</code> вписывает туда
+<code>application_name=mer_b</code> и <code>application_name=mer_c</code>), и именно её печатает
+<code>pg_stat_replication</code>. Значит, задача сводится к замене одного имени в командах
+раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>:</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -q -c "ALTER SYSTEM SET synchronous_standby_names = 'mer_b';"
+docker exec mer-a psql -U postgres -t -A -q -c "SELECT pg_reload_conf();" &gt;/dev/null
+sleep 2
+docker exec mer-a psql -U postgres -d meridian -c "
+SELECT application_name, state, sync_state
+FROM pg_stat_replication
+ORDER BY application_name;"</code></pre>
+<pre><code class="language-text">+------------------+-----------+------------+
+| application_name |   state   | sync_state |
++------------------+-----------+------------+
+| mer_b            | streaming | sync       |
+| mer_c            | streaming | async      |
++------------------+-----------+------------+</code></pre>
+<p>Таблица зеркальна той, что напечатана в <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>: у <code>mer_b</code> в <code>sync_state</code> стоит
+<code>sync</code>, у <code>mer_c</code> — <code>async</code>. Обе строки остались в состоянии <code>streaming</code>:
+синхронность меняет не способ передачи, а момент, когда первичный сервер
+отвечает клиенту.</p>
+<p>Почему у <code>mer_c</code> именно <code>async</code>, а не что-то третье. Реплика, чьей подписи в
+списке нет, синхронной стать не может ни при каких обстоятельствах — для неё это
+<code>async</code>. Значение <code>potential</code> появляется в другом случае: когда список просит
+меньше подтверждений, чем в нём перечислено кандидатов, например
+<code>1 (mer_b, mer_c)</code>. Тогда первая доступная реплика получает <code>sync</code>, а вторая —
+<code>potential</code>: она готова принять роль синхронной сразу, если первая отвалится.
+Одна подпись без числа — частный случай, где кандидат один и запасного нет.</p>
+<p>Отсюда предупреждение, которое дороже самой задачи. Имя в списке не
+проверяется на существование. Напишите <code>mer_d</code>, которого на стенде нет, —
+и первичный сервер станет ждать подтверждения, которое никогда не придёт:
+каждая фиксация повиснет. Вернуть всё обратно можно, потому что параметр
+перечитываемый. Возвращают стенд к асинхронному умолчанию и после этой задачи:
+с синхронной <code>mer_b</code> повисла бы вставка задачи 2, где <code>mer-b</code> останавливают.</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -q -c "ALTER SYSTEM SET synchronous_standby_names = '';"
+docker exec mer-a psql -U postgres -t -A -q -c "SELECT pg_reload_conf();" &gt;/dev/null</code></pre>
+<p>Эти же две строки стоят в начале скрипта <code>01-topology.sh</code>: он возвращает стенд к
+асинхронному умолчанию, чтобы запрос из <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a> показывал одно и то же, выполняли
+до него команды <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a> или нет.</p>
+<p>На <code>meridian-pg</code> обе настройки видны в исходном виде:</p>
+<pre><code class="language-sql">SELECT name, setting, context
+FROM pg_settings
+WHERE name IN ('synchronous_commit', 'synchronous_standby_names')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+---------------------------+---------+---------+
+|           name            | setting | context |
++---------------------------+---------+---------+
+| synchronous_commit        | on      | user    |
+| synchronous_standby_names |         | sighup  |
++---------------------------+---------+---------+</code></pre>
+<p>Список пуст, и на одиночном сервере <code>synchronous_commit = on</code> означает
+только «дождаться, пока журнал ляжет на диск»: ждать некого. Разница
+в <code>context</code> тоже содержательна — список меняется перечитыванием конфигурации
+и действует на весь сервер, а <code>synchronous_commit</code> имеет уровень <code>user</code>,
+то есть его можно понизить для одной сессии или одной транзакции. Так
+и поступают, когда телеметрия дронов пишется быстро, а платежи — надёжно,
+на одном и том же сервере.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: совпало: 10 хабов в источнике и 10 в копии; статистика планировщика
+о них в копии появляется только после <code>ANALYZE</code>: было 0, стало 6.</p>
+<p>Ключ <code>-t</code> из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a> ограничивает выгрузку одной таблицей. Всё остальное
+берётся из команд раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a> без изменений — меняются только имя файла и имя
+целевой базы, чтобы не затереть выгрузку из главы. Сравнивать число строк надо
+с источником на момент выгрузки, а не с тем, что напечатано в книге, поэтому
+счёт идёт в обеих базах:</p>
+<pre><code class="language-bash">docker exec mer-a bash -c "
+  pg_dump -U postgres -d meridian -Fc -t hubs -f /tmp/hubs.dump &amp;&amp;
+  psql -U postgres -q -c 'DROP DATABASE IF EXISTS meridian_hubs' &amp;&amp;
+  psql -U postgres -q -c 'CREATE DATABASE meridian_hubs' &amp;&amp;
+  pg_restore -U postgres -d meridian_hubs /tmp/hubs.dump" &gt;/dev/null 2&gt;&amp;1
+docker exec mer-a psql -U postgres -d meridian -c "
+SELECT count(*) AS source_hubs FROM hubs;"
+docker exec mer-a psql -U postgres -d meridian_hubs -c "
+SELECT count(*) AS restored_hubs FROM hubs;"</code></pre>
+<p>Ещё три команды спрашивают статистику планировщика о <code>hubs</code> в новой базе — до
+сбора и после; к ней вернёмся в конце разбора:</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -d meridian_hubs -c "
+SELECT count(*) AS hubs_stats FROM pg_stats WHERE tablename = 'hubs';"
+docker exec mer-a psql -U postgres -d meridian_hubs -q -c "ANALYZE hubs;"
+docker exec mer-a psql -U postgres -d meridian_hubs -c "
+SELECT count(*) AS hubs_stats FROM pg_stats WHERE tablename = 'hubs';"</code></pre>
+<pre><code class="language-text">+-------------+
+| source_hubs |
++-------------+
+|          10 |
++-------------+
+
++---------------+
+| restored_hubs |
++---------------+
+|            10 |
++---------------+
+
++------------+
+| hubs_stats |
++------------+
+|          0 |
++------------+
+
++------------+
+| hubs_stats |
++------------+
+|          6 |
++------------+</code></pre>
+<p>На стенде хабов десять: девять «Меридиана» и хаб 99 из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a>. В
+<code>meridian</code> на <code>meridian-pg</code> их девять:</p>
+<pre><code class="language-sql">SELECT count(*) AS hubs FROM hubs;</code></pre>
+<pre><code class="language-text">+------+
+| hubs |
++------+
+|    9 |
++------+</code></pre>
+<p>Ровно поэтому «совпало ли число строк» проверяют запросом к обеим базам, а не по
+памяти: резервная копия обязана совпасть с оригиналом, а не с ожиданием.</p>
+<p>Совпадёт она наверняка — <code>pg_dump</code> работает в одной транзакции и видит базу
+на один момент времени, — но у этого совпадения короткая память. Числа
+сойдутся, а база не заработает, и вот почему.</p>
+<p>Ключ <code>-t</code> уже, чем кажется. Он выгружает саму таблицу, её индексы и её
+собственные ограничения, но не таблицы, которые на неё ссылаются, и не их
+внешние ключи. Посмотрим, кто зависит от <code>hubs</code>:</p>
+<pre><code class="language-sql">SELECT conrelid::regclass::text AS from_table, conname AS constraint_name
+FROM pg_constraint
+WHERE contype = 'f' AND confrelid = 'hubs'::regclass
+ORDER BY from_table;</code></pre>
+<pre><code class="language-text">+------------+-------------------------+
+| from_table |     constraint_name     |
++------------+-------------------------+
+| drones     | drones_hub_id_fkey      |
+| employees  | employees_hub_id_fkey   |
+| hubs       | hubs_parent_hub_id_fkey |
+| orders     | orders_hub_id_fkey      |
++------------+-------------------------+</code></pre>
+<p>Из четырёх ключей в выгрузку попадёт один — <code>hubs_parent_hub_id_fkey</code>: оба
+его конца лежат внутри <code>hubs</code>, это ссылка хаба на родительский хаб. Три
+остальных останутся снаружи вместе со своими таблицами. В <code>meridian_hubs</code>
+окажется столько же строк <code>hubs</code>, сколько их было на <code>mer-a</code> в момент
+выгрузки, — и ни одного дрона, заказа или сотрудника.</p>
+<p>И вторая мина, на которую <code>hubs</code> не наступила по случайности: все её колонки
+имеют встроенные типы. Выгрузи мы так же <code>orders</code>, где <code>status</code> —
+перечислимый тип <code>order_status</code>, восстановление в пустую базу упало бы:
+тип с таблицей не выгружается. Поэтому <code>-t</code> — инструмент для переноса
+и починки одной таблицы в <strong>уже существующую</strong> базу, а не способ сделать
+резервную копию по частям.</p>
+<p>И последнее, чего в <code>meridian_hubs</code> нет при любом числе строк, — статистики
+планировщика. Выгрузка сделана без ключа <code>--statistics</code>, и в <code>pg_stats</code> новой
+базы о <code>hubs</code> ни одной строки (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a>) — третья таблица вывода.
+Автоочистка на таблице из десятка строк её не соберёт, поэтому восстановление
+заканчивают сбором статистики: после <code>ANALYZE hubs</code> строк в <code>pg_stats</code> о <code>hubs</code>
+шесть, по одной на колонку, — четвёртая таблица.</p>
+<p>Копия <code>meridian_hubs</code> и файл выгрузки задаче больше не нужны:</p>
+<pre><code class="language-bash">docker exec mer-a bash -c "
+  psql -U postgres -q -c 'DROP DATABASE IF EXISTS meridian_hubs' &amp;&amp;
+  rm -f /tmp/hubs.dump"</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: <code>in_recovery</code> сменился с «t» на «f», и запись принята; приёмник журнала
+остановился — <code>receivers</code> упал с 1 до 0, — <code>mer-a</code> больше не видит «mer_d»,
+а повторно повысить бывшую реплику уже нельзя.</p>
+<p>Повышение на стенде делает скрипт <code>12-promote.sh</code> из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8410-%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">8.4.10</a>: он строит
+временную реплику <code>mer-d</code>, повышает её и пробует записать, а <code>mer-b</code> и <code>mer-c</code>
+не трогает.</p>
+<pre><code class="language-bash">bash lab/replication/steps/12-promote.sh</code></pre>
+<p>Ответ на первый вопрос задачи — в его выводе, напечатанном в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8410-%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">8.4.10</a>:
+<code>pg_is_in_recovery()</code> переходит с <code>t</code> на <code>f</code>, и вставка хаба 98 принята. За этой
+одной буквой стоит целый набор изменений, но <code>12-promote.sh</code> их не печатает:
+<code>mer-d</code> он в конце убирает. Их показывает скрипт <code>20-task6.sh</code>. Он строит
+<code>mer-d</code> так же, спрашивает её и <code>mer-a</code> до повышения и после, пробует повысить
+её второй раз, а напоследок перезапускает и спрашивает ещё раз:</p>
+<pre><code class="language-bash">bash lab/replication/steps/20-task6.sh</code></pre>
+<p>У <code>mer-d</code> он спрашивает три признака — тот же запрос мы ниже зададим
+<code>meridian-pg</code>. Запросы к <code>mer-d</code> идут от имени <code>postgres</code>, и ключи вывода стоят
+в самой команде (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>):</p>
+<pre><code class="language-bash">docker exec -u postgres mer-d psql -d meridian --pset border=2 --pset footer=off -c "
+SELECT pg_is_in_recovery() AS in_recovery,
+       pg_last_wal_receive_lsn() IS NULL AS no_receiver,
+       (SELECT count(*) FROM pg_stat_wal_receiver) AS receivers;"</code></pre>
+<pre><code class="language-text">-- mer-d до повышения:
++-------------+-------------+-----------+
+| in_recovery | no_receiver | receivers |
++-------------+-------------+-----------+
+| t           | f           |         1 |
++-------------+-------------+-----------+
+
+-- что видит первичный mer-a:
++------------------+-----------+
+| application_name |   state   |
++------------------+-----------+
+| mer_d            | streaming |
++------------------+-----------+
+
+-- mer-d после повышения:
++-------------+-------------+-----------+
+| in_recovery | no_receiver | receivers |
++-------------+-------------+-----------+
+| f           | f           |         0 |
++-------------+-------------+-----------+
+
+-- что видит первичный mer-a:
++------------------+-------+
+| application_name | state |
++------------------+-------+
++------------------+-------+
+
+-- повторное повышение:
+ERROR:  55000: recovery is not in progress
+HINT:  Recovery control functions can only be executed during recovery.
+-- mer-d после перезапуска:
++-------------+-------------+-----------+
+| in_recovery | no_receiver | receivers |
++-------------+-------------+-----------+
+| f           | t           |         0 |
++-------------+-------------+-----------+</code></pre>
+<p>Реплика прекращает проигрывать журнал, её приёмник останавливается, и
+<code>pg_stat_wal_receiver</code> пустеет: <code>receivers</code> падает с <code>1</code> до <code>0</code>. Сервер
+открывает собственную линию истории и начинает принимать запись, хотя
+в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a> удаление на реплике <code>mer-b</code> отклонялось с кодом <code>25006</code>. На
+<code>mer-a</code> при этом исчезает строка <code>mer_d</code> из <code>pg_stat_replication</code>: связи больше
+нет.</p>
+<p>На <code>meridian-pg</code>, который поток не принимал никогда, те же три признака выглядят
+так:</p>
+<pre><code class="language-sql">SELECT pg_is_in_recovery() AS in_recovery,
+       pg_last_wal_receive_lsn() IS NULL AS no_receiver,
+       (SELECT count(*) FROM pg_stat_wal_receiver) AS receivers;</code></pre>
+<pre><code class="language-text">+-------------+-------------+-----------+
+| in_recovery | no_receiver | receivers |
++-------------+-------------+-----------+
+| f           | t           |         0 |
++-------------+-------------+-----------+</code></pre>
+<p>Две из трёх ячеек у бывшей реплики после повышения стали такими же:
+<code>in_recovery = f</code> и <code>receivers = 0</code>. Третья — нет: <code>pg_last_wal_receive_lsn()</code>
+у бывшей реплики не пустеет: пока сервер не перезапускали, она застывает на
+последней позиции, принятой по потоку, так что <code>no_receiver</code> у неё остался
+<code>f</code>. <code>NULL</code> эта функция возвращает там, где с момента запуска сервер поток
+не принимал, — как <code>meridian-pg</code>, а после перезапуска и сама бывшая реплика:
+последняя таблица вывода совпадает с <code>meridian-pg</code> во всех трёх ячейках. До
+повышения все три ячейки у реплики были другими: <code>t</code>, <code>f</code> и <code>1</code>. И ещё одно
+следствие, замыкающее раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>: бывшая реплика теперь отвечает на
+<code>pg_promote()</code> тем же <code>55000</code>, что и <code>meridian-pg</code>, — повышать её больше
+не с чего.</p>
+<p>Оба скрипта можно повторять сколько угодно: <code>mer-d</code> каждый раз строится заново
+и убирается, а постоянный стенд остаётся прежним. Другим задачам повышение
+поэтому не мешает.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: забытый слот — тот, который раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a> заводит и не убирает; после
+первого подключения он держит журнал без предела:
+у «max_slot_wal_keep_size» — -1, у «idle_replication_slot_timeout» — 0.</p>
+<p>Забытый слот на стенде — <code>slot_reserve</code>. Его заводят команды раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a>, и ни
+одна команда главы его не убирает: слот остаётся на стенде, как остался бы после
+выведенной из работы реплики. Найти его — та же команда, что и создала:</p>
+<pre><code class="language-bash">bash lab/replication/steps/05-slots.sh</code></pre>
+<p>Опаснее он не сразу, и в этом главная тонкость задачи. Пока <code>never_used = t</code>, то
+есть <code>restart_lsn</code> пуст, слот не удерживает ничего: обещание есть, а точки
+отсчёта нет. Беда начинается ровно в тот момент, когда получатель подключился
+хотя бы раз, а потом исчез навсегда. Тогда <code>restart_lsn</code> замирает на последней
+подтверждённой позиции, и первичный сервер перестаёт удалять журнал начиная
+с неё — как слот <code>slot_hold</code> в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a>, который держит журнал с первой
+минуты. На нагруженном сервере это гигабайты в сутки, на тихом — просто
+медленно и до конца.</p>
+<p>Отдельного внимания стоит то, как эта авария выглядит снаружи: не как сломанная
+репликация, а как внезапно кончившееся место на диске. Связь между переполненным
+диском и репликой, выведенной из работы полгода назад, обнаруживают поздно, и
+почти всегда — ночью.</p>
+<p>Два предела, которые превращают бесконечное обещание в конечное, на
+<code>meridian-pg</code> выключены:</p>
+<pre><code class="language-sql">SELECT name, setting, unit
+FROM pg_settings
+WHERE name IN ('max_slot_wal_keep_size', 'idle_replication_slot_timeout')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+-------------------------------+---------+------+
+|             name              | setting | unit |
++-------------------------------+---------+------+
+| idle_replication_slot_timeout | 0       | s    |
+| max_slot_wal_keep_size        | -1      | MB   |
++-------------------------------+---------+------+</code></pre>
+<p><code>-1</code> — «сколько угодно», <code>0</code> — «сколько угодно долго»; оба значения означают
+«предела нет». Выставить предел — значит заранее выбрать, чем жертвовать: сервер
+аннулирует слот (<code>wal_status = lost</code>, причина в <code>invalidation_reason</code>) и
+сохранит диск, а реплику придётся пересоздавать. Для «Меридиана» выбор очевиден:
+пересоздание реплики — плановая работа на несколько часов, переполненный диск на
+первичном сервере — авария.</p>
+<p>Запрос, который стоит выполнять так же регулярно, как проверку свободного места,
+— список слотов вместе с объёмом удерживаемого журнала, <code>retained</code> из раздела
+<a class="xref" href="../book/8-admin/8.4-replication-backup.html#846-%D1%81%D0%BB%D0%BE%D1%82-%D0%BE%D0%B1%D0%B5%D1%89%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%8C-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB">8.4.6</a>. На <code>meridian-pg</code> он пуст, и это правильный ответ:</p>
+<pre><code class="language-sql">SELECT slot_name, active, wal_status,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS retained
+FROM pg_replication_slots
+ORDER BY slot_name;</code></pre>
+<pre><code class="language-text">+-----------+--------+------------+----------+
+| slot_name | active | wal_status | retained |
++-----------+--------+------------+----------+
++-----------+--------+------------+----------+</code></pre>
+<p>Ни одной строки — забытых обещаний нет. Появись здесь строка с <code>active = f</code> и
+растущим <code>retained</code>, её надо не терпеть, а разбирать: либо поднимать реплику,
+либо убирать слот командой <code>pg_drop_replication_slot</code> из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8411-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.4.11</a>. Убирать
+— только убедившись, что реплика действительно не вернётся: слот удаляется
+мгновенно, а журнал после этого исчезает безвозвратно.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: без среднего звена <code>pg_combinebackup</code> откажет — цепочка не сходится по
+позициям в журнале; в приращении файлы базы делятся на заменённые изменившимися
+страницами («t») и привезённые целиком («f»), а журнал за время снятия весит «16
+MB»; со звеном тянут меньше срока хранения сводок, десяти суток.</p>
+<p>Задача продолжает раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>: его команды оставляют в <code>/tmp/mer-backup</code>
+контейнера <code>mer-a</code> полную копию <code>full</code> и приращение <code>incr</code>, снятое от неё. Если
+вы их ещё не выполняли, начните с них —
+<code>bash lab/replication/steps/09-incremental.sh</code>. Новое звено снимается от
+манифеста приращения, а не полной копии, — так цепочка и удлиняется. Затем две
+сборки: без среднего звена и по всей цепочке, а последняя команда показывает,
+какие каталоги после них лежат в <code>/tmp/mer-backup</code>:</p>
+<pre><code class="language-bash">docker exec -u postgres mer-a bash -c "
+  rm -rf /tmp/mer-backup/incr2 /tmp/mer-backup/skipped /tmp/mer-backup/chain &amp;&amp;
+  pg_basebackup -D /tmp/mer-backup/incr2 -c fast --incremental=/tmp/mer-backup/incr/backup_manifest &amp;&amp;
+  pg_combinebackup /tmp/mer-backup/full /tmp/mer-backup/incr2 -o /tmp/mer-backup/skipped 2&gt;&amp;1;
+  pg_combinebackup /tmp/mer-backup/full /tmp/mer-backup/incr /tmp/mer-backup/incr2 -o /tmp/mer-backup/chain &amp;&amp;
+  pg_verifybackup /tmp/mer-backup/chain &amp;&amp;
+  ls /tmp/mer-backup"</code></pre>
+<p>Откуда какое звено, видно в метках копий — файлах <code>backup_label</code>; <code>grep -o</code>
+оставляет от каждой нужной строки только название и позицию:</p>
+<pre><code class="language-bash">docker exec mer-a bash -c "
+  cd /tmp/mer-backup &amp;&amp;
+  grep -oE '(START WAL LOCATION|INCREMENTAL FROM LSN): [0-9A-F/]+' full/backup_label incr/backup_label incr2/backup_label"</code></pre>
+<p>И что лежит в приращении. Файлы копии лежат в контейнере <code>mer-a</code>, и сервер
+может перечислить их сам: функция <code>pg_ls_dir</code> (суперпользователю она доступна)
+возвращает имена файлов каталога строками. Первая команда делит файлы каталога
+базы <code>meridian</code> в приращении на заменённые файлами <code>INCREMENTAL.&lt;имя&gt;</code> и
+привезённые целиком; вторая считает сводки журнала в копии, мерит в байтах
+(<code>du -sb</code>) каталог журнала <code>pg_wal</code> и всё приращение и отдаёт оба числа
+серверу: <code>pg_size_pretty</code> печатает их в мегабайтах, а последняя колонка
+отвечает, больше ли журнал половины приращения:</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -c "
+SELECT f LIKE 'INCREMENTAL.%' AS incremental, count(*) AS files
+FROM pg_ls_dir('/tmp/mer-backup/incr/base/' ||
+               (SELECT oid FROM pg_database WHERE datname = 'meridian')) AS f
+GROUP BY incremental
+ORDER BY incremental;"
+docker exec mer-a bash -c '
+  cd /tmp/mer-backup/incr &amp;&amp;
+  ls pg_wal/summaries | wc -l &amp;&amp;
+  wal=$(du -sb pg_wal | cut -f1) &amp;&amp; incr=$(du -sb . | cut -f1) &amp;&amp;
+  psql -U postgres -c "
+SELECT pg_size_pretty($wal::bigint)  AS pg_wal,
+       pg_size_pretty($incr::bigint) AS incr,
+       2 * $wal &gt; $incr              AS wal_over_half;"'</code></pre>
+<pre><code class="language-text">pg_combinebackup: error: backup at "/tmp/mer-backup/full" starts at LSN 0/56000028, but expected 0/58000028
+backup successfully verified
+chain
+full
+incr
+incr2
+restored
+restored.log
+full/backup_label:START WAL LOCATION: 0/56000028
+incr/backup_label:START WAL LOCATION: 0/58000028
+incr/backup_label:INCREMENTAL FROM LSN: 0/56000028
+incr2/backup_label:START WAL LOCATION: 0/5A000028
+incr2/backup_label:INCREMENTAL FROM LSN: 0/58000028
++-------------+-------+
+| incremental | files |
++-------------+-------+
+| f           |   111 |
+| t           |   305 |
++-------------+-------+
+
+0
++--------+-------+---------------+
+| pg_wal | incr  | wal_over_half |
++--------+-------+---------------+
+| 16 MB  | 21 MB | t             |
++--------+-------+---------------+</code></pre>
+<p>Позиции в журнале у вас будут свои, а число файлов и объём приращения зависят
+и от истории стенда: карта свободного места таблицы или индекса появляется,
+когда до них доходит очистка, каждая база сервера добавляет в копию свой
+каталог, а страницы, которые очистка успела переписать между двумя копиями,
+попадают в приращение. Всё прочее должно совпасть.</p>
+<p>Первая сборка, без среднего звена, не состоялась. <code>pg_combinebackup</code> назвал
+полную копию и две позиции в журнале: с какой она начинается и с какой должна
+начинаться копия, от которой снято <code>incr2</code>. Вторая позиция — начало первого
+приращения: её хранит строка <code>INCREMENTAL FROM LSN</code> в <code>backup_label</code> нового
+звена. Каталога <code>skipped</code> в списке нет — цепочка сверяется до сборки. Вторая
+сборка, по всей цепочке и по порядку, прошла и закончилась той же строкой
+<code>backup successfully verified</code>, что и в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a>. В метках копий у полной
+копии строки <code>INCREMENTAL FROM LSN</code> нет, у каждого приращения она повторяет
+<code>START WAL LOCATION</code> предыдущего звена.</p>
+<p><strong>Что лежит в приращении.</strong> То же, что в полной копии: файлы <code>backup_label</code> и
+<code>backup_manifest</code>, каталоги <code>global</code>, <code>base</code> с подкаталогом на каждую базу,
+<code>pg_wal</code>. Разница — в файлах таблиц и индексов: большинство из них заменены
+файлами <code>INCREMENTAL.&lt;имя&gt;</code> с одними изменившимися страницами — у базы
+<code>meridian</code> это строка <code>t</code> в таблице вывода. Целиком приращение всё же везёт
+файлы нескольких видов (строка <code>f</code>, где есть и два служебных файла базы —
+с номером версии сервера и с картой файлов системных таблиц): карту
+свободного места (<code>_fsm</code>), которую журнал записывает не полностью; пустые
+файлы; файлы, которых не было в опорной копии; и файлы, где изменилось больше
+девяти десятых страниц, — их проще отправить целиком. Одностраничная <code>hubs</code>,
+куда в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a> вставлен хаб 96, — как раз такой случай.</p>
+<p><strong>Сколько журнала нужно.</strong> Приращение, как и полная копия, несёт в <code>pg_wal</code>
+журнал за время собственного снятия: без него его страницы не согласованы между
+собой. На стенде это один сегмент журнала, и на маленькой базе он занимает
+больше половины каталога приращения — <code>16 MB</code> из <code>21 MB</code>, отсюда <code>t</code>
+в последней колонке вывода: выигрыш от приращений виден там, где база велика,
+а изменений за сутки мало. Размер сегмента одинаков у стенда и <code>meridian-pg</code>,
+он задаётся при создании кластера:</p>
+<pre><code class="language-sql">SELECT name, setting, unit, context
+FROM pg_settings
+WHERE name = 'wal_segment_size';</code></pre>
+<pre><code class="language-text">+------------------+----------+------+----------+
+|       name       | setting  | unit | context  |
++------------------+----------+------+----------+
+| wal_segment_size | 16777216 | B    | internal |
++------------------+----------+------+----------+</code></pre>
+<p>Шестнадцать мегабайт, и <code>context = internal</code>: на работающем сервере его
+не поменять. Сводок в копии нет вовсе — каталог <code>pg_wal/summaries</code> в ней пуст,
+это ноль в выводе выше. Сводки нужны серверу в момент снятия следующего звена,
+а не восстановлению.</p>
+<p><strong>Сколько тянуть с очередным звеном.</strong> Сервер снимет приращение, пока у него
+есть сводки от начала опорной копии, а удаляет он их через
+<code>wal_summary_keep_time</code> — десять суток по умолчанию. Опорная копия здесь —
+предыдущее звено, поэтому срок считают от него: ночные приращения укладываются
+с большим запасом, а звено двухнедельной давности на сервере, куда постоянно
+пишут, продолжить уже нельзя — только новой полной копией. Длинная цепочка
+опасна и сама по себе: при восстановлении нужны все её звенья, и потеря любого
+обесценивает все следующие. Поэтому цепочку регулярно обрывают новой полной
+копией.</p>
+<p>Работает ли процесс сводок, говорит функция <code>pg_get_wal_summarizer_state()</code>: в
+разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a> из неё брали номер процесса <code>summarizer_pid</code>; <code>summarized_lsn</code> —
+до какой позиции журнал уже сведён, <code>pending_lsn</code> — до какой прочитан. Сами
+сводки перечисляет <code>pg_available_wal_summaries()</code>: по строке на файл в
+<code>pg_wal/summaries</code> с участком журнала (<code>start_lsn</code>, <code>end_lsn</code>). На <code>meridian-pg</code>
+процесс сводок не запускался ни разу:</p>
+<pre><code class="language-sql">SELECT summarized_lsn, pending_lsn,
+       summarizer_pid IS NULL AS not_running,
+       (SELECT count(*) FROM pg_available_wal_summaries()) AS summaries
+FROM pg_get_wal_summarizer_state();</code></pre>
+<pre><code class="language-text">+----------------+-------------+-------------+-----------+
+| summarized_lsn | pending_lsn | not_running | summaries |
++----------------+-------------+-------------+-----------+
+| 0/0            | 0/0         | t           |         0 |
++----------------+-------------+-------------+-----------+</code></pre>
+<p>Нулевые позиции и пустой номер процесса — процесса сводок нет, ноль сводок —
+серверу не по чему отбирать изменившиеся страницы. На <code>mer-a</code> тот же запрос
+показывает другое:</p>
+<pre><code class="language-bash">docker exec mer-a psql -U postgres -c "
+SELECT summarized_lsn, pending_lsn,
+       summarizer_pid IS NULL AS not_running,
+       (SELECT count(*) FROM pg_available_wal_summaries()) AS summaries
+FROM pg_get_wal_summarizer_state();"</code></pre>
+<pre><code class="language-text">+----------------+-------------+-------------+-----------+
+| summarized_lsn | pending_lsn | not_running | summaries |
++----------------+-------------+-------------+-----------+
+| 0/4E000028     | 0/4F000000  | f           |        53 |
++----------------+-------------+-------------+-----------+</code></pre>
+<p><code>not_running = f</code>, ненулевые позиции и не одна сводка: процесс работает с
+подъёма стенда. Позиции и число сводок растут вместе с журналом и у вас будут
+свои.</p>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: второй сервер — реплика, от ошибок людей — резервная копия; запрос
+отставания на вашем сервере даёт 0 строк — реплик нет; повышение занимает
+секунды, переключение — дольше, на решение; асинхронная реплика теряет секунды
+работы, синхронная — ничего.</p>
+<p>Письмо отвечает на четыре вопроса тикета MER-2240 по порядку. Пишется оно не «в
+общем», а числами, которые дают запросы, — в этом и смысл узла.</p>
+<p><strong>Где второй сервер с данными.</strong> Запасных мест для данных два, и они разного
+рода. Первое — потоковая реплика: отдельный сервер, который непрерывно
+проигрывает журнал предзаписи рабочего и в любой момент содержит те же данные.
+Именно с неё аналитики читают свои отчёты, снимая нагрузку с рабочего сервера, —
+с оговоркой из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#845-%D1%87%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%B8-%D1%87%D0%B5%D0%B3%D0%BE-%D0%BD%D0%B5%D0%BB%D1%8C%D0%B7%D1%8F-%D0%BD%D0%B0-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B5">8.4.5</a>, что писать туда нельзя и что долгий отчёт может
+быть прерван конфликтом с восстановлением. Второе — резервная копия: логическая
+выгрузка <code>pg_dump</code>, которую делают по расписанию и хранят отдельно от обоих
+серверов. Она нужна не для переключения, а для случая, который репликация не
+закрывает вовсе: ошибочно удалённые данные реплика повторит за рабочим сервером
+за доли секунды.</p>
+<p><strong>Насколько отстаёт.</strong> Это не оценка, а измерение, и вот запрос, который
+его делает:</p>
+<pre><code class="language-sql">SELECT application_name, state, sync_state,
+       pg_size_pretty(pg_wal_lsn_diff(sent_lsn, replay_lsn)) AS behind_bytes,
+       replay_lag
+FROM pg_stat_replication
+ORDER BY application_name;</code></pre>
+<pre><code class="language-text">+------------------+-------+------------+--------------+------------+
+| application_name | state | sync_state | behind_bytes | replay_lag |
++------------------+-------+------------+--------------+------------+
++------------------+-------+------------+--------------+------------+</code></pre>
+<p>Пустая таблица — сегодняшний ответ директору: реплик нет, отставать нечему. Тот
+же запрос на рабочем сервере с настроенной репликацией даёт строку на каждую
+реплику, отставание в байтах и <code>replay_lag</code> — во времени. Как выглядит ненулевое
+отставание и почему на панель кладут оба числа, показывает раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>:
+реплика, поставленная на паузу, отстаёт на тысячи байт, и с каждым её отчётом
+растёт <code>replay_lag</code>.</p>
+<p><strong>За сколько переключаемся.</strong> Само повышение — одна команда и несколько секунд
+(задача 6). Всё остальное время уходит на две вещи, которые к базе отношения не
+имеют: убедиться, что старый сервер мёртв, и перенаправить на новый адрес
+приложения. Первое — не техническая, а организационная процедура, и она же самая
+опасная: повышенная реплика открывает собственную линию истории, и если старый
+сервер оживёт и примет запись, базы разойдутся: вернуть его репликой нового
+можно программой <code>pg_rewind</code> ценой транзакций, которые он не успел передать,
+или новой копией (раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#8410-%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">8.4.10</a>). Цифра для письма — не «секунды»,
+а время от обнаружения аварии до переключённого приложения, и получают её на
+учениях, а не в расчёте.</p>
+<p><strong>Сколько теряем в худшем случае.</strong> Ответ задаётся выбором из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>, и
+он деловой, а не технический. С асинхронной репликой теряется всё, что попало в
+окно между подтверждением клиенту и приходом данных на реплику, — секунды
+работы, и точная граница неизвестна заранее. С синхронной репликой
+подтверждённых транзакций не теряется ни одной, но каждая запись оплачивает эту
+гарантию ожиданием второго сервера. Разумный ответ для «Меридиана» — не один
+режим на всё: две синхронные реплики рядом с условием «хватит любой одной»,
+чтобы отказ одной из них не остановил запись (<a class="xref" href="../book/8-admin/8.4-replication-backup.html#847-%D1%81%D0%B8%D0%BD%D1%85%D1%80%D0%BE%D0%BD%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0-%D1%86%D0%B5%D0%BD%D0%B0-%D0%B3%D0%B0%D1%80%D0%B0%D0%BD%D1%82%D0%B8%D0%B8">8.4.7</a>), асинхронная на другой
+площадке, <code>synchronous_commit</code> при этом можно понижать посессионно для потоков,
+где секунда потери безразлична, — телеметрия дронов такой поток.</p>
+<p>И последнее, что в письме обязано быть отдельной строкой, потому что иначе все
+три предыдущих ответа ничего не стоят: <strong>резервная копия, из которой ни разу не
+восстанавливались, резервной копией не является</strong>. Регулярное восстановление
+выгрузки в отдельную базу и сверка числа строк — задача 5 — такая же плановая
+работа, как само копирование. Для побайтовой копии приращениями то же самое —
+сборка всей цепочки, <code>pg_verifybackup</code> и пробный запуск собранного каталога
+(раздел <a class="xref" href="../book/8-admin/8.4-replication-backup.html#849-%D0%B8%D0%BD%D0%BA%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-%D1%82%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B8%D0%B2%D1%88%D0%B5%D0%B5%D1%81%D1%8F">8.4.9</a> и задача 8).</p>
+<h2 id="задача-10">Задача 10</h2>
+<p>Ответ: роли <code>replicator</code>: из двух ролей на новом сервере 1 строка — «postgres»;
+её переносят выгрузкой ролей кластера до восстановления базы, а пароль задают
+заново.</p>
+<p>Выгрузка <code>pg_dump</code> — это одна база, а роли живут в кластере (справка в разделе
+<a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>), поэтому в <code>meridian.dump</code> их нет. Восстановленная на новом сервере,
+выгрузка даст все таблицы и строки, а роли <code>replicator</code> там не окажется:
+ролей <code>pg_dump</code> не выгружает. Из ваших ролей на новом сервере есть только
+суперпользователь, с которым сервер создан. Ваш <code>meridian-pg</code> здесь — такой же
+«новый сервер» для стенда: роль стенда на нём не заводилась.</p>
+<pre><code class="language-sql">SELECT rolname, rolcanlogin AS can_login, rolreplication AS replication
+FROM pg_roles
+WHERE rolname IN ('postgres', 'replicator')
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+----------+-----------+-------------+
+| rolname  | can_login | replication |
++----------+-----------+-------------+
+| postgres | t         | t           |
++----------+-----------+-------------+</code></pre>
+<p>Одна строка из двух. Представление <code>pg_roles</code> перечисляет роли кластера, и
+спросить его можно из любой базы — ещё одно напоминание, что роль базе
+не принадлежит. Колонки <code>rolcanlogin</code> и <code>rolreplication</code> — те самые признаки
+<code>LOGIN</code> и <code>REPLICATION</code> из справки в разделе <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a>.</p>
+<p>Перенести роль — команда <code>pg_dumpall --globals-only</code> из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#848-%D0%BB%D0%BE%D0%B3%D0%B8%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F-%D1%80%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%D0%BD%D0%B0%D1%8F-%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F-pg_dump-%D0%B8-pg_restore">8.4.8</a>; скрипт
+<code>15-globals.sh</code> показывает, что она выгружает с <code>mer-a</code>:</p>
+<pre><code class="language-bash">bash lab/replication/steps/15-globals.sh</code></pre>
+<p>Строки <code>CREATE ROLE replicator;</code> и <code>ALTER ROLE replicator WITH … LOGIN REPLICATION …</code> — ровно то, чего не хватает новому серверу. Пароля в них нет:
+ключ <code>--no-role-passwords</code> оставил его хеш на <code>mer-a</code>. Без этого ключа
+выгрузка несла бы хеш, и роль на новом сервере входила бы со старым паролем;
+с ним — роль появится без пароля, и войти под ней по правилу <code>scram-sha-256</code>
+из раздела <a class="xref" href="../book/8-admin/8.4-replication-backup.html#843-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-%D1%82%D1%80%D0%B8-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80%D0%B0">8.4.3</a> нельзя, пока пароль не задан заново командой
+<code>ALTER ROLE replicator PASSWORD …</code>. Какой путь выбрать — вопрос того, можно ли
+хешам паролей лежать в файле выгрузки рядом с данными.</p>
+<p>Порядок — сначала роли, потом базы. Владелец каждой таблицы и каждое выданное
+право записаны в выгрузке именем роли, и если роли к этому моменту нет,
+<code>pg_restore</code> не сможет назначить владельца и выдать право. У <code>meridian</code> все
+объекты принадлежат <code>postgres</code>, и здесь порядок ничего не сломает, но на
+рабочем сервере, где у таблиц разные владельцы и права выданы ролям
+приложений, сломает. Поэтому выгрузок обычно две, и восстанавливают их
+в том же порядке: роли — <code>pg_dumpall --globals-only</code>, каждая база —
+<code>pg_dump -Fc</code>.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/8-admin/8.4-replication-backup.html">← Глава 8.4 Репликация и резервное копирование</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

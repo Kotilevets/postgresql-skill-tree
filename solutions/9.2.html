@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 9.2 «Row-Level Security: политики изоляции строк» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.2-rls.html">← Глава 9.2 Row-Level Security</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-92-row-level-security-политики-изоляции-строк">Решения к узлу 9.2 «Row-Level Security: политики изоляции строк»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава: после «Уборки»
+политик нет, изоляция строк на <code>orders</code> выключена, таблица <code>hub_access</code> удалена,
+роли <code>mer_courier</code> и <code>mer_support</code> удалены из кластера. Поэтому каждая задача
+заводит нужные ей роли сама и убирает их за собой — кроме задачи 3: её роль
+<code>mer_courier</code> и таблицу <code>hub_access</code> продолжает задача 4 и убирает их сама.
+Роли называются с приставкой <code>mer_</code>, как во всей части.</p>
+<p>Данные глава оставляет такими, какими нашла: учебный <code>UPDATE</code> заказа 2
+в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#925-using-%D0%B8-with-check-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D0%B8%D1%81%D0%B0%D1%82%D1%8C--%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5-%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81%D1%8B">9.2.5</a> откатывается в том же блоке, и заказ по-прежнему отменён.
+Задачи держат то же правило: что вставили, то и удаляют, вместе с номером,
+который вставка взяла у счётчика.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/9-sec/9.2-rls.html#9211-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.2.11</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>равно</code> = 0, <code>не равно</code> = 0: ни одно из двух условий не пропустит
+ни одного заказа.</p>
+<pre><code class="language-sql">SELECT count(CASE WHEN client_id = current_setting('app.client_id', true)::integer
+                  THEN 1 END) AS "равно",
+       count(CASE WHEN client_id &lt;&gt; current_setting('app.client_id', true)::integer
+                  THEN 1 END) AS "не равно"
+FROM orders;</code></pre>
+<pre><code class="language-text">+-------+----------+
+| равно | не равно |
++-------+----------+
+|     0 |        0 |
++-------+----------+</code></pre>
+<p>Сравнение с <code>NULL</code> — и <code>=</code>, и <code>&lt;&gt;</code> — даёт не ложь, а <code>NULL</code>, и условие
+пропускает только истину: это правило узла <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a> работает и в <code>WHERE</code>,
+и в политике. Поэтому политика на незаданном параметре закрывает таблицу
+целиком, и обращённое условие «всё, кроме этого клиента» её не открывает.
+Что параметр в этом сеансе действительно не задан, видно отдельно:</p>
+<pre><code class="language-sql">SELECT current_setting('app.client_id', true) IS NULL AS "вернулся NULL";</code></pre>
+<pre><code class="language-text">+---------------+
+| вернулся NULL |
++---------------+
+| t             |
++---------------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/9-sec/9.2-rls.html#929-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.2.9</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: разрешающие политики складываются по ИЛИ, а не по И: роль увидит
+не 29 заказов, а 366.</p>
+<pre><code class="language-sql">SELECT count(*) AS "увидит роль"
+FROM orders
+WHERE status = 'delivered' AND hub_id = 2 AND status &lt;&gt; 'cancelled';</code></pre>
+<pre><code class="language-text">+-------------+
+| увидит роль |
++-------------+
+|          29 |
++-------------+</code></pre>
+<p>Строка видна, если её пропустила хотя бы одна разрешающая политика, а каждая
+ограничивающая добавляется к ним по И. Поэтому две разрешающие политики
+соединяют скобкой с <code>OR</code>, а ограничивающую — через <code>AND</code>:</p>
+<pre><code class="language-sql">SELECT count(*) AS "увидит роль"
+FROM orders
+WHERE (status = 'delivered' OR hub_id = 2) AND status &lt;&gt; 'cancelled';</code></pre>
+<pre><code class="language-text">+-------------+
+| увидит роль |
++-------------+
+|         366 |
++-------------+</code></pre>
+<p>Аналитик соединил все три условия по И и получил только доставленные заказы
+второго хаба — пересечение двух разрешений вместо их объединения. Роль видит
+все доставленные заказы компании и вдобавок неотменённые заказы второго хаба.
+Перечитать: раздел <a class="xref" href="../book/9-sec/9.2-rls.html#926-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA-%D0%B8%D0%BB%D0%B8-%D0%B8-%D0%B8">9.2.6</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: у всех трёх таблиц владелец <code>postgres</code>, и та же команда его
+не подчинит: <code>postgres</code> — суперпользователь.</p>
+<pre><code class="language-sql">SELECT tablename, tableowner
+FROM pg_tables
+WHERE tablename IN ('orders', 'clients', 'hubs')
+ORDER BY tablename;</code></pre>
+<pre><code class="language-text">+-----------+------------+
+| tablename | tableowner |
++-----------+------------+
+| clients   | postgres   |
+| hubs      | postgres   |
+| orders    | postgres   |
++-----------+------------+</code></pre>
+<p><code>FORCE</code> отменяет обход политик, который владельцу даёт само владение, но
+суперпользователь обходит их по другой причине и при любых настройках таблицы:</p>
+<pre><code class="language-sql">SELECT rolname, rolsuper, rolbypassrls
+FROM pg_roles
+WHERE rolname = 'postgres';</code></pre>
+<pre><code class="language-text">+----------+----------+--------------+
+| rolname  | rolsuper | rolbypassrls |
++----------+----------+--------------+
+| postgres | t        | t            |
++----------+----------+--------------+</code></pre>
+<p>На <code>mer_hub_ops</code> команда подействовала, потому что та роль — обычная.
+Проверять изоляцию из-под <code>postgres</code> поэтому бессмысленно с <code>FORCE</code> и без
+него; проверяют её через <code>SET ROLE</code>. Перечитать: раздел <a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: 119 клиентов — столько же, сколько клиентов из Москвы в таблице: политика
+пропускает ровно их.</p>
+<p>Задача складывается из трёх шагов главы: право на таблицу (раздел <a class="xref" href="../book/9-sec/9.2-rls.html#921-%D0%B8%D1%81%D1%85%D0%BE%D0%B4%D0%BD%D0%B0%D1%8F-%D1%82%D0%BE%D1%87%D0%BA%D0%B0">9.2.1</a>),
+включение изоляции строк (<a class="xref" href="../book/9-sec/9.2-rls.html#922-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%B2%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B8%D0%BB%D0%B8--%D0%B8-%D0%B2%D1%81%D1%91-%D0%BF%D1%80%D0%BE%D0%BF%D0%B0%D0%BB%D0%BE">9.2.2</a>) и политика (<a class="xref" href="../book/9-sec/9.2-rls.html#924-%D1%80%D0%B0%D0%B1%D0%BE%D1%87%D0%B8%D0%B9-%D1%81%D0%BF%D0%BE%D1%81%D0%BE%D0%B1-%D0%BF%D1%80%D0%B8%D0%B2%D1%8F%D0%B7%D0%BA%D0%B0-%D0%BA-%D1%80%D0%BE%D0%BB%D0%B8">9.2.4</a>). Пропуск любого шага даёт
+разный результат: без <code>GRANT</code> роль получит отказ <code>42501</code>, без
+<code>ENABLE ROW LEVEL SECURITY</code> политика будет лежать в каталоге и не действовать,
+без политики роль увидит ноль строк. Условие политики здесь простое — постоянный
+город, а не привязка к роли: для одной роли этого достаточно, и так же устроена
+политика <code>orders_support_city</code> в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#926-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA-%D0%B8%D0%BB%D0%B8-%D0%B8-%D0%B8">9.2.6</a>.</p>
+<pre><code class="language-sql">CREATE ROLE mer_support LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_support;
+GRANT SELECT ON clients TO mer_support;
+
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY clients_own_city ON clients
+    FOR SELECT
+    TO mer_support
+    USING (city = 'Москва');</code></pre>
+<pre><code class="language-sql">SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит клиентов" FROM clients;</code></pre>
+<pre><code class="language-text">+-------------+----------------+
+|  действует  | видит клиентов |
++-------------+----------------+
+| mer_support |            119 |
++-------------+----------------+</code></pre>
+<p>Видно 119 клиентов из 300. Число надо проверять, а не принимать
+на веру: политика с опечаткой в названии города дала бы ноль, и ноль тоже
+выглядел бы правдоподобно. Считаем то же самое от своего имени —
+суперпользователь политику не замечает и видит таблицу целиком:</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "клиентов из Москвы" FROM clients
+WHERE city = 'Москва';</code></pre>
+<pre><code class="language-text">+--------------------+
+| клиентов из Москвы |
++--------------------+
+|                119 |
++--------------------+</code></pre>
+<p>Числа сошлись. Прибираем за собой:</p>
+<pre><code class="language-sql">DROP POLICY clients_own_city ON clients;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY mer_support;
+DROP ROLE mer_support;</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: изменено 0 и ошибки нет; приложение сверяет счёт изменённых, который
+драйвер отдаёт с ответом на команду, с ожидаемым и ноль считает отказом.</p>
+<p>Это ловушка раздела <a class="xref" href="../book/9-sec/9.2-rls.html#925-using-%D0%B8-with-check-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D0%B8%D1%81%D0%B0%D1%82%D1%8C--%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5-%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81%D1%8B">9.2.5</a> глазами приложения: строки, которые не прошли
+<code>USING</code>, для команды не существуют, и <code>UPDATE</code> чужого заказа не нарушает
+политику, а просто не находит строк. Курьеру хватит политики с постоянным
+хабом, как у политики поддержки в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#926-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA-%D0%B8%D0%BB%D0%B8-%D0%B8-%D0%B8">9.2.6</a> — с городом:</p>
+<pre><code class="language-sql">CREATE ROLE mer_courier_spb LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_courier_spb;
+GRANT SELECT, UPDATE ON orders TO mer_courier_spb;
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY orders_courier_hub ON orders
+    TO mer_courier_spb USING (hub_id = 2);
+SET ROLE mer_courier_spb;</code></pre>
+<p>Число изменённых строк psql печатает тегом команды, а не рамкой. Чтобы оно
+стояло в рамке, команда отдаёт изменённые строки через <code>RETURNING</code>, а внешний
+запрос их считает:</p>
+<pre><code class="language-sql">WITH changed AS (
+    UPDATE orders SET status = 'delivered'
+    WHERE order_id = 1
+    RETURNING order_id
+)
+SELECT count(*) AS "изменено строк" FROM changed;</code></pre>
+<pre><code class="language-text">+----------------+
+| изменено строк |
++----------------+
+|              0 |
++----------------+</code></pre>
+<p>Ошибки нет: обычный <code>UPDATE</code> того же заказа psql завершил бы тегом
+<code>UPDATE 0</code>, а свой заказ 2, как в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#925-using-%D0%B8-with-check-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D0%B8%D1%81%D0%B0%D1%82%D1%8C--%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5-%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81%D1%8B">9.2.5</a>, — тегом <code>UPDATE 1</code>. Тот же
+счёт драйвер отдаёт приложению вместе с ответом на команду, и только по нему
+приложение заметит, что заказ не изменился. Правило для изменения по ключу:
+ждать ровно одну строку, а ноль считать отказом «заказ не найден». Отличить
+чужой заказ от несуществующего приложение не сможет — и не должно:
+несуществующий номер даёт тот же ноль, а изоляция и строилась затем, чтобы
+курьер не узнавал о заказах других хабов даже по ошибке.</p>
+<pre><code class="language-sql">RESET ROLE;
+DROP POLICY orders_courier_hub ON orders;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY mer_courier_spb;
+DROP ROLE mer_courier_spb;</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: с <code>RETURNING</code> код <code>42501</code> получает и заказ своего хаба — нужна политика
+<code>SELECT</code>; без него заказ лёг номером 440, а счётчик ушёл к 442.</p>
+<p>Политика <code>FOR INSERT</code> устроена иначе, чем <code>FOR SELECT</code>: у неё нет и не может
+быть <code>USING</code>. Проверять «видна ли строка» тут нечего — строки ещё нет,
+она только появляется, и единственный осмысленный вопрос — какой ей
+позволено быть. На него отвечает <code>WITH CHECK</code>. Условие берём из раздела
+<a class="xref" href="../book/9-sec/9.2-rls.html#924-%D1%80%D0%B0%D0%B1%D0%BE%D1%87%D0%B8%D0%B9-%D1%81%D0%BF%D0%BE%D1%81%D0%BE%D0%B1-%D0%BF%D1%80%D0%B8%D0%B2%D1%8F%D0%B7%D0%BA%D0%B0-%D0%BA-%D1%80%D0%BE%D0%BB%D0%B8">9.2.4</a>, от таблицы соответствия: так курьер не сможет подделать свой хаб.</p>
+<pre><code class="language-sql">CREATE ROLE mer_courier LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_courier;
+GRANT SELECT, INSERT ON orders TO mer_courier;
+
+CREATE TABLE hub_access (
+    role_name text PRIMARY KEY,
+    hub_id    integer NOT NULL
+);
+
+INSERT INTO hub_access (role_name, hub_id) VALUES
+    ('mer_courier', 2);
+
+GRANT SELECT ON hub_access TO mer_courier;
+
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY orders_insert_own_hub ON orders
+    FOR INSERT
+    TO mer_courier
+    WITH CHECK (hub_id = (SELECT ha.hub_id FROM hub_access AS ha
+                          WHERE ha.role_name = current_user));</code></pre>
+<p>Роль и таблица <code>hub_access</code> понадобятся ещё в задаче 4, поэтому убираются
+они там. Первый исход — заказ своего хаба. Команда проходит без вывода:</p>
+<pre><code class="language-sql">SET ROLE mer_courier;
+
+INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at)
+VALUES (9, 2, 'created', 12000.00,
+        TIMESTAMPTZ '2026-08-25 09:00:00+03', TIMESTAMPTZ '2026-08-25 09:00:00+03');</code></pre>
+<p>Второй исход — заказ чужого хаба:</p>
+<pre><code class="language-sql">INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at)
+VALUES (9, 5, 'created', 12000.00,
+        TIMESTAMPTZ '2026-08-25 09:00:00+03', TIMESTAMPTZ '2026-08-25 09:00:00+03');</code></pre>
+<pre><code class="language-text">ERROR:  42501: new row violates row-level security policy for table "orders"</code></pre>
+<p>Здесь стоит остановиться на третьем исходе, которого задача не просила,
+но который встретится каждому, кто повторит опыт с <code>RETURNING</code>. Вернём
+из вставки номер заказа — со <strong>своим</strong> хабом, то есть с заведомо
+допустимой строкой:</p>
+<pre><code class="language-sql">INSERT INTO orders (client_id, hub_id, status, total_amount, placed_at, updated_at)
+VALUES (9, 2, 'created', 12000.00,
+        TIMESTAMPTZ '2026-08-25 09:00:00+03', TIMESTAMPTZ '2026-08-25 09:00:00+03')
+RETURNING order_id, hub_id, status;</code></pre>
+<pre><code class="language-text">ERROR:  42501: new row violates row-level security policy for table "orders"</code></pre>
+<p>Сообщение слово в слово то же, а причина другая. <code>RETURNING</code> — это чтение только
+что вставленной строки, и к нему применяются политики <code>SELECT</code>. Политики
+<code>SELECT</code> у нашей роли нет ни одной, строка ей не видна — и вставка отменяется
+целиком. Это четвёртый случай к списку из раздела <a class="xref" href="../book/9-sec/9.2-rls.html#925-using-%D0%B8-with-check-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D0%B8%D1%81%D0%B0%D1%82%D1%8C--%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5-%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81%D1%8B">9.2.5</a>: одно сообщение, четыре
+разные причины. Неразличимы они только у разрешающих политик: ограничивающая
+политика, отвергнув строку, которую разрешающие пропустили, назвала бы в
+сообщении своё имя (раздел <a class="xref" href="../book/9-sec/9.2-rls.html#926-%D0%BD%D0%B5%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA-%D0%B8%D0%BB%D0%B8-%D0%B8-%D0%B8">9.2.6</a>). Практический вывод: если приложение пишет
+строки и тут же читает их обратно через <code>RETURNING</code>, ему нужны <strong>две</strong> политики,
+а не одна.</p>
+<p>Проверим, что первая вставка всё-таки состоялась. Наш заказ оформлен
+25 августа в девять утра — такого момента у заказов базы нет, и по нему
+заказ легко найти:</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">SELECT order_id AS "заказ", client_id AS "клиент", hub_id AS "хаб",
+       status AS "статус"
+FROM orders WHERE placed_at = TIMESTAMPTZ '2026-08-25 09:00:00+03'
+ORDER BY order_id;</code></pre>
+<pre><code class="language-text">+-------+--------+-----+---------+
+| заказ | клиент | хаб | статус  |
++-------+--------+-----+---------+
+|   440 |      9 |   2 | created |
++-------+--------+-----+---------+</code></pre>
+<p>Учебный заказ дальше только мешает — считать по нему выручку никто
+не собирался, а числа следующей задачи он бы сдвинул:</p>
+<pre><code class="language-sql">DELETE FROM orders WHERE placed_at = TIMESTAMPTZ '2026-08-25 09:00:00+03';</code></pre>
+<p>Удалить строку мало. Номер заказа выдаёт последовательность, привязанная
+к колонке <code>order_id</code>, и она ушла вперёд не на один шаг: номер берётся
+до проверки политики и назад не возвращается, поэтому свой номер забрала
+каждая из трёх попыток вставки — и удачная, и обе отвергнутые:</p>
+<pre><code class="language-sql">SELECT last_value AS "последний выданный номер" FROM orders_order_id_seq;</code></pre>
+<pre><code class="language-text">+--------------------------+
+| последний выданный номер |
++--------------------------+
+|                      442 |
++--------------------------+</code></pre>
+<p>Следующий заказ перескочил бы через три номера. Возвращаем счётчик
+к значению шаблона — последним выданным снова становится наибольший номер,
+оставшийся в таблице:</p>
+<pre><code class="language-sql">SELECT setval('orders_order_id_seq', (SELECT max(order_id) FROM orders));</code></pre>
+<pre><code class="language-text">+--------+
+| setval |
++--------+
+|    439 |
++--------+</code></pre>
+<p>Удаление и <code>setval</code> безопасно повторить: второй раз они ничего не меняют.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: было 36, стало 35 — пропал единственный отменённый заказ хаба; на седьмом
+хабе, где отменённых нет, запрет отсекать нечего: 24 заказа с ним и без него.</p>
+<p>Продолжаем на роли из задачи 3. Ограничивающая политика умеет только
+сужать, значит сначала нужна разрешающая — иначе сужать будет нечего:
+роль и так видит ноль строк.</p>
+<pre><code class="language-sql">CREATE POLICY orders_own_hub ON orders
+    FOR SELECT
+    TO mer_courier
+    USING (hub_id = (SELECT ha.hub_id FROM hub_access AS ha
+                     WHERE ha.role_name = current_user));</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит заказов" FROM orders;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+|  действует  | видит заказов |
++-------------+---------------+
+| mer_courier |            36 |
++-------------+---------------+</code></pre>
+<p>Те же 36, что в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#924-%D1%80%D0%B0%D0%B1%D0%BE%D1%87%D0%B8%D0%B9-%D1%81%D0%BF%D0%BE%D1%81%D0%BE%D0%B1-%D0%BF%D1%80%D0%B8%D0%B2%D1%8F%D0%B7%D0%BA%D0%B0-%D0%BA-%D1%80%D0%BE%D0%BB%D0%B8">9.2.4</a>. Теперь добавляем запрет:</p>
+<pre><code class="language-sql">RESET ROLE;
+
+CREATE POLICY orders_active_only ON orders
+    AS RESTRICTIVE
+    FOR SELECT
+    TO mer_courier
+    USING (status &lt;&gt; 'cancelled');</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит заказов" FROM orders;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+|  действует  | видит заказов |
++-------------+---------------+
+| mer_courier |            35 |
++-------------+---------------+</code></pre>
+<p>Было 36, стало 35. Разложим видимое по статусам — отменённых среди них
+действительно нет:</p>
+<pre><code class="language-sql">SELECT status AS "статус", count(*) AS "заказов"
+FROM orders
+GROUP BY status
+ORDER BY status;</code></pre>
+<pre><code class="language-text">+------------+---------+
+|   статус   | заказов |
++------------+---------+
+| paid       |       1 |
+| assembling |       1 |
+| in_transit |       3 |
+| delivered  |      29 |
+| returned   |       1 |
++------------+---------+</code></pre>
+<p>Пропал ровно один заказ — заказ 2, тот самый, который раздел <a class="xref" href="../book/9-sec/9.2-rls.html#925-using-%D0%B8-with-check-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D0%B8%D1%81%D0%B0%D1%82%D1%8C--%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5-%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81%D1%8B">9.2.5</a> переводил
+в <code>delivered</code> и откатил: он так и остался отменённым. Под ролью его больше нет:</p>
+<pre><code class="language-sql">SELECT count(*) AS "видит заказ 2" FROM orders WHERE order_id = 2;</code></pre>
+<pre><code class="language-text">+---------------+
+| видит заказ 2 |
++---------------+
+|             0 |
++---------------+</code></pre>
+<p>Число выглядит правильным, но само по себе доказывает меньше, чем кажется.
+Ограничивающая политика, проверенная на данных, где запрещать нечего, тоже
+«работает» — просто отсекает ноль строк. Прежде чем радоваться числу,
+посмотрим на данные:</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-sql">SELECT hub_id AS "хаб",
+       count(*) AS "заказов",
+       count(*) - count(CASE WHEN status &lt;&gt; 'cancelled' THEN 1 END)
+           AS "из них отменённых"
+FROM orders
+GROUP BY hub_id
+ORDER BY hub_id;</code></pre>
+<pre><code class="language-text">+-----+---------+-------------------+
+| хаб | заказов | из них отменённых |
++-----+---------+-------------------+
+|   1 |      85 |                 6 |
+|   2 |      36 |                 1 |
+|   3 |      40 |                 2 |
+|   4 |      39 |                 2 |
+|   5 |      75 |                 3 |
+|   6 |      37 |                 1 |
+|   7 |      24 |                 0 |
+|   8 |      55 |                 2 |
+|   9 |      48 |                 1 |
++-----+---------+-------------------+</code></pre>
+<p>У второго хаба отменённый заказ ровно один — разница сошлась. Заодно
+видно, что политики и правда складываются по-разному: разрешающая
+<code>orders_own_hub</code> сама по себе дала 36 строк, а <code>orders_active_only</code>
+сама по себе пропустила бы все 421 неотменённый заказ компании (439 минус
+18 отменённых из таблицы). Пересечение — 35. Складывались бы они по ИЛИ,
+как две разрешающие, роль увидела бы почти всю таблицу.</p>
+<p>Теперь о том, зачем было смотреть на данные. Отменённых нет только
+у седьмого хаба. Переставим курьера на него — правится одна строка таблицы
+соответствия, ни политику, ни права трогать не нужно:</p>
+<pre><code class="language-sql">UPDATE hub_access SET hub_id = 7 WHERE role_name = 'mer_courier';</code></pre>
+<pre><code class="language-sql">SET ROLE mer_courier;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит заказов" FROM orders;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+|  действует  | видит заказов |
++-------------+---------------+
+| mer_courier |            24 |
++-------------+---------------+</code></pre>
+<p>Все 24 заказа седьмого хаба. Запрет на месте, а отсекать ему нечего:
+с политикой и без неё число одно и то же. Кто проверял бы ограничивающую
+политику на таком хабе, не узнал бы ничего — ни что она работает, ни что
+нет. Проверять запрет надо на данных, где ему есть что запретить.</p>
+<p>Уборка. Порядок тот же, что в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#9210-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.2.10</a>: сначала политики, потом
+таблица соответствия, на которую они ссылаются, потом роль.</p>
+<pre><code class="language-sql">RESET ROLE;
+
+DROP POLICY orders_insert_own_hub ON orders;
+DROP POLICY orders_own_hub ON orders;
+DROP POLICY orders_active_only ON orders;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+DROP TABLE hub_access;
+
+DROP OWNED BY mer_courier;
+DROP ROLE mer_courier;</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: без <code>FORCE</code> владелец видит 5 заметок — политика на него не действует, с
+<code>FORCE</code> — 2, ровно строки, которые пропускает <code>USING</code>.</p>
+<p>«Своя таблица» здесь буквальная: заведём таблицу заметок по хабам,
+передадим её роли <code>mer_hub_ops</code> и посмотрим на неё глазами владельца.
+В отличие от опыта <a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>, политика для владельца <strong>заведена</strong> — и
+пропускает только второй хаб. Так лучше видно, что <code>FORCE</code> не отбирает
+доступ, а подчиняет владельца общему правилу.</p>
+<pre><code class="language-sql">CREATE TABLE hub_notes (
+    note_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    hub_id  integer NOT NULL REFERENCES hubs (hub_id),
+    note    text NOT NULL
+);
+
+INSERT INTO hub_notes (hub_id, note) VALUES
+    (1, 'Смена ворот на погрузке'),
+    (2, 'Замена аккумуляторов партии A'),
+    (2, 'Проверка причальных мачт'),
+    (3, 'Ремонт кровли ангара'),
+    (5, 'Учения по эвакуации');
+
+CREATE ROLE mer_hub_ops LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_hub_ops;
+ALTER TABLE hub_notes OWNER TO mer_hub_ops;
+ALTER TABLE hub_notes ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY hub_notes_own_hub ON hub_notes
+    FOR SELECT
+    TO mer_hub_ops
+    USING (hub_id = 2);</code></pre>
+<pre><code class="language-sql">SET ROLE mer_hub_ops;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит заметок" FROM hub_notes;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+|  действует  | видит заметок |
++-------------+---------------+
+| mer_hub_ops |             5 |
++-------------+---------------+</code></pre>
+<p>Пять из пяти. Обходит: защита включена, политика есть, она разрешает
+две строки из пяти — и всё равно видно всё, потому что для владельца
+политики по умолчанию не применяются вовсе. Прав роли при этом никто
+не выдавал: ни <code>GRANT SELECT</code>, ни членства в группе — владение само
+по себе даёт полный доступ к таблице.</p>
+<pre><code class="language-sql">RESET ROLE;
+ALTER TABLE hub_notes FORCE ROW LEVEL SECURITY;</code></pre>
+<pre><code class="language-sql">SET ROLE mer_hub_ops;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует", count(*) AS "видит заметок" FROM hub_notes;</code></pre>
+<pre><code class="language-text">+-------------+---------------+
+|  действует  | видит заметок |
++-------------+---------------+
+| mer_hub_ops |             2 |
++-------------+---------------+</code></pre>
+<pre><code class="language-sql">SELECT note_id AS "заметка", hub_id AS "хаб", note AS "текст"
+FROM hub_notes ORDER BY note_id;</code></pre>
+<pre><code class="language-text">+---------+-----+-------------------------------+
+| заметка | хаб |             текст             |
++---------+-----+-------------------------------+
+|       2 |   2 | Замена аккумуляторов партии A |
+|       3 |   2 | Проверка причальных мачт      |
++---------+-----+-------------------------------+</code></pre>
+<p>Ровно те две строки, которые пропускает <code>USING</code>. Владелец стал обычной
+ролью, подчинённой своим же правилам, — а в опыте <a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>, где политики
+для владельца не было, тот же <code>FORCE</code> дал ноль. Разница не в команде,
+а в наличии политики.</p>
+<p>Уборка — тот же вывод роли-владельца, что в <a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>. Владение передаём
+<strong>до</strong> <code>DROP OWNED BY</code>, иначе он удалит саму таблицу — на неё, в отличие
+от <code>orders</code> из главы, никто не ссылается, и ошибки <code>2BP01</code> не будет. Таблицу
+заметок затем удаляем сами: она нужна была только задаче.</p>
+<pre><code class="language-sql">RESET ROLE;
+ALTER TABLE hub_notes NO FORCE ROW LEVEL SECURITY;
+REASSIGN OWNED BY mer_hub_ops TO postgres;
+DROP OWNED BY mer_hub_ops;
+DROP ROLE mer_hub_ops;
+DROP TABLE hub_notes;</code></pre>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: у <code>clients</code> — «t», у <code>payments</code> — «t», политик нет; такая таблица молча
+закрыта для всех приложений: без ошибки они видят пустую таблицу.</p>
+<p>Опасное состояние — это ровно авария из <a class="xref" href="../book/9-sec/9.2-rls.html#922-%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%B2%D0%B0%D1%8F-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-%D0%B2%D0%BA%D0%BB%D1%8E%D1%87%D0%B8%D0%BB%D0%B8--%D0%B8-%D0%B2%D1%81%D1%91-%D0%BF%D1%80%D0%BE%D0%BF%D0%B0%D0%BB%D0%BE">9.2.2</a>, замеченная до релиза.
+Признак составной: в <code>pg_class</code> у таблицы стоит <code>relrowsecurity</code>, а
+в <code>pg_policy</code> для неё нет ни одной записи. Проверять надо именно
+<code>pg_policy</code> по <code>polrelid</code>, а не список политик роли: политика, заведённая
+для другой роли, тоже считается — таблица уже не пуста для всех.</p>
+<p>Воспроизведём состояние: две таблицы с включённой защитой и без политик
+и одна с политикой — чтобы видеть, что запрос отбирает именно первые.</p>
+<pre><code class="language-sql">CREATE ROLE mer_support LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_support;
+GRANT SELECT ON orders TO mer_support;
+
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY orders_support_active ON orders
+    FOR SELECT
+    TO mer_support
+    USING (status &lt;&gt; 'cancelled');
+
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;</code></pre>
+<pre><code class="language-sql">SELECT c.relname AS "таблица",
+       c.relrowsecurity AS "изоляция строк"
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relrowsecurity
+  AND NOT EXISTS (SELECT 1 FROM pg_policy AS p WHERE p.polrelid = c.oid)
+ORDER BY c.relname;</code></pre>
+<pre><code class="language-text">+----------+----------------+
+| таблица  | изоляция строк |
++----------+----------------+
+| clients  | t              |
+| payments | t              |
++----------+----------------+</code></pre>
+<p><code>orders</code> в списке нет — у неё политика есть. Отбор по <code>nspname = 'public'</code>
+стоит здесь не ради системных каталогов: изоляцию строк они не включают —
+<code>SELECT count(*) FROM pg_class WHERE relrowsecurity</code> на чистой базе даёт
+ноль. Условие сужает аудит до схемы приложения, и в этом его цена: задача
+спрашивает про всю базу, а ответ ограничен одной схемой. Если таблицы
+«Меридиана» разъедутся по нескольким схемам, условие заменяют на
+<code>n.nspname NOT IN ('pg_catalog', 'information_schema')</code>.</p>
+<p>Чем опасно. Таблица в этом состоянии закрыта наглухо для всех, кроме
+суперпользователя, владельца (с членами, которые наследуют его права или
+переключаются в него) и ролей с <code>BYPASSRLS</code> — то есть для всех приложений
+сразу, и <strong>молча</strong>, без единой ошибки. Обычный порядок развёртывания — сначала
+<code>ALTER TABLE … ENABLE ROW LEVEL SECURITY</code>, потом <code>CREATE POLICY</code>; если
+миграция оборвалась между этими шагами или вторую часть забыли, база
+придёт в такое состояние сама. Разработчик проверяет изменения под своей
+учётной записью, которая обычно и есть владелец, и ничего не замечает.</p>
+<p>Обратная опасность встречается не реже: политики заведены, а
+<code>ENABLE ROW LEVEL SECURITY</code> забыли. Тогда таблица открыта настежь,
+а по списку политик выглядит защищённой. Поэтому в аудите смотрят
+на обе колонки сразу, а не на одну.</p>
+<pre><code class="language-sql">DROP POLICY orders_support_active ON orders;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;
+ALTER TABLE payments DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY mer_support;
+DROP ROLE mer_support;</code></pre>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: с городом сеанса — 119 клиентов, переставив его сама — 61; <code>set_config</code>
+на транзакцию даёт внутри 119, после <code>COMMIT</code> пусто; условия — значение ставит
+прослойка из проверенных данных, и живёт оно транзакцию.</p>
+<p>Повторяем приём из раздела <a class="xref" href="../book/9-sec/9.2-rls.html#923-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B0--%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BE%D0%BD%D0%B0-%D0%BD%D0%B5-%D0%B3%D0%BE%D0%B4%D0%B8%D1%82%D1%81%D1%8F">9.2.3</a>, но по другой оси — не хаб, а город.
+Параметр <code>app.city</code> читается через <code>current_setting</code> со вторым аргументом
+<code>true</code>: без него незаданный параметр дал бы ошибку <code>42704</code>, а не <code>NULL</code>.</p>
+<pre><code class="language-sql">CREATE ROLE mer_support LOGIN;
+GRANT USAGE ON SCHEMA public TO mer_support;
+GRANT SELECT ON clients TO mer_support;
+
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY clients_by_setting ON clients
+    FOR SELECT
+    TO mer_support
+    USING (city = current_setting('app.city', true));</code></pre>
+<pre><code class="language-sql">SET app.city = 'Москва';
+SET ROLE mer_support;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует",
+       current_setting('app.city', true) AS "город сеанса",
+       count(*) AS "видит клиентов"
+FROM clients;</code></pre>
+<pre><code class="language-text">+-------------+--------------+----------------+
+|  действует  | город сеанса | видит клиентов |
++-------------+--------------+----------------+
+| mer_support | Москва       |            119 |
++-------------+--------------+----------------+</code></pre>
+<p>Выглядит как работающая изоляция. А теперь роль, не выходя из-под себя
+самой, переставляет параметр:</p>
+<pre><code class="language-sql">SET app.city = 'Санкт-Петербург';</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует",
+       current_setting('app.city', true) AS "город сеанса",
+       count(*) AS "видит клиентов"
+FROM clients;</code></pre>
+<pre><code class="language-text">+-------------+-----------------+----------------+
+|  действует  |  город сеанса   | видит клиентов |
++-------------+-----------------+----------------+
+| mer_support | Санкт-Петербург |             61 |
++-------------+-----------------+----------------+</code></pre>
+<p>Ни одной команды с правами администратора: <code>SET</code> доступен любой роли
+без единого <code>GRANT</code>. Роль сама назначила себе другой город и увидела
+чужих клиентов.</p>
+<p>Третье состояние — параметр сброшен:</p>
+<pre><code class="language-sql">RESET app.city;</code></pre>
+<pre><code class="language-sql">SELECT current_user AS "действует",
+       current_setting('app.city', true) AS "город сеанса",
+       count(*) AS "видит клиентов"
+FROM clients;</code></pre>
+<pre><code class="language-text">+-------------+--------------+----------------+
+|  действует  | город сеанса | видит клиентов |
++-------------+--------------+----------------+
+| mer_support |              |              0 |
++-------------+--------------+----------------+</code></pre>
+<p>Пустая ячейка — не <code>NULL</code>. <code>RESET</code> возвращает параметр к значению
+по умолчанию, а у параметра, который в этом сеансе задавали через <code>SET</code>,
+такое значение — пустая строка. Сравнение <code>city = ''</code> не истинно ни для
+одной строки, отсюда и ноль. <code>NULL</code> возвращается в другом случае — когда
+параметр в сеансе не задавали ни разу:</p>
+<pre><code class="language-sql">SELECT current_setting('app.city', true) IS NULL AS "сброшенный — NULL",
+       current_setting('app.unknown', true) IS NULL AS "незаданный — NULL";</code></pre>
+<pre><code class="language-text">+-------------------+-------------------+
+| сброшенный — NULL | незаданный — NULL |
++-------------------+-------------------+
+| f                 | t                 |
++-------------------+-------------------+</code></pre>
+<p>Вторая колонка — та самая ловушка, о которой предупреждает раздел <a class="xref" href="../book/9-sec/9.2-rls.html#929-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.2.9</a>.
+Для политики оба состояния одинаково глухи: и пустая строка, и <code>NULL</code>
+закрывают таблицу целиком, не сообщая об этом ошибкой.</p>
+<p>Теперь — как параметр выставляет доверенная прослойка из раздела <a class="xref" href="../book/9-sec/9.2-rls.html#923-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B0--%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83-%D0%BE%D0%BD%D0%B0-%D0%BD%D0%B5-%D0%B3%D0%BE%D0%B4%D0%B8%D1%82%D1%81%D1%8F">9.2.3</a>: на одну
+транзакцию, функцией <code>set_config</code> с третьим аргументом <code>true</code>. Сначала вернёмся
+к своей роли:</p>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+meridian=*# SELECT set_config('app.city', 'Москва', true) AS "город на транзакцию";
++---------------------+
+| город на транзакцию |
++---------------------+
+| Москва              |
++---------------------+
+
+meridian=*# SET ROLE mer_support;
+SET
+meridian=*&gt; SELECT count(*) AS "видит клиентов" FROM clients;
++----------------+
+| видит клиентов |
++----------------+
+|            119 |
++----------------+
+
+meridian=*&gt; RESET ROLE;
+RESET
+meridian=*# COMMIT;
+COMMIT
+meridian=# SELECT current_setting('app.city', true) AS "после COMMIT";
++--------------+
+| после COMMIT |
++--------------+
+|              |
++--------------+</code></pre>
+<p>Внутри транзакции роль видит клиентов Москвы, а после <code>COMMIT</code> параметр снова
+пуст — то же состояние, что после <code>RESET</code>, и политика закрывает таблицу.
+Следующая транзакция на том же соединении значения не унаследует.</p>
+<p>Два условия делают приём безопасным. Первое: параметр выставляет прослойка,
+которой пользователь не управляет, — сервер приложения, — и выставляет <strong>из
+проверенных ею же данных</strong>: из разобранного токена сессии, из результата
+аутентификации. Пользовательский код при этом не должен иметь возможности
+выполнить свой <code>SET</code> в том же соединении — иначе он просто переставит параметр,
+как это сделали мы. Второе: соединение, которое переходит к следующему
+пользователю, не должно нести чужое значение, поэтому параметр живёт одну
+транзакцию (<code>set_config(…, true)</code> или <code>SET LOCAL</code>), а не весь сеанс. Забытое
+второе условие даёт худший вид утечки: пользователь получает не пустой
+результат, а чужие данные, и выглядит это как нормальная работа. Внешний пул
+такой подстановки сам не делает: PgBouncer (узел <a class="xref" href="../book/8-admin/8.6-deadlocks-connections.html">8.6</a> части «Администрирование»)
+проверенного значения для каждого пользователя не знает, а в транзакционном
+режиме ещё и передаёт <code>SET</code> одного клиента следующему. Выставлять параметр —
+работа сервера приложения.</p>
+<p>Если такой прослойки нет, условие политики должно опираться на то, чего
+роль не может подделать, — на <code>current_user</code>, как в разделе <a class="xref" href="../book/9-sec/9.2-rls.html#924-%D1%80%D0%B0%D0%B1%D0%BE%D1%87%D0%B8%D0%B9-%D1%81%D0%BF%D0%BE%D1%81%D0%BE%D0%B1-%D0%BF%D1%80%D0%B8%D0%B2%D1%8F%D0%B7%D0%BA%D0%B0-%D0%BA-%D1%80%D0%BE%D0%BB%D0%B8">9.2.4</a>.</p>
+<pre><code class="language-sql">RESET ROLE;
+DROP POLICY clients_by_setting ON clients;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY mer_support;
+DROP ROLE mer_support;</code></pre>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: обходят суперпользователь, владелец без <code>FORCE</code> со всеми, кто действует
+его правами, и роли с <code>BYPASSRLS</code>; запрос по ролям находит <code>mer_backup</code> и
+«postgres»; у «orders» — «postgres» и «f».</p>
+<p>Ответ аудитору состоит из трёх пунктов раздела <a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a> и проверок к ним.</p>
+<p><strong>Первый способ — суперпользователь.</strong> Политики к нему не применяются
+никогда и ни при каких настройках таблицы. Это не изъян, а определение:
+суперпользователь обходит все проверки прав, иначе им нельзя было бы
+чинить базу.</p>
+<p><strong>Второй — владелец таблицы.</strong> По умолчанию владелец свои политики
+обходит. Для самой роли-владельца это лечится командой
+<code>ALTER TABLE … FORCE ROW LEVEL SECURITY</code> и проверяется по колонке
+<code>relforcerowsecurity</code>. Опасность этого пункта в том, что он не виден в списке
+политик: политики заведены, выглядят правильными, и всё равно не действуют
+на владельца. И владелец здесь — не одна роль: член роли-владельца обходит
+политики так же, как она сама, если права владельца приходят к нему сами,
+и после <code>SET ROLE</code> в неё, если членство разрешает переключение. Это два
+отдельных признака, <code>inherit_option</code> и <code>set_option</code> (раздел <a class="xref" href="../book/9-sec/9.1-dcl.html#918-%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%B4%D0%BE%D1%82%D1%8F%D0%B3%D0%B8%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F">9.1.8</a>),
+и действуют они по цепочке: член члена, у которого наследует каждое звено,
+обходит политики так же. <code>FORCE</code> таких членов не останавливает: это свойство
+таблицы, и снять его может каждый, кто действует правами владельца
+(раздел <a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>). Членство без обоих
+признаков само обхода не даёт, если у него нет и <code>admin_option</code>: член с правом
+выдавать роль выдаст её себе с наследованием и обойдёт политики. Такое
+членство — с правом выдавать, но без наследования и переключения —
+по умолчанию получает роль с атрибутом <code>CREATEROLE</code> (он разрешает заводить
+роли, не будучи суперпользователем) в каждой созданной ею роли.</p>
+<p><strong>Третий — роль с атрибутом <code>BYPASSRLS</code>.</strong> Выдаётся при <code>CREATE ROLE</code>
+или <code>ALTER ROLE</code> и отменяет изоляцию строк для этой роли целиком,
+по всем таблицам сразу.</p>
+<p>Первый запрос — про роли. Ищем сразу оба атрибута, потому что для
+аудитора это один и тот же риск:</p>
+<pre><code class="language-sql">CREATE ROLE mer_backup LOGIN BYPASSRLS;</code></pre>
+<pre><code class="language-sql">SELECT rolname AS "роль",
+       rolsuper AS "суперпользователь",
+       rolbypassrls AS "обходит политики"
+FROM pg_roles
+WHERE rolsuper OR rolbypassrls
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+------------+-------------------+------------------+
+|    роль    | суперпользователь | обходит политики |
++------------+-------------------+------------------+
+| mer_backup | f                 | t                |
+| postgres   | t                 | t                |
++------------+-------------------+------------------+</code></pre>
+<p>Роль <code>mer_backup</code> заведена здесь же, чтобы в выборке было что показать;
+на рабочем сервере в этом списке не должно быть ничего, кроме учётных
+записей администраторов и служебных процессов выгрузки.</p>
+<p>Второй запрос — про владельцев. Он отвечает на вторую половину вопроса:
+у каких таблиц с включённой защитой владелец всё ещё обходит политики.</p>
+<pre><code class="language-sql">ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clients FORCE ROW LEVEL SECURITY;</code></pre>
+<pre><code class="language-sql">SELECT c.relname AS "таблица",
+       pg_get_userbyid(c.relowner) AS "владелец",
+       c.relforcerowsecurity AS "FORCE включён"
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relrowsecurity
+ORDER BY c.relname;</code></pre>
+<pre><code class="language-text">+---------+----------+---------------+
+| таблица | владелец | FORCE включён |
++---------+----------+---------------+
+| clients | postgres | t             |
+| orders  | postgres | f             |
++---------+----------+---------------+</code></pre>
+<p>Строка <code>orders</code> — находка аудита: защита включена, но владелец её не замечает.
+Здесь владелец — <code>postgres</code>, то есть заодно и суперпользователь: политики его не
+касаются при любом <code>FORCE</code>, и разницы не видно; на рабочем сервере таблицы
+обычно принадлежат обычной роли приложения, и тогда <code>f</code> в этой колонке означает,
+что приложение видит всё. Запрос называет только саму роль-владельца. Роли,
+которые в неё входят, он не покажет, хотя политики обходят и они — при любом
+значении <code>FORCE</code>, ведь снять его они могут сами. Третий запрос — про них, и
+таблицы с <code>FORCE</code> он не пропускает. Функция <code>pg_has_role</code> (разделы <a class="xref" href="../book/9-sec/9.1-dcl.html#9110-%D0%BE%D1%82%D0%BE%D0%B1%D1%80%D0%B0%D1%82%D1%8C-%D0%B8-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%B8%D1%82%D1%8C">9.1.10</a> и
+<a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>) проходит цепочку членств сама и отвечает на все три вопроса о каждой
+роли: приходят ли права владельца сами, пускает ли её в роль-владельца
+<code>SET ROLE</code> и есть ли у неё право выдавать роль-владельца — последнее спрашивают
+видом <code>'MEMBER WITH ADMIN OPTION'</code>. Роль, у которой это право есть, выдаст
+роль-владельца себе, если владелец — обычная роль; роль с атрибутом <code>SUPERUSER</code>
+выдать может только суперпользователь.</p>
+<pre><code class="language-sql">SELECT c.relname AS "таблица",
+       r.rolname AS "роль",
+       pg_has_role(r.oid, c.relowner, 'USAGE') AS "права владельца сами",
+       pg_has_role(r.oid, c.relowner, 'SET') AS "может SET ROLE",
+       pg_has_role(r.oid, c.relowner, 'MEMBER WITH ADMIN OPTION') AS "право выдавать"
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_roles AS r ON r.oid &lt;&gt; c.relowner
+WHERE n.nspname = 'public' AND c.relrowsecurity
+  AND r.rolname LIKE 'mer\_%'
+ORDER BY c.relname, r.rolname;</code></pre>
+<pre><code class="language-text">+---------+------------+----------------------+----------------+----------------+
+| таблица |    роль    | права владельца сами | может SET ROLE | право выдавать |
++---------+------------+----------------------+----------------+----------------+
+| clients | mer_backup | f                    | f              | f              |
+| orders  | mer_backup | f                    | f              | f              |
++---------+------------+----------------------+----------------+----------------+</code></pre>
+<p>Таблиц две: <code>FORCE</code> на <code>clients</code> подчиняет политикам и тех, кто действует
+правами владельца, но не останавливает их — снять его они могут сами (раздел
+<a class="xref" href="../book/9-sec/9.2-rls.html#927-%D0%BA%D0%BE%D0%B3%D0%BE-%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B8%D0%BA%D0%B8-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%B0%D0%B2%D0%BB%D0%B8%D0%B2%D0%B0%D1%8E%D1%82">9.2.7</a>), поэтому и <code>clients</code> остаётся в проверке. Самого <code>postgres</code> <code>FORCE</code>
+не подчиняет вовсе: он суперпользователь. Учебная роль одна, и владельцем она
+не действует ни одним из трёх способов. Строка с <code>t</code> в любой из трёх колонок
+была бы находкой того же веса, что сам владелец без <code>FORCE</code>.</p>
+<p>Итоговый ответ аудитору: изоляцию строк обходят три категории —
+суперпользователи, владельцы таблиц без <code>FORCE</code>, а также все, кто действует
+правами роли-владельца, — при любом <code>FORCE</code>, и роли с <code>BYPASSRLS</code>. Проверяются
+они тремя запросами выше, и всё это должно входить в регулярную проверку, а не
+выполняться один раз при внедрении. Туда же входит всё, что работает правами
+этих категорий: представление и функция с правами владельца читают таблицу так,
+как читал бы её владелец, и если он сам обходит политики, через них обходит их
+любая роль, которой они доступны (узлы <a class="xref" href="../book/9-sec/9.7-rls-perimeter.html">9.7</a> и <a class="xref" href="../book/9-sec/9.6-audit-triggers.html">9.6</a>).</p>
+<pre><code class="language-sql">ALTER TABLE clients NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE clients DISABLE ROW LEVEL SECURITY;
+ALTER TABLE orders DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY mer_backup;
+DROP ROLE mer_backup;</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/9-sec/9.2-rls.html">← Глава 9.2 Row-Level Security</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

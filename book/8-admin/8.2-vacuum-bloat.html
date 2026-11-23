@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8.2 Обслуживание: VACUUM и раздувание таблиц — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="8.1-explain-analyze.html">← 8.1 Глубокий разбор плана</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.2.html">Решения задач</a> <a class="next" href="8.3-diagnostics.html">8.3 Диагностика →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2180">Тикет MER-2180</a></li>
+<li><a href="#821-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BD%D0%B0-%D0%BC%D0%B5%D1%81%D1%82%D0%B5">8.2.1 Строка не меняется на месте</a></li>
+<li><a href="#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2 Отменённая транзакция раздувает так же, как успешная</a></li>
+<li><a href="#823-delete-%D0%BD%D0%B5-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE">8.2.3 DELETE не возвращает место</a></li>
+<li><a href="#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4 VACUUM возвращает место таблице, а не диску</a></li>
+<li><a href="#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5 VACUUM FULL: файл действительно уменьшается</a></li>
+<li><a href="#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6 ANALYZE и статистика планировщика</a></li>
+<li><a href="#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7 Карта видимости: польза очистки, видимая в плане</a></li>
+<li><a href="#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8 Кто делает это за вас</a></li>
+<li><a href="#829-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.2.9 Разбор ошибок</a></li>
+<li><a href="#8210-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">8.2.10 Уборка</a></li>
+<li><a href="#8211-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.2.11 Проверьте себя</a></li>
+<li><a href="#8212-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">8.2.12 Задачи</a></li>
+<li><a href="#8213-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">8.2.13 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="82-обслуживание-vacuum-и-раздувание-таблиц">8.2 Обслуживание: VACUUM и раздувание таблиц</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 8 · Администрирование → <strong>8.2</strong><br>
+<strong>Требует:</strong> <a href="8.1-explain-analyze.html">8.1</a>, <a href="../5-bi/5.2-ranks.html">5.2</a>, <a href="../4-tx/4.2-locks-isolation.html">4.2</a><br>
+<strong>Открывает:</strong> <a href="8.3-diagnostics.html">8.3</a> Диагностика<br>
+<strong>Навыки узла:</strong> многоверсионность и мёртвые строки · <code>VACUUM</code> ·
+HOT-обновление и <code>fillfactor</code> · <code>VACUUM FULL</code> · <code>ANALYZE</code> · карта
+видимости · автоочистка</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2180">Тикет MER-2180</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2180
+ОТ:         Руководитель платформы
+КОМУ:       Администратор баз данных
+ПРИОРИТЕТ:  высокий
+
+Три наблюдения, которые нужно связать между собой.
+
+1. Архив телеметрии занимает на диске вдвое больше, чем весит
+   содержимое. Удаление половины строк не освободило ни байта.
+2. После ночной загрузки планировщик стал выбирать странное:
+   на прошлой неделе мы видели оценку, разошедшуюся с фактом
+   в 30 раз.
+3. Один и тот же отчёт по утрам работает вчетверо быстрее,
+   чем сразу после загрузки. Ничего не меняли.
+
+Похоже, это одна причина. Объясните какая.</code></pre>
+<p>Причина действительно одна: обслуживание — очистка и сбор статистики —
+не поспевает за записью. Первое и третье наблюдения растут из того, что
+сервер <strong>никогда не меняет строку на месте</strong>: он записывает новую версию
+рядом, а старую оставляет — до тех пор, пока она может понадобиться другим
+транзакциям. Второе — из статистики, которую после загрузки никто
+не пересчитал.</p>
+<p>Этот узел про то, что происходит со старыми версиями дальше, кто их убирает,
+кто пересчитывает статистику и что ломается, если обслуживание отстаёт.</p>
+<h2 id="821-строка-не-меняется-на-месте">8.2.1 Строка не меняется на месте</h2>
+<p>Начнём с одной строки и покажем это буквально. У каждой строки есть системная
+колонка <code>ctid</code> — её физический адрес: номер страницы и позиция внутри неё.
+Запомним адрес дрона 3 до опыта:</p>
+<pre><code class="language-sql">CREATE TABLE drone_probe AS
+SELECT drone_id, ctid AS ctid_before, xmin AS xmin_before
+FROM drones
+WHERE drone_id = 3;</code></pre>
+<p>Теперь дважды обновим его заряд. Опыт идёт внутри транзакции, которую в конце
+отменим: заряд дрона — рабочие данные, портить их ради опыта незачем, а версии,
+как сейчас станет видно, от отмены никуда не денутся.</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# UPDATE drones SET battery_pct = battery_pct - 1 WHERE drone_id = 3;
+UPDATE 1
+
+meridian=*# SELECT d.drone_id,
+meridian-*#        p.ctid_before,
+meridian-*#        d.ctid AS ctid_after,
+meridian-*#        p.xmin_before = d.xmin AS xmin_same
+meridian-*# FROM drone_probe AS p
+meridian-*# JOIN drones AS d USING (drone_id)
+meridian-*# ORDER BY d.drone_id;
++----------+-------------+------------+-----------+
+| drone_id | ctid_before | ctid_after | xmin_same |
++----------+-------------+------------+-----------+
+|        3 | (0,3)       | (0,17)     | f         |
++----------+-------------+------------+-----------+
+
+meridian=*# UPDATE drones SET battery_pct = battery_pct - 1 WHERE drone_id = 3;
+UPDATE 1
+
+meridian=*# SELECT drone_id, battery_pct, ctid
+meridian-*# FROM drones WHERE drone_id = 3 ORDER BY drone_id;
++----------+-------------+--------+
+| drone_id | battery_pct |  ctid  |
++----------+-------------+--------+
+|        3 |          21 | (0,18) |
++----------+-------------+--------+
+
+meridian=*# ROLLBACK;
+ROLLBACK
+
+meridian=# SELECT drone_id, battery_pct, ctid
+meridian-# FROM drones WHERE drone_id = 3 ORDER BY drone_id;
++----------+-------------+-------+
+| drone_id | battery_pct | ctid  |
++----------+-------------+-------+
+|        3 |          23 | (0,3) |
++----------+-------------+-------+</code></pre>
+<p>Строка жила по адресу <code>(0,3)</code> — страница 0, позиция 3. После первого
+обновления она отвечает уже с адреса <code>(0,17)</code>. В таблице шестнадцать дронов,
+позиции 1–16 заняты — новая версия легла на первую свободную. Второе
+обновление сдвинуло адрес снова, на <code>(0,18)</code>.</p>
+<p>Последний столбец первого результата сравнивает <code>xmin</code> до и после и показывает
+<code>f</code>. <code>xmin</code> — системная колонка: номер транзакции, записавшей эту версию строки.
+Значит, новую версию записала другая транзакция — наша, открытая <code>BEGIN</code>. Номера
+транзакций выдаёт общий счётчик сервера, и у вас номер будет свой; здесь важно
+не число, а то, что оно сменилось.</p>
+<p>После <code>ROLLBACK</code> дрон снова отвечает с адреса <code>(0,3)</code>, и заряд у него прежний, 23.
+А <strong>версии <code>(0,17)</code> и <code>(0,18)</code> никуда не делись</strong>: отмена сделала их мёртвыми,
+но не стёрла, а фиксация оставила бы мёртвыми <code>(0,3)</code> и <code>(0,17)</code> — рисунок 1.
+Всё остальное в этой главе — измерение этого «никуда не делись» в байтах.</p>
+<figure><a href="../img/vacuum-bloat-row-versions.svg"><img src="../img/vacuum-bloat-row-versions.svg" alt="Версии строки дрона по адресам ctid: после двух UPDATE в транзакции три версии, после ROLLBACK видна первая и мертвы две новые, при фиксации мертвы были бы две старые"></a><figcaption>Рисунок 1. Версии строки дрона: откат, как и фиксация, оставляет в файле две мёртвые версии.</figcaption></figure>
+<h2 id="822-отменённая-транзакция-раздувает-так-же-как-успешная">8.2.2 Отменённая транзакция раздувает так же, как успешная</h2>
+<p>Две мёртвые версии на странице, где живут шестнадцать дронов, по размеру
+файла не заметить. Покажем то же следствие в масштабе, где его видно. Возьмём
+последние сутки телеметрии — 400 замеров 18 августа, — размножим их до двадцати
+тысяч строк соединением с <code>generate_series(1, 50)</code> и обновим копию целиком
+внутри транзакции, которую <strong>отменим</strong>.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_roll AS
+SELECT t.*
+FROM drone_telemetry AS t
+CROSS JOIN generate_series(1, 50) AS g(n)
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id;
+
+ALTER TABLE telemetry_roll SET (autovacuum_enabled = off);</code></pre>
+<pre><code class="language-sql">SELECT pg_relation_size('telemetry_roll') AS bytes_before;</code></pre>
+<pre><code class="language-text">+--------------+
+| bytes_before |
++--------------+
+|      4194304 |
++--------------+</code></pre>
+<pre><code class="language-sql">BEGIN;
+UPDATE telemetry_roll SET battery_pct = battery_pct - 1;
+ROLLBACK;</code></pre>
+<pre><code class="language-sql">SELECT pg_stat_force_next_flush();</code></pre>
+<pre><code class="language-sql">SELECT relname, n_live_tup, n_dead_tup, pg_relation_size(relid) AS bytes_after
+FROM pg_stat_user_tables
+WHERE relname = 'telemetry_roll'
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+----------------+------------+------------+-------------+
+|    relname     | n_live_tup | n_dead_tup | bytes_after |
++----------------+------------+------------+-------------+
+| telemetry_roll |      20000 |      20000 |     8282112 |
++----------------+------------+------------+-------------+</code></pre>
+<p>Транзакцию <strong>отменили</strong> — данные вернулись к исходным, живых строк по-прежнему
+двадцать тысяч. А файл вырос вдвое, и рядом с живыми строками лежат двадцать
+тысяч мёртвых.</p>
+<p>Отсюда правило, которое стоит запомнить раньше всех остальных: <strong>раздувание
+создаёт не успешная запись, а сам факт записи</strong>. Откат отменяет видимость
+изменений, но не отменяет уже сделанную работу.</p>
+<p>В этом примере есть две вспомогательные строки, и обе нужны.</p>
+<p><code>ALTER TABLE ... SET (autovacuum_enabled = off)</code> отключает автоматическую
+уборку для этой таблицы — иначе она вмешалась бы и числа поплыли. О самой
+автоочистке — в разделе <a class="xref" href="#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a>.</p>
+<p><code>pg_stat_force_next_flush()</code> нужен потому, что счётчики в <code>pg_stat_user_tables</code>
+обновляются с задержкой: сервер копит их в памяти сеанса и отправляет в общую
+статистику не чаще раза в секунду. Прочитать их сразу после команды, не попросив
+отправки, — получить нули и решить, что ничего не произошло.</p>
+<h2 id="823-delete-не-возвращает-место">8.2.3 DELETE не возвращает место</h2>
+<p>Теперь то, с чего начинался тикет, и заодно ответ на задачу 7 узла <a class="xref" href="../6-data/6.6-partitioning.html">6.6</a>. Соберём
+архив из тех же последних суток, повторив 400 замеров 18 августа по числу
+дронов, и удалим половину. Автоочистку для него выключим сразу, как и для копии
+телеметрии выше: иначе она может прийти посреди опыта, и ваши числа разойдутся с
+напечатанными.</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_arch (
+    telemetry_id  bigint,
+    drone_id      integer,
+    recorded_at   timestamptz,
+    battery_pct   smallint
+);
+ALTER TABLE telemetry_arch SET (autovacuum_enabled = off);
+
+INSERT INTO telemetry_arch (telemetry_id, drone_id, recorded_at, battery_pct)
+SELECT t.telemetry_id, t.drone_id, t.recorded_at, t.battery_pct
+FROM drone_telemetry AS t CROSS JOIN drones AS d
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00';</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows FROM telemetry_arch;</code></pre>
+<pre><code class="language-text">+------+
+| rows |
++------+
+| 6400 |
++------+</code></pre>
+<p>Множитель здесь — соединение с <code>drones</code>: шестнадцать дронов дают шестнадцать
+копий каждого замера. Соединением с таблицей собраны и архивы ниже: копии <a class="xref" href="#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>
+и задач — с <code>drones</code>, архив <a class="xref" href="#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7</a> — с полусотней первых замеров самой
+телеметрии. Надёжнее множитель — ряд чисел <code>generate_series</code> (узел <a class="xref" href="../3-write/3.1-dml.html">3.1</a>), как у
+копии в <a class="xref" href="#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a>: у таблицы дронов своя жизнь, и семнадцатый дрон молча сделал бы
+архив на 400 строк больше, а числа этого раздела и <a class="xref" href="#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a> — другими. Вторая
+версия той же вставки отличается двумя строками:
+<code>CROSS JOIN generate_series(1, 16) AS copy_no</code> вместо <code>CROSS JOIN drones AS d</code> и
+<code>ORDER BY t.telemetry_id</code> в конце. Без <code>ORDER BY</code> порядок
+строк в файле выбрал бы план: шестнадцать кругов по 400 замеров вместо
+шестнадцати копий подряд, — и в <a class="xref" href="#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a> после удаления чётных номеров не опустела
+бы ни одна страница. Сверим строки второй версии с собранным архивом:</p>
+<pre><code class="language-sql">WITH by_series AS (
+    SELECT t.telemetry_id, t.drone_id, t.recorded_at, t.battery_pct
+    FROM drone_telemetry AS t CROSS JOIN generate_series(1, 16) AS copy_no
+    WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+    ORDER BY t.telemetry_id
+)
+SELECT (SELECT count(*) FROM by_series) AS rows,
+       (SELECT count(*)
+        FROM (SELECT * FROM by_series
+              EXCEPT ALL
+              SELECT * FROM telemetry_arch) AS d) AS not_in_arch;</code></pre>
+<pre><code class="language-text">+------+-------------+
+| rows | not_in_arch |
++------+-------------+
+| 6400 |           0 |
++------+-------------+</code></pre>
+<p>Те же 6400 строк, и ни одной, которой нет в архиве, а в архиве их тоже 6400:
+состав строк совпадает. Порядок строк в файле такая сверка не видит — его задаёт
+<code>ORDER BY</code>. Архив узла остаётся собранным через <code>drones</code> — числа ниже сняты с
+него, — а в своих опытах множитель берите из <code>generate_series</code>.</p>
+<pre><code class="language-sql">SELECT pg_size_pretty(pg_relation_size('telemetry_arch')) AS heap_size,
+       pg_relation_size('telemetry_arch') / 8192 AS pages;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| heap_size | pages |
++-----------+-------+
+| 384 kB    |    48 |
++-----------+-------+</code></pre>
+<pre><code class="language-sql">DELETE FROM telemetry_arch WHERE telemetry_id % 2 = 0;</code></pre>
+<pre><code class="language-sql">SELECT pg_size_pretty(pg_relation_size('telemetry_arch')) AS heap_size,
+       pg_relation_size('telemetry_arch') / 8192 AS pages;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| heap_size | pages |
++-----------+-------+
+| 384 kB    |    48 |
++-----------+-------+</code></pre>
+<p>Строк вдвое меньше, файл тот же: 48 страниц. <code>DELETE</code> не стирает строку —
+он помечает её версию как больше никому не нужную. Место остаётся занятым.</p>
+<h2 id="824-vacuum-возвращает-место-таблице-а-не-диску">8.2.4 VACUUM возвращает место таблице, а не диску</h2>
+<p>Вот тут и появляется очистка.</p>
+<pre><code class="language-sql">VACUUM telemetry_arch;</code></pre>
+<pre><code class="language-sql">SELECT pg_size_pretty(pg_relation_size('telemetry_arch')) AS heap_size,
+       pg_relation_size('telemetry_arch') / 8192 AS pages;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| heap_size | pages |
++-----------+-------+
+| 384 kB    |    48 |
++-----------+-------+</code></pre>
+<p>Размер не изменился — и это главное недоразумение вокруг <code>VACUUM</code>. Очистка
+не отдаёт место операционной системе; она делает его <strong>пригодным для повторного
+использования внутри файла</strong>.</p>
+<p>Единственное исключение — полностью пустые страницы в самом конце файла:
+их очистка отрезает, и файл укорачивается. Мы удалили каждую вторую строку,
+и на 47 страницах из 48 осталась половина живых версий. Опустела только
+последняя: на неё пришлись одни копии замера с номером 400, а номер этот
+чётный. Хвост в одну страницу очистка не отрезает — она укорачивает файл,
+лишь когда освободить можно не меньше шестнадцатой его части или тысячи
+страниц. Удали мы вместо этого последнюю половину строк, файл сжался бы вдвое
+от одного <code>VACUUM</code>; но в живой таблице удаления редко ложатся так удобно.</p>
+<p>Отрезать хвост очистка может, только заперев таблицу целиком, пусть
+и ненадолго. Если таблицу успела прочитать транзакция, которая ещё
+не завершилась, очистка около пяти секунд ждёт и отступает, так и не укоротив
+файл. Где такое запирание мешает, отрезание выключают параметром таблицы
+<code>vacuum_truncate</code> — тем же <code>ALTER TABLE ... SET</code>, каким в <a class="xref" href="#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a> выключали
+автоочистку. В PostgreSQL 18 одноимённая настройка есть и у сервера; кто
+из них старше, проверяет задача 10.</p>
+<p>Теперь проверим главное утверждение раздела — что освобождённое место пригодно
+для новых строк: вернём ровно те строки, что удаляли.</p>
+<pre><code class="language-sql">INSERT INTO telemetry_arch (telemetry_id, drone_id, recorded_at, battery_pct)
+SELECT t.telemetry_id, t.drone_id, t.recorded_at, t.battery_pct
+FROM drone_telemetry AS t CROSS JOIN drones AS d
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND t.telemetry_id % 2 = 0;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows,
+       pg_size_pretty(pg_relation_size('telemetry_arch')) AS heap_size,
+       pg_relation_size('telemetry_arch') / 8192 AS pages
+FROM telemetry_arch;</code></pre>
+<pre><code class="language-text">+------+-----------+-------+
+| rows | heap_size | pages |
++------+-----------+-------+
+| 6400 | 384 kB    |    48 |
++------+-----------+-------+</code></pre>
+<p>Строк снова 6400, а файл не вырос ни на страницу: новые версии легли в места,
+освобождённые очисткой. Именно так и должна работать таблица, в которой идёт
+постоянная запись, — размер выходит на равновесие и там остаётся.</p>
+<p>Раздувание — это когда равновесия нет: записывают быстрее, чем успевает
+убирать очистка.</p>
+<h3 id="обновление-на-той-же-странице-hot-и-fillfactor">Обновление на той же странице: HOT и fillfactor</h3>
+<p>Опыт <a class="xref" href="#821-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BD%D0%B0-%D0%BC%D0%B5%D1%81%D1%82%D0%B5">8.2.1</a> был особым случаем: новая версия дрона 3 легла на ту же страницу 0,
+<code>(0,3)</code> → <code>(0,17)</code>, а <code>battery_pct</code> нет ни в одном индексе <code>drones</code>. Когда
+обновление не меняет ни одной индексированной колонки и новая версия помещается
+на свою страницу, сервер делает <strong>HOT-обновление</strong> (heap-only tuple): индексы он
+не трогает — их записи ведут на прежний адрес, а оттуда сервер находит новую
+версию на той же странице, — и такие мёртвые версии вычищает сам при обращении к
+странице, когда места на ней почти не осталось, без <code>VACUUM</code>. Решает место на
+странице. Сравним две копии архива <a class="xref" href="#823-delete-%D0%BD%D0%B5-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE">8.2.3</a> с первичным ключом: обычную и с запасом
+— параметр <code>fillfactor = 90</code> велит вставке заполнять страницы лишь на девять
+десятых. Номер копии замера, <code>copy_no</code>, входит в ключ:</p>
+<pre><code class="language-sql">CREATE TABLE arch_full (
+    telemetry_id  bigint,
+    copy_no       integer,
+    drone_id      integer,
+    recorded_at   timestamptz,
+    battery_pct   smallint,
+    PRIMARY KEY (telemetry_id, copy_no)
+) WITH (autovacuum_enabled = off);
+
+CREATE TABLE arch_spare (
+    telemetry_id  bigint,
+    copy_no       integer,
+    drone_id      integer,
+    recorded_at   timestamptz,
+    battery_pct   smallint,
+    PRIMARY KEY (telemetry_id, copy_no)
+) WITH (fillfactor = 90, autovacuum_enabled = off);
+
+INSERT INTO arch_full
+SELECT t.telemetry_id, d.drone_id, t.drone_id, t.recorded_at, t.battery_pct
+FROM drone_telemetry AS t CROSS JOIN drones AS d
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+ORDER BY t.telemetry_id, d.drone_id;
+
+INSERT INTO arch_spare SELECT * FROM arch_full ORDER BY telemetry_id, copy_no;
+
+ANALYZE arch_full;
+ANALYZE arch_spare;</code></pre>
+<p><code>ANALYZE</code> записал в каталог число страниц до опыта (<code>relpages</code>). Обновим
+заряд в одной из шестнадцати копий — это каждая шестнадцатая строка файла,
+по нескольку на каждой странице:</p>
+<pre><code class="language-sql">UPDATE arch_full SET battery_pct = battery_pct - 1 WHERE copy_no = 7;
+UPDATE arch_spare SET battery_pct = battery_pct - 1 WHERE copy_no = 7;
+SELECT pg_stat_force_next_flush();</code></pre>
+<pre><code class="language-sql">SELECT s.relname, c.relpages AS pages_before,
+       pg_relation_size(s.relid) / 8192 AS pages_after,
+       s.n_tup_upd, s.n_tup_hot_upd, s.n_tup_newpage_upd
+FROM pg_stat_user_tables AS s
+JOIN pg_class AS c ON c.oid = s.relid
+WHERE s.relname IN ('arch_full', 'arch_spare')
+ORDER BY s.relname;</code></pre>
+<pre><code class="language-text">+------------+--------------+-------------+-----------+---------------+-------------------+
+|  relname   | pages_before | pages_after | n_tup_upd | n_tup_hot_upd | n_tup_newpage_upd |
++------------+--------------+-------------+-----------+---------------+-------------------+
+| arch_full  |           48 |          50 |       400 |             0 |               400 |
+| arch_spare |           53 |          53 |       400 |           400 |                 0 |
++------------+--------------+-------------+-----------+---------------+-------------------+</code></pre>
+<p>В обычной копии ни одного HOT: страницы полны, и все 400 новых версий ушли
+на другие страницы (<code>n_tup_newpage_upd</code>), файл вырос с 48 до 50 страниц,
+а первичный ключ получил 400 новых записей. В копии с запасом все 400
+обновлений — HOT: версии остались на своих страницах, файл не вырос, а индекс
+новых записей не получил.
+Цена запаса — файл на десятую часть больше с первого дня, 53 страницы против
+48, поэтому его дают таблицам, где строки часто обновляют.
+<code>ALTER TABLE … SET (fillfactor = …)</code> действует только на страницы, заполненные
+после него, а старые переложит <code>VACUUM FULL</code> из раздела <a class="xref" href="#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5</a>.</p>
+<h2 id="825-vacuum-full-файл-действительно-уменьшается">8.2.5 VACUUM FULL: файл действительно уменьшается</h2>
+<p>Если место всё-таки нужно вернуть на диск, есть отдельная команда.</p>
+<pre><code class="language-sql">DELETE FROM telemetry_arch WHERE telemetry_id % 2 = 1;</code></pre>
+<pre><code class="language-sql">SELECT pg_size_pretty(pg_relation_size('telemetry_arch')) AS heap_size,
+       pg_relation_size('telemetry_arch') / 8192 AS pages;</code></pre>
+<pre><code class="language-text">+-----------+-------+
+| heap_size | pages |
++-----------+-------+
+| 384 kB    |    48 |
++-----------+-------+</code></pre>
+<pre><code class="language-sql">VACUUM FULL telemetry_arch;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows,
+       pg_size_pretty(pg_relation_size('telemetry_arch')) AS heap_size,
+       pg_relation_size('telemetry_arch') / 8192 AS pages
+FROM telemetry_arch;</code></pre>
+<pre><code class="language-text">+------+-----------+-------+
+| rows | heap_size | pages |
++------+-----------+-------+
+| 3200 | 192 kB    |    24 |
++------+-----------+-------+</code></pre>
+<p>Сорок восемь страниц превратились в двадцать четыре — файл сжался ровно
+по данным.</p>
+<p>Цена высока, и её надо знать до, а не после. <code>VACUUM FULL</code> <strong>переписывает
+таблицу целиком</strong> в новый файл: на время работы нужно место под вторую копию, а
+сама таблица держит исключительную блокировку — на ней нельзя ни читать, ни
+писать. На рабочей таблице в сотни гигабайт это часы простоя. Поэтому обходят
+её другими путями: старые данные держат в секциях и отсоединяют целиком (узел
+<a class="xref" href="../6-data/6.6-partitioning.html">6.6</a>), а таблицу переписывают внешними средствами вроде <code>pg_repack</code>, которые
+запирают её лишь на мгновения.</p>
+<p>Отсюда рабочее правило: обычный <code>VACUUM</code> — регулярная гигиена, <code>VACUUM FULL</code> —
+разовая операция по расписанию с окном обслуживания.</p>
+<h2 id="826-analyze-и-статистика-планировщика">8.2.6 ANALYZE и статистика планировщика</h2>
+<p>Вторая жалоба тикета. В узле <a class="xref" href="8.1-explain-analyze.html">8.1</a> оценка разошлась с фактом, и там было сказано:
+причина не в запросе, а в свежести статистики. Теперь разберём это до конца.
+В <a class="xref" href="8.1-explain-analyze.html#818-%D1%83%D1%81%D1%82%D0%B0%D1%80%D0%B5%D0%B2%D1%88%D0%B0%D1%8F-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0">8.1.8</a> всплеск обращений в поддержку мы откатили, не дождавшись развязки.
+Повторим его на такой же копии событий <code>events_burst</code> — теперь без отката.</p>
+<pre><code class="language-sql">CREATE TABLE events_burst (
+    event_id     bigint,
+    client_id    integer,
+    event_type   text,
+    occurred_at  timestamptz,
+    payload      jsonb
+) WITH (autovacuum_enabled = off);
+
+INSERT INTO events_burst SELECT * FROM events;
+
+CREATE INDEX events_burst_event_type_idx ON events_burst (event_type);
+
+ANALYZE events_burst;
+
+INSERT INTO events_burst (event_id, client_id, event_type, occurred_at, payload)
+SELECT e.event_id, e.client_id, 'support_ticket', TIMESTAMPTZ '2026-08-26 09:00:00+03', e.payload
+FROM events_burst AS e
+CROSS JOIN generate_series(1, 200) AS g(n)
+WHERE e.event_type = 'support_ticket';</code></pre>
+<p>Копия собрана так же, как в <a class="xref" href="8.1-explain-analyze.html#818-%D1%83%D1%81%D1%82%D0%B0%D1%80%D0%B5%D0%B2%D1%88%D0%B0%D1%8F-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0">8.1.8</a>: строки <code>events</code>, такой же индекс по типу
+события и статистика, которую <code>ANALYZE</code> собрал до всплеска, — о ней этот
+раздел. Автоочистку у копии мы выключили по той же причине, что и в <a class="xref" href="#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a>:
+иначе она сама соберёт статистику раньше нас. У рабочей таблицы так не делают:
+здесь это нужно только затем, чтобы статистику собрали мы, а не фоновый
+процесс. Рабочую <code>events</code> опыт не меняет. Копия понадобится и задаче 7, поэтому
+остаётся до конца решений; удалит её раздел «Уборка» в их конце.</p>
+<p>Разбор из <a class="xref" href="8.1-explain-analyze.html#818-%D1%83%D1%81%D1%82%D0%B0%D1%80%D0%B5%D0%B2%D1%88%D0%B0%D1%8F-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0">8.1.8</a> — на прежней статистике:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) FROM events_burst WHERE event_type = 'support_ticket';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=288.15..288.16 rows=1 width=8) (actual time=1.256..1.256 rows=1.00 loops=1)
+  -&gt;  Bitmap Heap Scan on events_burst  (cost=8.13..286.91 rows=496 width=0) (actual time=0.195..0.925 rows=14874.00 loops=1)
+        Recheck Cond: (event_type = 'support_ticket'::text)
+        Heap Blocks: exact=233
+        -&gt;  Bitmap Index Scan on events_burst_event_type_idx  (cost=0.00..8.00 rows=496 width=0) (actual time=0.176..0.177 rows=14874.00 loops=1)
+              Index Cond: (event_type = 'support_ticket'::text)
+              Index Searches: 1
+Planning Time: 0.045 ms
+Execution Time: 1.270 ms</code></pre>
+<p>Оценка <code>rows=496</code> против факта <code>14874.00</code> — расхождение в тридцать раз.
+И, что важнее, сервер из-за этой оценки полез в индекс ради запроса,
+которому нужно <strong>восемьдесят семь процентов таблицы</strong>: для такой доли строк
+последовательное чтение дешевле.</p>
+<p>Посмотрим, что сервер вообще знает о таблице:</p>
+<pre><code class="language-sql">SELECT relname, reltuples, relpages
+FROM pg_class
+WHERE relname = 'events_burst'
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+--------------+-----------+----------+
+|   relname    | reltuples | relpages |
++--------------+-----------+----------+
+| events_burst |      2216 |       40 |
++--------------+-----------+----------+</code></pre>
+<p>2216 строк на сорока страницах — картина до всплеска. Число строк
+планировщик, впрочем, прикинул неплохо: при каждом планировании он смотрит
+на настоящий размер файла — 268 страниц — и растягивает на него прежнюю
+плотность, 2216 строк на 40 страниц; выходит около 14 850. На деле строк
+17 016 — новые обращения легли на страницы плотнее прежних строк, — так что
+число занижено на восьмую часть, а не в тридцать раз. Устарела доля:
+по старой статистике обращения в поддержку — 74 из 2216 (около 3,3 %), и такая
+доля от 14 850 — те самые 496. Обновляет и плотность, и доли команда сбора
+статистики:</p>
+<pre><code class="language-sql">ANALYZE events_burst;</code></pre>
+<pre><code class="language-sql">SELECT relname, reltuples, relpages
+FROM pg_class
+WHERE relname = 'events_burst'
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+--------------+-----------+----------+
+|   relname    | reltuples | relpages |
++--------------+-----------+----------+
+| events_burst |     17016 |      268 |
++--------------+-----------+----------+</code></pre>
+<p>И тот же запрос ещё раз:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) FROM events_burst WHERE event_type = 'support_ticket';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=517.88..517.89 rows=1 width=8) (actual time=1.264..1.264 rows=1.00 loops=1)
+  -&gt;  Seq Scan on events_burst  (cost=0.00..480.70 rows=14874 width=0) (actual time=0.016..0.923 rows=14874.00 loops=1)
+        Filter: (event_type = 'support_ticket'::text)
+        Rows Removed by Filter: 2142
+Planning Time: 0.063 ms
+Execution Time: 1.274 ms</code></pre>
+<p>Оценка <code>rows=14874</code> совпала с фактом до строки, и способ доступа сменился
+на последовательное чтение — правильное для такой доли.</p>
+<p>Долг узла <a class="xref" href="8.1-explain-analyze.html">8.1</a> отдан. <code>ANALYZE</code> собирает статистику, <code>VACUUM</code> убирает мёртвые
+версии, и есть команда, делающая обе работы сразу: <code>VACUUM ANALYZE</code>.</p>
+<h2 id="827-карта-видимости-польза-очистки-видимая-в-плане">8.2.7 Карта видимости: польза очистки, видимая в плане</h2>
+<p>Третья жалоба тикета — «по утрам отчёт быстрее». Вот механизм.</p>
+<p>Очистка не только освобождает место. Она отмечает в <strong>карте видимости</strong>
+страницы, все версии строк на которых видны всем. По таким страницам можно
+не ходить в саму таблицу: если запросу хватает данных из индекса, ответ
+собирается по индексу целиком.</p>
+<p>Соберём архив с индексом:</p>
+<pre><code class="language-sql">CREATE TABLE telemetry_archive (
+    archive_id   bigint,
+    drone_id     integer,
+    recorded_at  timestamptz,
+    battery_pct  smallint
+);
+
+ALTER TABLE telemetry_archive SET (autovacuum_enabled = off);
+
+INSERT INTO telemetry_archive
+SELECT row_number() OVER (ORDER BY t.drone_id, t.recorded_at, c.telemetry_id),
+       t.drone_id, t.recorded_at, t.battery_pct
+FROM drone_telemetry AS t
+CROSS JOIN drone_telemetry AS c
+WHERE t.recorded_at &gt;= TIMESTAMPTZ '2026-08-18 00:00:00+00'
+  AND c.telemetry_id &lt;= 50;
+
+CREATE INDEX telemetry_archive_drone_idx
+    ON telemetry_archive (drone_id, battery_pct);
+
+ANALYZE telemetry_archive;</code></pre>
+<p>Двадцать тысяч строк (те же 400 замеров 18 августа, повторённые пятьдесят раз),
+статистика свежая, автоочистка отключена — как и в <a class="xref" href="#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a>, чтобы она не пришла
+раньше нас и не сделала то, что мы хотим показать руками. Разбираем запрос,
+которому хватает данных из индекса:</p>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) FROM telemetry_archive
+WHERE drone_id = 7 AND battery_pct = 23;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=27.81..27.82 rows=1 width=8) (actual time=0.030..0.030 rows=1.00 loops=1)
+  -&gt;  Index Only Scan using telemetry_archive_drone_idx on telemetry_archive  (cost=0.29..27.78 rows=12 width=0) (actual time=0.018..0.025 rows=50.00 loops=1)
+        Index Cond: ((drone_id = 7) AND (battery_pct = 23))
+        Heap Fetches: 50
+        Index Searches: 1
+Planning Time: 0.128 ms
+Execution Time: 0.190 ms</code></pre>
+<p>Узел называется <code>Index Only Scan</code> — «только по индексу». Но строка
+<code>Heap Fetches: 50</code> говорит, что в таблицу сервер всё-таки сходил, и ровно
+пятьдесят раз, по разу на каждую найденную строку. Никакой экономии
+не получилось: карта видимости пуста, страницы не отмечены, и доверять
+индексу нельзя.</p>
+<p>Теперь очистка:</p>
+<pre><code class="language-sql">VACUUM telemetry_archive;</code></pre>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS OFF)
+SELECT count(*) FROM telemetry_archive
+WHERE drone_id = 7 AND battery_pct = 23;</code></pre>
+<pre><code class="language-text">Aggregate  (cost=4.56..4.57 rows=1 width=8) (actual time=0.010..0.010 rows=1.00 loops=1)
+  -&gt;  Index Only Scan using telemetry_archive_drone_idx on telemetry_archive  (cost=0.29..4.53 rows=12 width=0) (actual time=0.005..0.007 rows=50.00 loops=1)
+        Index Cond: ((drone_id = 7) AND (battery_pct = 23))
+        Heap Fetches: 0
+        Index Searches: 1
+Planning Time: 0.038 ms
+Execution Time: 0.017 ms</code></pre>
+<p><code>Heap Fetches: 0</code>. В таблицу не заглянули ни разу, а оценка стоимости упала
+с <code>27.81</code> до <code>4.56</code> — в шесть раз.</p>
+<p>Вот и ответ на третью жалобу: ночью по архиву прошла очистка, карта видимости
+заполнилась, и утренний отчёт стал собираться по индексу. Ничего не меняли —
+изменилось состояние карты.</p>
+<p>Сколько страниц отметила последняя очистка, видно в системном каталоге:</p>
+<pre><code class="language-sql">SELECT relname, relpages, relallvisible,
+       round(100.0 * relallvisible / relpages, 1) AS pct_visible
+FROM pg_class
+WHERE relname = 'telemetry_archive'
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+-------------------+----------+---------------+-------------+
+|      relname      | relpages | relallvisible | pct_visible |
++-------------------+----------+---------------+-------------+
+| telemetry_archive |      148 |           148 |       100.0 |
++-------------------+----------+---------------+-------------+</code></pre>
+<p>Сто процентов страниц отмечены как полностью видимые. Стоит начать обновлять
+строки — карта видимости портится сразу, <code>Heap Fetches</code> вернутся, и отчёт
+снова замедлится. Каталог этого не покажет: обновление строк <code>relallvisible</code>
+не трогает, это число записывают очистка и сбор статистики, и до их
+следующего прохода этот запрос по-прежнему напечатает 100 %. Цикл «записали —
+испортили карту — очистили — восстановили» повторяется бесконечно, и он же
+объясняет, почему очистка нужна не изредка, а постоянно.</p>
+<h2 id="828-кто-делает-это-за-вас">8.2.8 Кто делает это за вас</h2>
+<p>Обычные <code>VACUUM</code> и <code>ANALYZE</code> в норме руками не запускают: их выполняет
+<strong>автоочистка</strong> — фоновый процесс, который просыпается раз в минуту
+и обходит таблицы, где накопилось достаточно мёртвых строк или новых вставок.
+Администратору остаются две работы: <code>VACUUM FULL</code>, которого автоочистка
+не делает никогда, и <code>ANALYZE</code> сразу после массовой загрузки (раздел <a class="xref" href="#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a>).</p>
+<pre><code class="language-sql">SELECT name, setting, unit
+FROM pg_settings
+WHERE name IN ('autovacuum', 'autovacuum_naptime',
+               'autovacuum_vacuum_threshold', 'autovacuum_vacuum_scale_factor',
+               'autovacuum_vacuum_max_threshold', 'log_autovacuum_min_duration',
+               'autovacuum_vacuum_insert_threshold',
+               'autovacuum_vacuum_insert_scale_factor',
+               'autovacuum_analyze_threshold', 'autovacuum_analyze_scale_factor')
+ORDER BY name;</code></pre>
+<pre><code class="language-text">+---------------------------------------+-----------+------+
+|                 name                  |  setting  | unit |
++---------------------------------------+-----------+------+
+| autovacuum                            | on        |      |
+| autovacuum_analyze_scale_factor       | 0.1       |      |
+| autovacuum_analyze_threshold          | 50        |      |
+| autovacuum_naptime                    | 60        | s    |
+| autovacuum_vacuum_insert_scale_factor | 0.2       |      |
+| autovacuum_vacuum_insert_threshold    | 1000      |      |
+| autovacuum_vacuum_max_threshold       | 100000000 |      |
+| autovacuum_vacuum_scale_factor        | 0.2       |      |
+| autovacuum_vacuum_threshold           | 50        |      |
+| log_autovacuum_min_duration           | 600000    | ms   |
++---------------------------------------+-----------+------+</code></pre>
+<p>Последняя строка — не порог, а журнал: проход автоочистки дольше
+<code>log_autovacuum_min_duration</code> (здесь десять минут) сервер запишет в свой журнал,
+а идущий проход видно в представлении <code>pg_stat_progress_vacuum</code>.</p>
+<p>Правило срабатывания читается прямо из этих чисел: очистка возьмётся за таблицу,
+когда мёртвых строк накопится больше, чем <strong>порог + доля × число строк</strong>. Для
+нашего архива из двадцати тысяч строк это 50 + 0,2 × 20 000 = 4050 мёртвых
+версий. Полная формула порога очистки в PostgreSQL 18 — меньшее из этого числа и
+потолка <code>autovacuum_vacuum_max_threshold</code> из результата выше; зачем он нужен,
+разобрано ниже. Для сбора статистики порог вдвое чувствительнее:
+50 + 0,1 × 20 000 = 2050 изменённых строк.</p>
+<p>Второй путь к таблице — вставки. Архив, в который только пишут новое, мёртвых
+строк не копит, но очистка ему всё равно нужна: без неё карта видимости остаётся
+пустой, а версии — незамороженными.</p>
+<p>Номера транзакций, которыми помечены версии (<code>xmin</code> из <a class="xref" href="#821-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BD%D0%B0-%D0%BC%D0%B5%D1%81%D1%82%D0%B5">8.2.1</a>), конечны и со
+временем идут по кругу. Чтобы старая версия однажды не показалась версией
+из будущего, очистка помечает её как видимую всем навсегда — это и есть
+заморозка; страницу, где заморожено всё, она отмечает в карте видимости второй
+отметкой. С видимостью заморозку не путайте: после <code>VACUUM</code> из раздела <a class="xref" href="#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7</a>
+все 148 страниц архива видимы, а <code>relallfrozen</code> — счётчик замороженных страниц
+в <code>pg_class</code> — у архива равен нулю.</p>
+<p>Поэтому у автоочистки есть отдельный порог по вставкам,
+<code>autovacuum_vacuum_insert_threshold</code> со своей долей: таблицу посетят, когда
+новых строк накопится больше, чем 1000 + 0,2 × число строк × доля незамороженных
+страниц. Доля незамороженных страниц у такого свежего архива равна единице,
+и для двадцати тысяч строк порог — 5000 вставок; у старого архива, почти
+целиком замороженного, он опускается почти до тысячи. Именно так ночью после
+загрузки заполняется карта видимости архива из третьей жалобы тикета.</p>
+<p>Отсюда видно и главную слабость умолчаний: доля постоянная, а таблицы разные.
+На таблице в сто миллионов строк порог — двадцать миллионов мёртвых версий,
+то есть очистка придёт, когда таблица уже раздулась. В PostgreSQL 18 порог
+по мёртвым строкам сверху ограничен ста миллионами
+(<code>autovacuum_vacuum_max_threshold</code>), но для таблицы в сто миллионов строк
+это по-прежнему двадцать миллионов мёртвых версий — потолок помогает только
+таблицам ещё больше. Поэтому на больших таблицах долю уменьшают,
+и делается это по таблице отдельно:</p>
+<pre><code class="language-sql">ALTER TABLE telemetry_archive SET (autovacuum_vacuum_scale_factor = 0.02);</code></pre>
+<pre><code class="language-sql">SELECT relname, reloptions
+FROM pg_class
+WHERE relname = 'telemetry_archive'
+ORDER BY relname;</code></pre>
+<pre><code class="language-text">+-------------------+--------------------------------------------------------------+
+|      relname      |                          reloptions                          |
++-------------------+--------------------------------------------------------------+
+| telemetry_archive | {autovacuum_enabled=off,autovacuum_vacuum_scale_factor=0.02} |
++-------------------+--------------------------------------------------------------+</code></pre>
+<p>Рядом с новой долей лежит и <code>autovacuum_enabled=off</code>, который мы задали
+в <a class="xref" href="#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7</a>: настройки таблицы хранятся в одном списке. В учебном примере
+отключение уместно, на рабочей таблице — нет: пока оно стоит, новая доля
+остаётся без дела. Снимается настройка тем же <code>ALTER TABLE</code> — как именно,
+спрашивает задача 8.</p>
+<p>И последнее, самое важное про автоочистку: <strong>пока жива транзакция со старым
+снимком, очистка не уберёт версии, умершие после него</strong>. Транзакция
+на уровне <code>REPEATABLE READ</code>, открытая час назад, держит снимок того момента,
+и все версии, умершие за этот час, остаются мёртвым грузом, сколько бы раз
+очистка ни приходила. Отсюда прямая связь с узлом <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>: длинная транзакция
+вредит не только блокировками.</p>
+<p>Найти такую транзакцию и понять, чем она занята, — задача следующего узла.
+Там же выяснится, какие ещё открытые транзакции держат версии, а какие нет.</p>
+<h2 id="829-разбор-ошибок">8.2.9 Разбор ошибок</h2>
+<p><strong>Очистка внутри транзакции.</strong></p>
+<pre><code class="language-sql">BEGIN;
+VACUUM telemetry_arch;
+ROLLBACK;</code></pre>
+<pre><code class="language-text">ERROR:  25001: VACUUM cannot run inside a transaction block</code></pre>
+<p>Сервер не запускает очистку внутри транзакционного блока, и запрет не
+формальность: очистка сама управляет транзакциями — каждую таблицу обрабатывает
+в собственной транзакции и фиксирует промежуточные результаты, а место,
+освобождённое в файле, откатить нельзя. Внутри чужого <code>BEGIN … ROLLBACK</code> такая
+работа невозможна. У <code>ANALYZE</code> этого ограничения нет: сбор статистики внутри
+транзакции разрешён, запрет касается <code>VACUUM</code> и <code>VACUUM ANALYZE</code>.</p>
+<p>Практическое следствие: команды очистки не заворачивают в скрипт
+с <code>BEGIN</code> и <code>COMMIT</code>. Они выполняются отдельно, каждая сама по себе.</p>
+<h2 id="8210-уборка">8.2.10 Уборка</h2>
+<p>Шесть учебных таблиц главы — <code>drone_probe</code>, <code>telemetry_roll</code>, <code>telemetry_arch</code>,
+<code>arch_full</code>, <code>arch_spare</code> и <code>telemetry_archive</code> — задачам не нужны: те строят
+свои. Удаляем их; индексы уходят вместе с таблицами. Благодаря <code>IF EXISTS</code>
+повторный запуск этих команд ничего не сломает.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS drone_probe;
+DROP TABLE IF EXISTS telemetry_roll;
+DROP TABLE IF EXISTS telemetry_arch;
+DROP TABLE IF EXISTS arch_full;
+DROP TABLE IF EXISTS arch_spare;
+DROP TABLE IF EXISTS telemetry_archive;</code></pre>
+<p>Копию <code>events_burst</code> из <a class="xref" href="#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a> глава пока не удаляет: она нужна вопросам
+раздела <a class="xref" href="#8211-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">8.2.11</a> и задаче 7. Её, как и всё, что создадут задачи, убирает раздел
+«Уборка» в конце решений; если задачи вы не решаете, выполните его сразу после
+главы.</p>
+<h2 id="8211-проверьте-себя">8.2.11 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/8.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Копию <code>events_burst</code> глава ни разу не очищала, но статистику
+по ней собрала. Сколько страниц копии отмечено в карте видимости? Сходит ли
+в таблицу за каждой найденной строкой запрос, которому хватило бы индекса?</p>
+<pre><code class="language-sql">SELECT relname, relpages, relallvisible
+FROM pg_class
+WHERE relname = 'events_burst'
+ORDER BY relname;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Запрос ниже хочет одним взглядом сравнить оценку числа строк
+копии с числом её мёртвых версий, но сервер ему откажет. Почему, и где
+на самом деле лежит каждая из двух колонок?</p>
+<pre><code class="language-sql">SELECT relname, reltuples, n_dead_tup
+FROM pg_class
+WHERE relname = 'events_burst';</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/8.2.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> После сбора статистики в разделе <a class="xref" href="#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a> сервер сменил способ
+доступа: обращения в поддержку заняли почти всю копию. Проверьте это одним
+запросом: какая доля копии приходится на обращения в поддержку? И почему
+<code>sum(count(*)) OVER ()</code> делит на число строк всей копии, а не своей группы?</p>
+<pre><code class="language-sql">SELECT event_type, count(*) AS events,
+       round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS pct
+FROM events_burst
+GROUP BY event_type
+ORDER BY events DESC, event_type;</code></pre>
+<p><a href="../../solutions/8.2.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="8212-задачи">8.2.12 Задачи</h2>
+<ol>
+<li>Перенесите правило HOT на каталог: соберите копию <code>neuromodules</code> с запасом
+<code>fillfactor = 70</code> и с индексом по цене, как у оригинала, обновите у всех
+строк остаток <code>stock_qty</code> — дважды, а затем цену <code>price</code>. Сколько из этих
+обновлений прошло как HOT и почему? Контроль: в копии 24 модуля на одной
+странице.</li>
+<li>Соберите копию <code>events</code>, отключите для неё автоочистку, обновите все строки
+и покажите двумя числами, во сколько раз вырос файл.</li>
+<li>На копии <code>events_copy</code> из задачи 2 выполните <code>VACUUM</code> и убедитесь, что
+размер не изменился. Затем вставьте столько же строк и покажите, что файл
+всё ещё не вырос.</li>
+<li>Сравните <code>VACUUM</code> и <code>VACUUM FULL</code> на одной таблице по трём числам:
+размер до, размер после, число строк. Сначала удалите каждую вторую
+строку, затем повторите опыт, удалив последнюю половину строк,
+и объясните, почему обычный <code>VACUUM</code> во втором случае повёл себя иначе.</li>
+<li>Сломайте статистику массовой вставкой и покажите разбором, что оценка
+разошлась с фактом. Почините её и покажите, что способ доступа сменился.</li>
+<li>Постройте таблицу с индексом и добейтесь <code>Heap Fetches: 0</code>. Затем
+обновите десятую часть строк и покажите, что они вернулись.</li>
+<li>Посчитайте для копии <code>events_burst</code> из раздела <a class="xref" href="#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a> порог срабатывания
+автоочистки по её настоящему числу строк. Контроль: у <code>events_burst</code>
+в <code>reltuples</code> — 17 016.</li>
+<li>Задайте копии <code>events_copy</code> из задачи 2 свою долю срабатывания
+и убедитесь, что она записалась в <code>reloptions</code>. Как её потом сбросить?</li>
+<li>Объясните руководителю платформы из тикета, почему все три его
+наблюдения — одна и та же причина; связку покажите на таблице
+<code>visib_probe</code> из задачи 6.</li>
+<li>Задайте таблице параметр <code>vacuum_truncate = off</code>, опустошите последнюю
+половину её файла и покажите, что <code>VACUUM</code> файл не укоротил. Затем
+выключите одноимённую настройку в своём сеансе, а параметр таблицы
+включите и покажите, что теперь хвост отрезан.</li>
+</ol>
+<h2 id="8213-коротко">8.2.13 Коротко</h2>
+<ul>
+<li><code>UPDATE</code> пишет новую версию строки по новому <code>ctid</code>, а мёртвая версия
+остаётся в файле и после <code>ROLLBACK</code> (разделы <a class="xref" href="#821-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%B5%D1%82%D1%81%D1%8F-%D0%BD%D0%B0-%D0%BC%D0%B5%D1%81%D1%82%D0%B5">8.2.1</a> и <a class="xref" href="#822-%D0%BE%D1%82%D0%BC%D0%B5%D0%BD%D1%91%D0%BD%D0%BD%D0%B0%D1%8F-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8F-%D1%80%D0%B0%D0%B7%D0%B4%D1%83%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D0%B0%D0%BA-%D0%B6%D0%B5-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D0%BF%D0%B5%D1%88%D0%BD%D0%B0%D1%8F">8.2.2</a>).</li>
+<li><code>DELETE</code> лишь помечает версию ненужной, а <code>VACUUM</code> отдаёт место таблице,
+а не диску: файл укорачивается, только если опустел его хвост (разделы
+<a class="xref" href="#823-delete-%D0%BD%D0%B5-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE">8.2.3</a> и <a class="xref" href="#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>).</li>
+<li>Обновление без индексированных колонок, чья версия поместилась на свою
+страницу, — HOT: индексы не трогает; место под него оставляет <code>fillfactor</code>
+(раздел <a class="xref" href="#824-vacuum-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%89%D0%B0%D0%B5%D1%82-%D0%BC%D0%B5%D1%81%D1%82%D0%BE-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-%D0%B0-%D0%BD%D0%B5-%D0%B4%D0%B8%D1%81%D0%BA%D1%83">8.2.4</a>).</li>
+<li><code>VACUUM FULL</code> переписывает таблицу по данным, но держит исключительную
+блокировку — это работа для окна обслуживания (раздел <a class="xref" href="#825-vacuum-full-%D1%84%D0%B0%D0%B9%D0%BB-%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D1%83%D0%BC%D0%B5%D0%BD%D1%8C%D1%88%D0%B0%D0%B5%D1%82%D1%81%D1%8F">8.2.5</a>).</li>
+<li>После массовой загрузки выполняют <code>ANALYZE</code>: иначе планировщик берёт доли
+значений из прежней статистики (раздел <a class="xref" href="#826-analyze-%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D0%B8%D1%81%D1%82%D0%B8%D0%BA%D0%B0-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA%D0%B0">8.2.6</a>).</li>
+<li>Очистка заполняет карту видимости, и <code>Index Only Scan</code> перестаёт ходить
+в таблицу (<code>Heap Fetches</code> обнуляется); всякая запись портит карту (раздел
+<a class="xref" href="#827-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%B0-%D0%BE%D1%87%D0%B8%D1%81%D1%82%D0%BA%D0%B8-%D0%B2%D0%B8%D0%B4%D0%B8%D0%BC%D0%B0%D1%8F-%D0%B2-%D0%BF%D0%BB%D0%B0%D0%BD%D0%B5">8.2.7</a>).</li>
+<li>Автоочистка приходит, когда мёртвых версий больше, чем порог плюс доля
+от числа строк, а <code>VACUUM</code> внутри транзакционного блока отвечает <code>25001</code>
+(разделы <a class="xref" href="#828-%D0%BA%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE-%D0%B7%D0%B0-%D0%B2%D0%B0%D1%81">8.2.8</a> и <a class="xref" href="#829-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.2.9</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Одно место, где очистка бессильна, глава назвала: <strong>старые версии остаются,
+пока жива транзакция, которой они ещё видны</strong>. Такая транзакция может висеть
+часами, и снаружи это выглядит как необъяснимо растущая таблица. Следующий
+узел — <strong>8.3 Диагностика: pg_stat_activity и зависшие сессии</strong> — учит находить
+её и решать, что с ней делать.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="8.1-explain-analyze.html">← 8.1 Глубокий разбор плана</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/8.2.html">Решения задач</a> <a class="next" href="8.3-diagnostics.html">8.3 Диагностика →</a></nav>
+</body>
+</html>

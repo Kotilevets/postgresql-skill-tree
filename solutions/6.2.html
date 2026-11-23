@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 6.2 «JSONB, массивы и UNNEST» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/6-data/6.2-jsonb-arrays.html">← Глава 6.2 JSONB, массивы и UNNEST</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-62-jsonb-массивы-и-unnest">Решения к узлу 6.2 «JSONB, массивы и UNNEST»</h1>
+<p>Глава 6.2 базу не меняет: решайте на той же базе, на которой выполняли её
+примеры. Все запросы идут по исходным таблицам «Меридиана».</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#629-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.2.9</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: найдёт 2 строки, и в обеих массив длиннее фрагмента и идёт в другом
+порядке: <code>[3204, 3206, 3208, 3212]</code>.</p>
+<pre><code class="language-sql">SELECT telemetry_id, metrics -&gt; 'motors_rpm' AS motors
+FROM drone_telemetry
+WHERE metrics @&gt; '{"motors_rpm": [3212, 3204]}'
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+--------------------------+
+| telemetry_id |          motors          |
++--------------+--------------------------+
+|            1 | [3204, 3206, 3208, 3212] |
+|          401 | [3204, 3206, 3208, 3212] |
++--------------+--------------------------+</code></pre>
+<p>Для массива внутри документа <code>@&gt;</code> спрашивает не «равен ли», а «есть ли
+в нём каждый элемент фрагмента». Порядок элементов и лишние элементы
+на ответ не влияют: в найденных замерах обороты идут по возрастанию, и их
+четыре. Равенство массивов проверяет обычное сравнение документов, а не
+вхождение. Перечитать: раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: элементы массива в документе считают с нуля, поэтому у последнего
+из четырёх моторов номер на единицу меньше, а такого номера, как в запросе,
+нет вовсе; последний элемент без знания длины берут отрицательным номером.</p>
+<pre><code class="language-sql">SELECT telemetry_id, metrics -&gt; 'motors_rpm' -&gt; 4 AS motor_4
+FROM drone_telemetry
+WHERE telemetry_id IN (1, 2, 3)
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+---------+
+| telemetry_id | motor_4 |
++--------------+---------+
+|            1 |         |
+|            2 |         |
+|            3 |         |
++--------------+---------+</code></pre>
+<p>Обращение за границу массива в документе — не ошибка, а <code>NULL</code>, как
+и обращение к полю, которого нет: сервер промолчал. Номера с единицы — это
+массивы PostgreSQL из раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>, а не массивы внутри <code>jsonb</code>. Отрицательный
+номер отсчитывает с конца, и <code>-1</code> — последний элемент при любой длине.</p>
+<pre><code class="language-sql">SELECT telemetry_id, metrics -&gt; 'motors_rpm' -&gt; -1 AS motor_last
+FROM drone_telemetry
+WHERE telemetry_id IN (1, 2, 3)
+ORDER BY telemetry_id;</code></pre>
+<pre><code class="language-text">+--------------+------------+
+| telemetry_id | motor_last |
++--------------+------------+
+|            1 | 3212       |
+|            2 | 3213       |
+|            3 | 3214       |
++--------------+------------+</code></pre>
+<p>Перечитать: раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#622-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B2%D0%B5-%D1%81%D1%82%D1%80%D0%B5%D0%BB%D0%BA%D0%B8-%D0%B8-%D0%BE%D0%BD%D0%B8-%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5">6.2.2</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>count</code> от выражения считает только непустые значения; обе колонки
+дают 1996 — столько, сколько ключей <code>app_version</code> в карте раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>.</p>
+<pre><code class="language-sql">SELECT count(*)                         AS total,
+       count(payload -&gt;&gt; 'app_version') AS by_text,
+       count(payload -&gt;  'app_version') AS by_jsonb
+FROM events;</code></pre>
+<pre><code class="language-text">+-------+---------+----------+
+| total | by_text | by_jsonb |
++-------+---------+----------+
+|  2216 |    1996 |     1996 |
++-------+---------+----------+</code></pre>
+<p>У события без ключа обе стрелки отдают <code>NULL</code>, и <code>count</code> такую строку
+пропускает — это правило узла <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>: пустота в агрегате не участвует.
+Разошлись бы колонки на ключе со значением <code>null</code> внутри документа: <code>-&gt;</code>
+отдаёт документ <code>null</code>, он не пуст и попал бы в счёт, а <code>-&gt;&gt;</code> — обычный
+<code>NULL</code> (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3</a>). Таких документов нет: карта видит у всех
+<code>app_version</code> тип <code>string</code>. Перечитать: узел <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>, раздел <a class="xref" href="../book/1-core/1.4-aggregates.html#141-count-%D1%81%D0%BA%D0%BE%D0%BB%D1%8C%D0%BA%D0%BE-%D1%81%D1%82%D1%80%D0%BE%D0%BA">1.4.1</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: каждый из четырёх ключей стоит во всех 12 000 записях: состав
+телеметрии фиксирован, а у событий зависит от версии и типа события.</p>
+<p>Карта строится тем же запросом, что в разделе <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>: <code>jsonb_object_keys</code>
+в <code>FROM</code> разворачивает каждый документ в строки-ключи, <code>jsonb_typeof</code> даёт
+тип из мира JSON, <code>count(*)</code> — в скольких записях ключ есть.</p>
+<pre><code class="language-sql">SELECT k AS key,
+       jsonb_typeof(t.metrics -&gt; k) AS json_type,
+       count(*) AS rows_with_key
+FROM drone_telemetry AS t CROSS JOIN jsonb_object_keys(t.metrics) AS k
+GROUP BY k, jsonb_typeof(t.metrics -&gt; k)
+ORDER BY rows_with_key DESC, key;</code></pre>
+<pre><code class="language-text">+------------+-----------+---------------+
+|    key     | json_type | rows_with_key |
++------------+-----------+---------------+
+| gps_fix    | boolean   |         12000 |
+| motors_rpm | array     |         12000 |
+| temp_c     | number    |         12000 |
+| wind_ms    | number    |         12000 |
++------------+-----------+---------------+</code></pre>
+<p>Принципиальная разница с картой <code>events.payload</code> из главы — в полноте.
+У телеметрии все четыре ключа есть во всех 12 000 записях: состав документа
+фиксирован, и это, по сути, таблица, записанная документом. У событий ключ
+<code>app_version</code> встречается в 1996 записях из 2216, а <code>order_id</code> — только в 387,
+и все они покупки: состав документа зависит и от версии приложения, и от типа
+события, и любой запрос к нему обязан считаться с отсутствием поля. Вторая
+разница — в типах: у телеметрии есть <code>boolean</code> и <code>array</code>, у событий только
+<code>string</code> и <code>number</code>.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: по числу — 1866, через <code>-&gt;&gt;</code> — 1999; лишние 133 записи — со значением
+«8.0», которое по алфавиту больше <code>'8'</code>.</p>
+<p>Правильно — фильтр <code>jsonpath</code>, сравнение идёт внутри документа, где сервер
+знает, что <code>wind_ms</code> — число. Через <code>-&gt;&gt;</code> сравниваются строки. Числа
+в этой колонке лежат в узком диапазоне, поэтому алфавитный порядок почти
+совпадает с числовым и разница не бросается в глаза — 133 записи из 12 000.</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM drone_telemetry
+        WHERE metrics @? '$.wind_ms ? (@ &gt; 8)')  AS by_number,
+       (SELECT count(*) FROM drone_telemetry
+        WHERE metrics -&gt;&gt; 'wind_ms' &gt; '8')       AS by_text,
+       (SELECT count(*) FROM drone_telemetry)    AS total;</code></pre>
+<pre><code class="language-text">+-----------+---------+-------+
+| by_number | by_text | total |
++-----------+---------+-------+
+|      1866 |    1999 | 12000 |
++-----------+---------+-------+</code></pre>
+<p>Откуда лишние записи — видно, если отобрать те, что прошли текстовый
+фильтр и не прошли числовой, и сгруппировать их по значению:</p>
+<pre><code class="language-sql">SELECT metrics -&gt;&gt; 'wind_ms' AS wind_text, count(*) AS records
+FROM drone_telemetry
+WHERE metrics -&gt;&gt; 'wind_ms' &gt; '8'
+  AND NOT metrics @? '$.wind_ms ? (@ &gt; 8)'
+GROUP BY metrics -&gt;&gt; 'wind_ms'
+ORDER BY wind_text;</code></pre>
+<pre><code class="language-text">+-----------+---------+
+| wind_text | records |
++-----------+---------+
+| 8.0       |     133 |
++-----------+---------+</code></pre>
+<p>Строка <code>'8.0'</code> длиннее строки <code>'8'</code> при равном начале, поэтому по алфавиту
+она «больше»; число 8.0 больше 8 не является. Разница мала только потому,
+что в данных нет значений от 10 и выше: строка <code>'10.5'</code> при текстовом
+сравнении оказалась бы <strong>меньше</strong> <code>'8'</code>, и ошибка стала бы двусторонней.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: у «Профессиональные импланты» — 4, у остальных пяти категорий по 3;
+число элементов без <code>count</code> дала <code>cardinality</code>.</p>
+<p>Массив названий собирает <code>array_agg</code> с <code>ORDER BY</code> внутри, как в разделе
+<a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>. Число элементов без <code>count</code> даёт <code>cardinality</code>, но <code>array_length</code>
+вернул бы здесь ровно то же самое: расходятся эти две функции только
+на пустом массиве <code>{}</code>, а <code>array_agg</code> пустого массива не строит никогда —
+в группе всегда есть хотя бы одна строка.</p>
+<p>Ловушка задачи не в выборе функции, а в соединении. При <code>LEFT JOIN</code>
+категория без модулей не исчезла бы, а получила бы массив <code>{NULL}</code>
+длиной 1 и выглядела бы категорией с одним модулем. Поэтому соединение
+здесь внутреннее. Если такие категории в отчёте нужны, из массива убирают
+<code>NULL</code>: <code>array_remove(array_agg(m.title), NULL)</code> оставит для них пустой
+массив <code>{}</code> — и вот на нём разница уже появляется, <code>cardinality</code> вернёт
+<code>0</code>, а <code>array_length</code> — <code>NULL</code>.</p>
+<pre><code class="language-sql">WITH cat AS (
+    SELECT c.name AS category,
+           array_agg(m.title ORDER BY m.title) AS titles
+    FROM neuromodules AS m
+    JOIN module_categories AS c ON c.category_id = m.category_id
+    GROUP BY c.name
+)
+SELECT category, cardinality(titles) AS modules, titles
+FROM cat
+WHERE cardinality(titles) &gt; 2
+ORDER BY category;</code></pre>
+<pre><code class="language-text">+---------------------------+---------+-------------------------------------------------------------------------------+
+|         category          | modules |                                    titles                                     |
++---------------------------+---------+-------------------------------------------------------------------------------+
+| Аккумуляторы              |       3 | {Ячейка-А12,"Ячейка-А24 Долгая","Ячейка-А48 Экстрим"}                         |
+| Базовые импланты          |       3 | {"Синапс-3 Базовый","Синапс-4 Базовый","Синапс-4 Лайт"}                       |
+| Зрение                    |       3 | {"Оптик-2 Ночной","Оптик-3 Спектр","Оптик-4 Телескоп"}                        |
+| Медицинские импланты      |       3 | {"Виталис-2 Кардио","Виталис-3 Нейро","Виталис-4 Реаби"}                      |
+| Профессиональные импланты |       4 | {"Кортекс-5 Про","Кортекс-5 Ультра","Кортекс-6 Аналитик","Кортекс-6 Инженер"} |
+| Тактильные модули         |       3 | {"Тактус-1 Перчатка","Тактус-2 Полный контур","Тактус-3 Хирург"}              |
++---------------------------+---------+-------------------------------------------------------------------------------+</code></pre>
+<p>Названия с пробелом PostgreSQL печатает в массиве в кавычках, без пробела —
+без кавычек; это представление, а не разные данные.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у «support_ticket» — 100,0, у «catalog_view» — 15,6; действия воронки
+покупки версию передают всегда.</p>
+<p>Отсутствие ключа проверяет оператор <code>?</code> из раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6</a> с отрицанием:
+<code>NOT payload ? 'app_version'</code>. Считать по типам удобно тем же приёмом,
+что отчёт о полноте в главе, — <code>sum(CASE ...)</code> рядом с <code>count(*)</code>; доля —
+их частное. Проверять именно ключ, а не <code>payload -&gt;&gt; 'app_version' IS NULL</code>,
+надёжнее: второе условие сработало бы и на ключ со значением <code>null</code>.</p>
+<pre><code class="language-sql">SELECT event_type,
+       count(*) AS events_total,
+       sum(CASE WHEN NOT payload ? 'app_version' THEN 1 ELSE 0 END) AS no_version,
+       round(100.0 * sum(CASE WHEN NOT payload ? 'app_version' THEN 1 ELSE 0 END)
+             / count(*), 1) AS no_version_pct
+FROM events
+GROUP BY event_type
+ORDER BY no_version_pct DESC, event_type;</code></pre>
+<pre><code class="language-text">+----------------+--------------+------------+----------------+
+|   event_type   | events_total | no_version | no_version_pct |
++----------------+--------------+------------+----------------+
+| support_ticket |           74 |         74 |          100.0 |
+| module_view    |          339 |         73 |           21.5 |
+| catalog_view   |          467 |         73 |           15.6 |
+| add_to_cart    |          209 |          0 |            0.0 |
+| checkout_start |          442 |          0 |            0.0 |
+| purchase       |          394 |          0 |            0.0 |
+| signup         |          291 |          0 |            0.0 |
++----------------+--------------+------------+----------------+</code></pre>
+<p>Картина та же, что в главе, но с другой стороны: обращения в поддержку
+версию не передают никогда, просмотры — в каждом пятом-шестом случае,
+а действия воронки покупки передают всегда.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: у <code>purchase</code> — <code>order_id</code> и 387; больше 99 через <code>-&gt;&gt;</code> — 0 событий,
+на языке путей — 302; сторож — <code>max</code> по тексту: 99 при 439 по числу.</p>
+<p>Карта ключей из раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>, суженная до чисел, — без <code>latency_ms</code>
+из инцидента:</p>
+<pre><code class="language-sql">SELECT k AS key,
+       e.event_type,
+       count(*) AS events
+FROM events AS e CROSS JOIN jsonb_object_keys(e.payload) AS k
+WHERE jsonb_typeof(e.payload -&gt; k) = 'number'
+  AND k &lt;&gt; 'latency_ms'
+GROUP BY k, e.event_type
+ORDER BY key, e.event_type;</code></pre>
+<pre><code class="language-text">+----------+------------+--------+
+|   key    | event_type | events |
++----------+------------+--------+
+| order_id | purchase   |    387 |
++----------+------------+--------+</code></pre>
+<p>Второе числовое поле — номер заказа у покупок. Оба условия и сторож — в одном
+запросе:</p>
+<pre><code class="language-sql">SELECT count(*)                                                           AS total,
+       sum(CASE WHEN payload -&gt;&gt; 'order_id' &gt; '99'       THEN 1 ELSE 0 END) AS by_text,
+       sum(CASE WHEN payload @? '$.order_id ? (@ &gt; 99)' THEN 1 ELSE 0 END) AS by_number,
+       max(payload -&gt;&gt; 'order_id')                                        AS max_text,
+       max((payload -&gt;&gt; 'order_id')::int)                                 AS max_num
+FROM events
+WHERE event_type = 'purchase';</code></pre>
+<pre><code class="language-text">+-------+---------+-----------+----------+---------+
+| total | by_text | by_number | max_text | max_num |
++-------+---------+-----------+----------+---------+
+|   394 |       0 |       302 | 99       |     439 |
++-------+---------+-----------+----------+---------+</code></pre>
+<p>Болезнь та же, а вид другой: в инциденте текстовое сравнение отобрало почти
+всё, здесь — ничего: по алфавиту <code>'99'</code> больше всех трёхзначных номеров покупок.
+Каким выйдет неверный ответ, зависит от порога, и по самому числу ошибку
+не узнать. Сторожу правильный ответ не нужен: наибольшее значение по тексту
+меньше наибольшего по числу, а у чисел так не бывает (проверка <code>min</code> и <code>max</code>
+из раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>). Его ставят рядом с отчётом на каждое поле, которое
+фильтруют через <code>-&gt;&gt;</code>, а сам фильтр переводят на язык путей. Приведение <code>::int</code>
+в стороже безопасно: по карте <code>order_id</code> всегда число.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: строка <code>NM-7004</code> пуста — такой ячейки в каталоге нет; фильтр каталога
+по тому же перечню вернул 4 строки и молча её потерял.</p>
+<p>Заявка — это перечень, а не таблица: в базе её нет, и строки брать неоткуда.
+Массив из раздела <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a> и есть «перечень одним значением», а <code>unnest</code>
+превращает его обратно в строки — их уже можно соединить с каталогом.
+Соединение левое, и ведущая сторона — заявка: строку без пары терять нельзя,
+именно такие строки закупке и нужны.</p>
+<pre><code class="language-sql">SELECT req.article,
+       m.title,
+       m.stock_qty
+FROM unnest(ARRAY['NM-2003','NM-4003','NM-6003','NM-7004','NM-9002']) AS req(article)
+LEFT JOIN neuromodules AS m ON m.article = req.article
+ORDER BY req.article;</code></pre>
+<pre><code class="language-text">+---------+-------------------------+-----------+
+| article |          title          | stock_qty |
++---------+-------------------------+-----------+
+| NM-2003 | Кортекс-6 Инженер       |         0 |
+| NM-4003 | Оптик-4 Телескоп        |         4 |
+| NM-6003 | Тактус-3 Хирург         |         3 |
+| NM-7004 |                         |           |
+| NM-9002 | Крепление КР-5 Височное |       415 |
++---------+-------------------------+-----------+</code></pre>
+<p>Четыре позиции нашлись, пятая пуста: ячейки <code>NM-7004</code> в каталоге нет. Ради
+этой строки отчёт и строился — остальные закупка и так знает.</p>
+<p>Где обычно ошибаются: берут привычный фильтр по каталогу.</p>
+<pre><code class="language-sql">SELECT article, title, stock_qty
+FROM neuromodules
+WHERE article = ANY(ARRAY['NM-2003','NM-4003','NM-6003','NM-7004','NM-9002'])
+ORDER BY article;</code></pre>
+<pre><code class="language-text">+---------+-------------------------+-----------+
+| article |          title          | stock_qty |
++---------+-------------------------+-----------+
+| NM-2003 | Кортекс-6 Инженер       |         0 |
+| NM-4003 | Оптик-4 Телескоп        |         4 |
+| NM-6003 | Тактус-3 Хирург         |         3 |
+| NM-9002 | Крепление КР-5 Височное |       415 |
++---------+-------------------------+-----------+</code></pre>
+<p>Ошибки нет, отчёт выглядит целым — и в нём четыре строки вместо пяти.
+<code>= ANY</code> и <code>IN</code> здесь равнозначны, дело не в операторе: фильтр умеет только
+выбрасывать строки каталога, а строку, которой в каталоге нет, он не создаст.
+Ведущей стороной обязана быть заявка, а в строки её превращает <code>unnest</code>:
+списку в <code>WHERE</code> соединяться не с чем. Проверка та же, что в разделе
+<a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#628-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.2.8</a>, — сравнить число строк в ответе с числом позиций в заявке.</p>
+<p>Вторая мелочь того же рода — сортировка. <code>ORDER BY m.article</code> увёл бы
+недостающую позицию в конец отчёта: колонки каталога у неё пусты, а <code>NULL</code>
+при возрастании идёт последним. Сортировка по колонке заявки ставит
+недостающую позицию на её место среди артикулов заявки, а не в хвост отчёта.
+С порядком самого перечня это совпало лишь потому, что закупка прислала
+артикулы по возрастанию: <code>ORDER BY</code> упорядочивает по значению, а не по месту
+в массиве.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: у <code>mobile</code> — 253, у <code>neurolink</code> — 252, а <code>max</code> по тексту — 99 у всех
+трёх: текст сравнивается по алфавиту.</p>
+<p>Устройство — текст, его вынимают <code>-&gt;&gt;</code> и по нему группируют. Задержку для
+<code>avg</code> и первого <code>max</code> вынимают и приводят к числу, как в разделе <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>; второй
+<code>max</code> берёт текст <code>-&gt;&gt;</code> как есть, без приведения.</p>
+<pre><code class="language-sql">SELECT payload -&gt;&gt; 'device' AS device,
+       count(*) AS events,
+       round(avg((payload -&gt;&gt; 'latency_ms')::int), 1) AS avg_ms,
+       max((payload -&gt;&gt; 'latency_ms')::int)          AS max_ms,
+       max(payload -&gt;&gt; 'latency_ms')                 AS max_text
+FROM events
+GROUP BY payload -&gt;&gt; 'device'
+ORDER BY avg_ms DESC, device;</code></pre>
+<pre><code class="language-text">+-----------+--------+--------+--------+----------+
+|  device   | events | avg_ms | max_ms | max_text |
++-----------+--------+--------+--------+----------+
+| mobile    |    689 |  132.9 |    253 | 99       |
+| neurolink |    826 |  130.8 |    252 | 99       |
+| terminal  |    701 |  128.9 |    254 | 99       |
++-----------+--------+--------+--------+----------+</code></pre>
+<p>Средняя задержка у всех трёх устройств около 130 миллисекунд, наибольшая —
+252–254. А <code>max</code> по тексту у всех трёх — <code>99</code>: строки сравниваются
+по алфавиту, и <code>'99'</code> больше любой строки, которая начинается с <code>1</code> или <code>2</code>.
+Это тот же сбой, что в инциденте из тикета, только в другой функции: <code>max</code>,
+<code>min</code> и <code>ORDER BY</code> по тексту из <code>-&gt;&gt;</code> молча дают алфавитный порядок вместо
+числового. В разделе <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a> он же показал минимум 100 при максимуме 99.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/6-data/6.2-jsonb-arrays.html">← Глава 6.2 JSONB, массивы и UNNEST</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

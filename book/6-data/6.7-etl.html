@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.7 Конвейер ETL: от журнала событий до витрины — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="6.6-partitioning.html">← 6.6 Секционирование таблиц</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.7.html">Решения задач</a> <a class="next" href="../7-dev/7.1-fixtures.html">7.1 Фикстуры, сброс стенда и проверки ссылочной целостности →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2252">Тикет MER-2252</a></li>
+<li><a href="#671-%D1%81%D1%8B%D1%80%D1%8C%D1%91-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D1%81-%D0%BF%D0%BB%D0%B0%D0%B2%D0%B0%D1%8E%D1%89%D0%B8%D0%BC-%D1%81%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BE%D0%BC-%D0%BF%D0%BE%D0%BB%D0%B5%D0%B9">6.7.1 Сырьё: журнал с плавающим составом полей</a></li>
+<li><a href="#672-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C-%D0%BA%D0%B0%D1%87%D0%B5%D1%81%D1%82%D0%B2%D0%B0-%D0%B4%D0%BE-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.7.2 Контроль качества до загрузки</a></li>
+<li><a href="#673-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D0%B8-%D1%80%D0%B0%D1%81%D0%BA%D0%BB%D0%B0%D0%B4%D0%BA%D0%B0">6.7.3 Приёмник и раскладка</a></li>
+<li><a href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4 Отбраковка: годное отдельно, негодное отдельно</a></li>
+<li><a href="#675-%D0%B4%D0%B5%D0%B4%D1%83%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%B0">6.7.5 Дедупликация потока</a></li>
+<li><a href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6 Идемпотентная дозагрузка</a></li>
+<li><a href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7 Приёмник с секциями и сверка</a></li>
+<li><a href="#678-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82">6.7.8 Витрина-документ</a></li>
+<li><a href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9 Полный цикл</a></li>
+<li><a href="#6710-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.7.10 Разбор ошибок</a></li>
+<li><a href="#6711-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.7.11 Проверьте себя</a></li>
+<li><a href="#6712-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">6.7.12 Задачи</a></li>
+<li><a href="#6713-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">6.7.13 Коротко</a></li>
+<li><a href="#%D0%B2%D0%B5%D1%85%D0%B0-data-%D0%B8%D0%BD%D0%B6%D0%B5%D0%BD%D0%B5%D1%80">Веха: Data-инженер</a></li>
+</ol>
+</details>
+<main>
+<h1 id="67-конвейер-etl-от-журнала-событий-до-витрины">6.7 Конвейер ETL: от журнала событий до витрины</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 6 · Инженерия данных → <strong>6.7</strong> · веха «Data-инженер»<br>
+<strong>Требует:</strong> <a href="6.6-partitioning.html">6.6</a>, <a href="6.5-batch-load.html">6.5</a><br>
+<strong>Справки на месте:</strong> DISTINCT ON (узел <a class="xref" href="../5-bi/5.2-ranks.html">5.2</a>);
+рекомендательный замок (узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a>)<br>
+<strong>Открывает:</strong> —<br>
+<strong>Навыки узла:</strong> конвейер сырьё → стейджинг → хранилище → витрина ·
+контроль качества до загрузки · отбраковка · дедупликация пачки ·
+идемпотентная дозагрузка · приёмник с секциями и ключом ·
+сборка документов · сверка ступеней и строк · отметка «загружено по» ·
+поток исправлений по окну · цикл одной транзакцией под замком</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2252">Тикет MER-2252</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2252
+ОТ:         Руководитель платформы
+КОМУ:       Инженер данных
+ПРИОРИТЕТ:  высокий
+
+Мобильное приложение шлёт события в журнал как документы,
+и у документов плавающий состав полей: у части событий
+нет версии приложения. Аналитики отказываются работать
+с сырым журналом.
+
+Нужен конвейер: разложить документы по колонкам, негодное —
+в отдельную таблицу с причиной, годное — в приёмник, поверх
+приёмника — витрины. И чтобы повторный запуск конвейера
+не удваивал данные.
+
+Отдельное требование от меня лично: после каждой загрузки —
+доказательство, что числа сходятся на всех ступенях.</code></pre>
+<p>Это веха роли «Data-инженер», и узел собирает воедино почти всё, что было в
+части. Это документы из узла <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>, пакетная загрузка из узла <a class="xref" href="6.5-batch-load.html">6.5</a>, секции из узла
+<a class="xref" href="6.6-partitioning.html">6.6</a>, а с ними представления и матпредставления из узла <a class="xref" href="../3-write/3.5-views.html">3.5</a> и транзакции из узла
+<a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>. Нового синтаксиса здесь почти не будет — только шесть функций:
+<code>pg_input_is_valid</code> и <code>pg_input_error_info</code> проверяют значение до приведения,
+<code>jsonb_build_object</code>, <code>jsonb_agg</code> и <code>jsonb_object_agg</code> собирают документ, а
+шестая берёт рекомендательный замок, чтобы два цикла не шли разом (<a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>).
+Главное, что появится, — <strong>конвейер</strong>: устройство, в котором данные проходят от
+сырья до витрины, на каждом шве их можно пересчитать, а цикл загрузки
+фиксируется или откатывается целиком.</p>
+<p>Каким конвейер станет к разделу <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>, показывает рисунок 1. Журнал <code>events</code>
+выгружают в стейджинг <code>stg_events</code> окном от отметки «загружено по», и после
+дедупликации остаётся пачка <code>stg_events_last</code>. Пачку берут и раскладка
+<code>events_flat</code>, и отбраковка с двумя потоками — годных <code>events_clean</code> и отказов
+<code>events_rejects</code>. Годные ложатся в хранилище <code>dwh_events</code>, а над ним стоит
+витрина <code>device_showcase_mv</code>. Между ступенями пять швов: на каждом число строк
+слева обязано равняться числу справа, а на шве хранилища совпадают и сами
+строки.</p>
+<figure><a href="../img/etl-pipeline.svg"><img src="../img/etl-pipeline.svg" alt="Конвейер сверху вниз: журнал, стейджинг, пачка после дедупликации, из неё раскладка и два потока, годные и отказы, затем хранилище и витрина; на стрелках — пять пронумерованных швов"></a><figcaption>Рисунок 1. Конвейер узла и пять швов: на каждом сверяют число строк, на шве хранилища — и сами строки.</figcaption></figure>
+<h2 id="671-сырьё-журнал-с-плавающим-составом-полей">6.7.1 Сырьё: журнал с плавающим составом полей</h2>
+<p>Посмотрим на проблему аналитиков глазами. Возьмём события вокруг номера 144:</p>
+<pre><code class="language-sql">SELECT event_id, payload
+FROM events
+WHERE event_id BETWEEN 142 AND 146
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+----------+--------------------------------------------------------------------+
+| event_id |                              payload                               |
++----------+--------------------------------------------------------------------+
+|      142 | {"device": "neurolink", "latency_ms": 184, "app_version": "3.4.1"} |
+|      143 | {"device": "neurolink", "latency_ms": 184, "app_version": "3.4.1"} |
+|      144 | {"device": "mobile", "latency_ms": 76}                             |
+|      145 | {"device": "terminal", "latency_ms": 117}                          |
+|      146 | {"device": "neurolink", "latency_ms": 158}                         |
++----------+--------------------------------------------------------------------+</code></pre>
+<p>На событии 144 из документов пропадает <code>app_version</code>: одна из сборок приложения
+перестала слать это поле. Классическая жизнь журнала.</p>
+<p>Первое, что делает инженер данных с незнакомым потоком, — перепись ключей:</p>
+<pre><code class="language-sql">SELECT k.key, count(*) AS docs
+FROM events AS e
+CROSS JOIN LATERAL jsonb_object_keys(e.payload) AS k(key)
+GROUP BY k.key
+ORDER BY docs DESC, k.key;</code></pre>
+<pre><code class="language-text">+-------------+------+
+|     key     | docs |
++-------------+------+
+| device      | 2216 |
+| latency_ms  | 2216 |
+| app_version | 1996 |
+| order_id    |  387 |
++-------------+------+</code></pre>
+<p>Картина полная: <code>device</code> и <code>latency_ms</code> есть везде, <code>app_version</code> — у 1996
+документов из 2216, а <code>order_id</code> — только у покупок, и то не у всех: номер
+заказа несут 387 событий <code>purchase</code> из 394. Отчётам аналитиков из тикета
+нужны устройство, задержка и версия; под них и проектируем приёмник —
+колоночную таблицу для документов.</p>
+<h2 id="672-контроль-качества-до-загрузки">6.7.2 Контроль качества до загрузки</h2>
+<p>Прежде чем грузить, считают дефекты. Не после — до: дешевле узнать
+о проблеме на счётчике, чем на упавшей загрузке.</p>
+<pre><code class="language-sql">SELECT count(*) AS docs_total,
+       sum(CASE WHEN NOT e.payload ? 'device'      THEN 1 ELSE 0 END) AS no_device,
+       sum(CASE WHEN NOT e.payload ? 'latency_ms'  THEN 1 ELSE 0 END) AS no_latency,
+       sum(CASE WHEN jsonb_typeof(e.payload -&gt; 'latency_ms') &lt;&gt; 'number'
+                THEN 1 ELSE 0 END)                                    AS latency_not_number,
+       sum(CASE WHEN NOT e.payload ? 'app_version' THEN 1 ELSE 0 END) AS no_app_version
+FROM events AS e;</code></pre>
+<pre><code class="language-text">+------------+-----------+------------+--------------------+----------------+
+| docs_total | no_device | no_latency | latency_not_number | no_app_version |
++------------+-----------+------------+--------------------+----------------+
+|       2216 |         0 |          0 |                  0 |            220 |
++------------+-----------+------------+--------------------+----------------+</code></pre>
+<p>Разберите обе проверки — они про <strong>разные</strong> дефекты. <code>payload ? 'ключ'</code>
+спрашивает, есть ли ключ, а <code>jsonb_typeof(payload -&gt; 'ключ')</code> — какого типа
+значение; для отсутствующего ключа она возвращает <code>NULL</code>, то есть отсутствия не
+ловит. Ключ может быть на месте, а внутри — строка вместо числа; и наоборот.</p>
+<p>Итог переписи такой: битых чисел в журнале нет, а без версии — 220 документов.
+Это не мусор и не старьё: все они пришли с февраля по август 2026 года
+вперемешку с документами, где версия есть: поле потеряла одна сборка
+приложения. Что с ними делать, решает инженер; это решение примем в <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a>.</p>
+<h2 id="673-приёмник-и-раскладка">6.7.3 Приёмник и раскладка</h2>
+<p>Приёмник — обычная таблица, и ни ключей, ни ограничений в ней нет намеренно,
+хотя средства узла <a class="xref" href="../3-write/3.4-constraints.html">3.4</a> у вас есть. Приёмник — посадочная площадка сырья:
+ограничение отвергло бы строку с дефектом, и о нём узнал бы только журнал
+загрузчика, а конвейеру нужно, чтобы дефект лёг в таблицу с причиной отказа.
+Качество здесь проверяют явно — счётчиками из <a class="xref" href="#672-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C-%D0%BA%D0%B0%D1%87%D0%B5%D1%81%D1%82%D0%B2%D0%B0-%D0%B4%D0%BE-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.7.2</a> и отбраковкой из <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a>, —
+а не отказом сервера. Цену необъявленной уникальности покажет <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>, а ключ
+получит только хранилище в <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a> — таблица, которую читают аналитики.</p>
+<pre><code class="language-sql">CREATE TABLE events_flat (
+    event_id    bigint,
+    occurred_at timestamptz,
+    device      text,
+    latency_ms  integer,
+    app_version text
+);
+
+INSERT INTO events_flat (event_id, occurred_at, device, latency_ms, app_version)
+SELECT e.event_id,
+       e.occurred_at,
+       e.payload -&gt;&gt; 'device',
+       (e.payload -&gt;&gt; 'latency_ms')::integer,
+       e.payload -&gt;&gt; 'app_version'
+FROM events AS e;
+
+SELECT event_id, device, latency_ms, app_version
+FROM events_flat
+WHERE event_id BETWEEN 142 AND 146
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">+----------+-----------+------------+-------------+
+| event_id |  device   | latency_ms | app_version |
++----------+-----------+------------+-------------+
+|      142 | neurolink |        184 | 3.4.1       |
+|      143 | neurolink |        184 | 3.4.1       |
+|      144 | mobile    |         76 |             |
+|      145 | terminal  |        117 |             |
+|      146 | neurolink |        158 |             |
++----------+-----------+------------+-------------+</code></pre>
+<p>Документы стали колонками. <code>-&gt;&gt;</code> вынимает текст, <code>::integer</code> делает из него
+число, отсутствующий ключ превращается в <code>NULL</code> — поведение из узла <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>.
+На рисунке 1 раскладка берёт строки из пачки; пачки пока нет, и раскладка
+читает журнал прямо.</p>
+<h2 id="674-отбраковка-годное-отдельно-негодное-отдельно">6.7.4 Отбраковка: годное отдельно, негодное отдельно</h2>
+<p>Требование тикета: негодное — в отдельную таблицу с причиной. Правило
+годности определим так: число задержки корректно <strong>и</strong> версия приложения
+известна. Два потока, два зеркальных условия:</p>
+<pre><code class="language-sql">CREATE TABLE events_clean AS
+SELECT * FROM events_flat WITH NO DATA;
+
+CREATE TABLE events_rejects (
+    event_id      bigint,
+    occurred_at   timestamptz,
+    payload       jsonb,
+    reject_reason text
+);
+
+INSERT INTO events_clean (event_id, occurred_at, device, latency_ms, app_version)
+SELECT e.event_id,
+       e.occurred_at,
+       e.payload -&gt;&gt; 'device',
+       (e.payload -&gt;&gt; 'latency_ms')::integer,
+       e.payload -&gt;&gt; 'app_version'
+FROM events AS e
+WHERE coalesce(jsonb_typeof(e.payload -&gt; 'latency_ms'), 'missing') = 'number'
+  AND e.payload ? 'app_version';
+
+INSERT INTO events_rejects (event_id, occurred_at, payload, reject_reason)
+SELECT e.event_id,
+       e.occurred_at,
+       e.payload,
+       CASE
+           WHEN coalesce(jsonb_typeof(e.payload -&gt; 'latency_ms'), 'missing') &lt;&gt; 'number'
+               THEN 'bad_latency_ms'
+           ELSE 'no_app_version'
+       END
+FROM events AS e
+WHERE NOT (coalesce(jsonb_typeof(e.payload -&gt; 'latency_ms'), 'missing') = 'number'
+           AND e.payload ? 'app_version');</code></pre>
+<p>Правило жёсткое, и выбрано оно под требование аналитиков: их отчёты режут
+поток по версиям, и событие без версии им не пригодится. В другом конвейере
+то же поле разложили бы как <code>NULL</code> и пропустили. Важно, что решение записано
+в правиле, а не спрятано в загрузчике.</p>
+<p>Отказы хранят <strong>сырой документ целиком</strong>, а не разложенные колонки: причина
+отказа может оказаться в том самом поле, которое не разложилось, а если правило
+годности однажды смягчат, отказы догрузят из сохранённых документов.</p>
+<p>Самая важная деталь спрятана в <code>coalesce(..., 'missing')</code>. Без него у документа
+без ключа условие годности вычислилось бы в <code>NULL</code>, а <code>NULL</code> не проходит <strong>ни
+прямой фильтр, ни его отрицание</strong>: строка выпала бы из обоих потоков, и конвейер
+терял бы данные, не сообщая об этом. Это ловушка трёхзначной логики из узла <a class="xref" href="../1-core/1.3-like-null.html">1.3</a>,
+но здесь она стоит не неверного отчёта, а потерянных строк.</p>
+<p>Проверяем, что потерь нет:</p>
+<pre><code class="language-sql">SELECT 'источник events'  AS what, count(*) AS rows_cnt FROM events
+UNION ALL
+SELECT 'годные events_clean',      count(*) FROM events_clean
+UNION ALL
+SELECT 'отказы events_rejects',    count(*) FROM events_rejects
+UNION ALL
+SELECT 'годные + отказы',
+       (SELECT count(*) FROM events_clean) + (SELECT count(*) FROM events_rejects)
+ORDER BY rows_cnt DESC, what;</code></pre>
+<pre><code class="language-text">+-----------------------+----------+
+|         what          | rows_cnt |
++-----------------------+----------+
+| годные + отказы       |     2216 |
+| источник events       |     2216 |
+| годные events_clean   |     1996 |
+| отказы events_rejects |      220 |
++-----------------------+----------+</code></pre>
+<p>1996 + 220 = 2216: ни одна строка не исчезла и не задвоилась, сверка сошлась.</p>
+<p>У правила есть слепое пятно: оно проверяет, что задержка — число JSON, но не что
+это число примет колонка <code>integer</code>. Документ с <code>"latency_ms": 184.5</code> пройдёт
+в годные, и приведение уронит всю вставку с кодом <code>22P02</code>. Громкое падение
+лучше тихого: раскладку можно было поручить <code>JSON_TABLE</code> из узла <a class="xref" href="6.3-lateral-json-table.html">6.3</a>, но её
+умолчание <code>NULL ON ERROR</code> сделало бы негодное число таким же <code>NULL</code>, как
+отсутствующий ключ, и молча положило бы в годные строки пустую задержку.
+Приведение <code>::integer</code> не выдаст за годную строку дефект, которого правило
+не предусмотрело. Спросить ровно то, что нужно, — примет ли тип такой текст —
+позволяет функция <code>pg_input_is_valid</code>. Первый аргумент — проверяемый текст,
+второй — имя типа строкой; приведения функция не выполняет и не падает:</p>
+<pre><code class="language-sql">SELECT pg_input_is_valid('184', 'integer')   AS whole,
+       pg_input_is_valid('184.5', 'integer') AS fraction,
+       pg_input_is_valid(NULL, 'integer')    AS missing;</code></pre>
+<pre><code class="language-text">+-------+----------+---------+
+| whole | fraction | missing |
++-------+----------+---------+
+| t     | f        |         |
++-------+----------+---------+</code></pre>
+<p>На пустоту она отвечает пустотой, как <code>jsonb_typeof</code>, поэтому <code>coalesce</code>
+из правила нужен и ей. Её напарница <code>pg_input_error_info</code> называет причину —
+ту самую ошибку, с которой упало бы приведение, — и её текст годится в колонку
+<code>reject_reason</code>:</p>
+<pre><code class="language-sql">SELECT message, sql_error_code
+FROM pg_input_error_info('184.5', 'integer');</code></pre>
+<pre><code class="language-text">+------------------------------------------------+----------------+
+|                    message                     | sql_error_code |
++------------------------------------------------+----------------+
+| invalid input syntax for type integer: "184.5" | 22P02          |
++------------------------------------------------+----------------+</code></pre>
+<p>Правило, в котором эта проверка стоит вместо <code>jsonb_typeof</code>, на журнале
+«Меридиана» даёт те же 1996 годных строк: все задержки в нём целые.</p>
+<pre><code class="language-sql">SELECT count(*) AS strict_clean
+FROM events AS e
+WHERE coalesce(pg_input_is_valid(e.payload -&gt;&gt; 'latency_ms', 'integer'), false)
+  AND e.payload ? 'app_version';</code></pre>
+<pre><code class="language-text">+--------------+
+| strict_clean |
++--------------+
+|         1996 |
++--------------+</code></pre>
+<p>Разница проявится на первом дробном документе: старое правило пустит его
+в годные и уронит загрузку, новое, записанное в оба потока, отправит его
+в отказы с причиной. Строку JSON <code>"184"</code> новое правило признаёт годной —
+приведение её и правда примет; если в документе обязано стоять именно число,
+обе проверки ставят рядом.</p>
+<h2 id="675-дедупликация-потока">6.7.5 Дедупликация потока</h2>
+<p>До сих пор конвейер читал журнал прямо из <code>events</code>. На деле журнал приходит
+в хранилище выгрузками: загрузчик копирует события в промежуточную таблицу —
+<strong>стейджинг</strong>, — и выгрузки повторяются: оборвалась связь, загрузчик
+перезапустили, ошибку поправили и выгрузили заново. Соберём стейджинг
+<code>stg_events</code> с настоящими дублями. Первая выгрузка взяла журнал целиком, но у
+каждого третьего события записала время на 35 минут позже настоящего; ошибку
+заметили, и вторая выгрузка привезла эти события ещё раз, уже верными. Документ
+лежит в стейджинге целиком, колонкой <code>payload</code>: раскладывают его следующие
+ступени рисунка 1.</p>
+<pre><code class="language-sql">CREATE TABLE stg_events AS
+SELECT event_id, client_id, event_type,
+       CASE WHEN event_id % 3 = 0
+            THEN occurred_at + interval '35 minutes'
+            ELSE occurred_at
+       END AS occurred_at,
+       payload,
+       1 AS batch_no
+FROM events
+UNION ALL
+SELECT event_id, client_id, event_type, occurred_at, payload, 2 AS batch_no
+FROM events
+WHERE event_id % 3 = 0;
+
+SELECT count(*) AS all_rows,
+       count(DISTINCT event_id) AS unique_events,
+       count(*) - count(DISTINCT event_id) AS duplicates
+FROM stg_events;</code></pre>
+<pre><code class="language-text">+----------+---------------+------------+
+| all_rows | unique_events | duplicates |
++----------+---------------+------------+
+|     2954 |          2216 |        738 |
++----------+---------------+------------+</code></pre>
+<p>2954 строки на 2216 событий, 738 дублей. Правило разрешения конфликта: из двух
+версий события побеждает поздняя пачка — она везёт исправление.</p>
+<blockquote>
+<p><strong>Справка на месте: DISTINCT ON.</strong> <code>SELECT DISTINCT ON (ключ) …</code> оставляет
+одну строку на каждое значение колонок в скобках — первую в порядке
+<code>ORDER BY</code>. Поэтому <code>ORDER BY</code> обязан начинаться с тех же колонок, что
+в скобках, иначе сервер откажет с кодом <code>42P10</code>; колонки после них решают,
+какая строка группы уцелеет, а без них уцелевшая строка случайна.
+Подробно — узел <a class="xref" href="../5-bi/5.2-ranks.html">5.2</a> части «Аналитика».</p>
+</blockquote>
+<p>Инструмент — <code>DISTINCT ON</code> по номеру события:</p>
+<pre><code class="language-sql">SELECT DISTINCT ON (event_id)
+       event_id, batch_no, event_type, occurred_at
+FROM stg_events
+ORDER BY event_id, batch_no DESC
+LIMIT 7;</code></pre>
+<pre><code class="language-text">+----------+----------+--------------+------------------------+
+| event_id | batch_no |  event_type  |      occurred_at       |
++----------+----------+--------------+------------------------+
+|        1 |        1 | signup       | 2025-01-14 10:12:00+00 |
+|        2 |        1 | catalog_view | 2025-01-14 13:12:00+00 |
+|        3 |        2 | module_view  | 2025-01-14 16:12:00+00 |
+|        4 |        1 | signup       | 2025-01-22 20:40:00+00 |
+|        5 |        1 | catalog_view | 2025-01-22 23:40:00+00 |
+|        6 |        2 | module_view  | 2025-01-23 02:40:00+00 |
+|        7 |        1 | add_to_cart  | 2025-01-23 05:40:00+00 |
++----------+----------+--------------+------------------------+</code></pre>
+<p>Читается прямо: <code>DISTINCT ON (event_id)</code> оставляет одну строку на событие,
+а <code>ORDER BY event_id, batch_no DESC</code> решает, какую именно — с наибольшим номером
+пачки. У событий 3 и 6 победила вторая пачка, с исправленным временем. У
+остальных дубля не было.
+<code>ORDER BY</code> начинается с колонок из скобок, как требует справка выше, — в
+конвейерах это правило нарушают чаще всего.</p>
+<p>Пачку после дедупликации раскладка будет брать при каждом запуске конвейера,
+поэтому запрос сохраняют представлением из узла <a class="xref" href="../3-write/3.5-views.html">3.5</a>: оно всегда показывает
+стейджинг таким, каким его оставила последняя выгрузка. Заодно проверим, что
+поздняя пачка исправила всё: время каждого события в ней совпадает с журналом.</p>
+<pre><code class="language-sql">CREATE VIEW stg_events_last AS
+SELECT DISTINCT ON (event_id)
+       event_id, client_id, event_type, occurred_at, payload, batch_no
+FROM stg_events
+ORDER BY event_id, batch_no DESC;
+
+SELECT count(*) AS batch_rows,
+       sum(CASE WHEN s.occurred_at = e.occurred_at THEN 0 ELSE 1 END) AS time_differs
+FROM stg_events_last AS s
+JOIN events AS e ON e.event_id = s.event_id;</code></pre>
+<pre><code class="language-text">+------------+--------------+
+| batch_rows | time_differs |
++------------+--------------+
+|       2216 |            0 |
++------------+--------------+</code></pre>
+<p>Ни одного расхождения: после дедупликации в пачке одна версия каждого события,
+и это версия журнала. Только такую пачку и подают в <code>MERGE</code> — об этом следующий
+раздел.</p>
+<h2 id="676-идемпотентная-дозагрузка">6.7.6 Идемпотентная дозагрузка</h2>
+<p>Журнал живой: события продолжают прилетать, и конвейер запускается снова
+и снова. Требование тикета — повторный запуск не должен удваивать данные.</p>
+<h3 id="дозагрузка-по-ключу">Дозагрузка по ключу</h3>
+<p>В узле <a class="xref" href="6.5-batch-load.html">6.5</a> эту задачу решал <code>INSERT ... ON CONFLICT</code>, но он опирается на
+объявленную уникальность, а у приёмника её нет — по решению из <a class="xref" href="#673-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D0%B8-%D1%80%D0%B0%D1%81%D0%BA%D0%BB%D0%B0%D0%B4%D0%BA%D0%B0">6.7.3</a>. Приём,
+которому она не нужна, — <code>NOT EXISTS</code>: грузим только то, чего в приёмнике нет.</p>
+<pre><code class="language-sql">WITH loaded AS (
+    INSERT INTO events_flat (event_id, occurred_at, device, latency_ms, app_version)
+    SELECT e.event_id,
+           e.occurred_at,
+           e.payload -&gt;&gt; 'device',
+           (e.payload -&gt;&gt; 'latency_ms')::integer,
+           e.payload -&gt;&gt; 'app_version'
+    FROM events AS e
+    WHERE NOT EXISTS (SELECT 1
+                      FROM events_flat AS f
+                      WHERE f.event_id = e.event_id)
+    RETURNING event_id
+)
+SELECT count(*) AS inserted_now FROM loaded;</code></pre>
+<pre><code class="language-text">+--------------+
+| inserted_now |
++--------------+
+|            0 |
++--------------+</code></pre>
+<p>Ноль: всё уже загружено, повторный запуск ничего не удвоил. Теперь пусть
+прилетит свежая пачка — и тот же самый запрос:</p>
+<pre><code class="language-sql">INSERT INTO events (client_id, event_type, occurred_at, payload)
+VALUES (7,  'promo_click', '2026-08-27 09:15:00+03',
+        '{"device": "mobile", "latency_ms": 205, "app_version": "4.1.0"}'),
+       (12, 'promo_click', '2026-08-27 09:16:00+03',
+        '{"device": "terminal", "latency_ms": 88}');
+
+WITH loaded AS (
+    INSERT INTO events_flat (event_id, occurred_at, device, latency_ms, app_version)
+    SELECT e.event_id,
+           e.occurred_at,
+           e.payload -&gt;&gt; 'device',
+           (e.payload -&gt;&gt; 'latency_ms')::integer,
+           e.payload -&gt;&gt; 'app_version'
+    FROM events AS e
+    WHERE NOT EXISTS (SELECT 1
+                      FROM events_flat AS f
+                      WHERE f.event_id = e.event_id)
+    RETURNING event_id
+)
+SELECT count(*) AS inserted_now FROM loaded;</code></pre>
+<pre><code class="language-text">+--------------+
+| inserted_now |
++--------------+
+|            2 |
++--------------+</code></pre>
+<p>Догрузились ровно две новые строки. Запрос один и тот же — его можно запускать
+по расписанию, не думая, что уже загружено, — при одном условии: два запуска не
+идут одновременно. Незафиксированных строк чужого запуска <code>NOT EXISTS</code> не видит
+(узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>), и два перекрывшихся запуска вставят одно и то же дважды. Это
+условие держит замок цикла (<a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>), а повтор строки в хранилище не пропустит
+ещё и его ключ (<a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a>).</p>
+<p>Тем же приёмом работает и выгрузка в стейджинг: из журнала берётся то, чего
+в стейджинге ещё нет, а номер пачки — на единицу больше последнего.</p>
+<pre><code class="language-sql">WITH delivered AS (
+    INSERT INTO stg_events (event_id, client_id, event_type, occurred_at,
+                            payload, batch_no)
+    SELECT e.event_id, e.client_id, e.event_type, e.occurred_at, e.payload,
+           (SELECT max(s.batch_no) + 1 FROM stg_events AS s)
+    FROM events AS e
+    WHERE NOT EXISTS (SELECT 1
+                      FROM stg_events AS s
+                      WHERE s.event_id = e.event_id)
+    RETURNING batch_no
+)
+SELECT batch_no, count(*) AS events
+FROM delivered
+GROUP BY batch_no;</code></pre>
+<pre><code class="language-text">+----------+--------+
+| batch_no | events |
++----------+--------+
+|        3 |      2 |
++----------+--------+</code></pre>
+<p>Третья пачка — два свежих <code>promo_click</code>.</p>
+<h3 id="сверка-пачки-merge">Сверка пачки: MERGE</h3>
+<p>Дозагрузка по ключу замечает только новые строки: исправленное в источнике и
+пропавшее из него она не замечает. Сверить приёмник с пачкой одной командой
+умеет <code>MERGE</code> из узла <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a>, и уникальность ему тоже не нужна: пару он ищет по
+условию <code>ON</code>. Пачку он берёт из стейджинга после дедупликации, то есть из
+представления <code>stg_events_last</code>, и окном — свежий месяц журнала, август. Окно,
+уже разложенное по колонкам, сохраним представлением <code>stg_batch_aug</code>: его
+возьмёт каждый следующий запуск сверки, и раскладка документа записана в нём
+один раз.</p>
+<pre><code class="language-sql">CREATE VIEW stg_batch_aug AS
+SELECT event_id, occurred_at, payload -&gt;&gt; 'device' AS device,
+       (payload -&gt;&gt; 'latency_ms')::integer AS latency_ms,
+       payload -&gt;&gt; 'app_version' AS app_version
+FROM stg_events_last
+WHERE occurred_at &gt;= '2026-08-01 00:00:00+00';</code></pre>
+<p>Пусть сбойный загрузчик раскладки потерял версию у первого из двух свежих
+<code>promo_click</code> и записал второй под чужим номером, на 900 000 больше настоящего.
+Строки сбоя найдём по содержимому, по моменту события:</p>
+<pre><code class="language-sql">UPDATE events_flat SET app_version = NULL
+WHERE occurred_at = TIMESTAMPTZ '2026-08-27 09:15:00+03';
+UPDATE events_flat SET event_id = event_id + 900000
+WHERE occurred_at = TIMESTAMPTZ '2026-08-27 09:16:00+03';
+
+WITH merged AS (
+    MERGE INTO events_flat AS f
+    USING stg_batch_aug AS b
+    ON f.event_id = b.event_id
+    WHEN MATCHED AND (f.occurred_at, f.device, f.latency_ms, f.app_version)
+            IS DISTINCT FROM (b.occurred_at, b.device, b.latency_ms, b.app_version) THEN
+        UPDATE SET occurred_at = b.occurred_at, device = b.device,
+                   latency_ms = b.latency_ms, app_version = b.app_version
+    WHEN NOT MATCHED THEN
+        INSERT (event_id, occurred_at, device, latency_ms, app_version)
+        VALUES (b.event_id, b.occurred_at, b.device, b.latency_ms, b.app_version)
+    WHEN NOT MATCHED BY SOURCE AND f.occurred_at &gt;= '2026-08-01 00:00:00+00' THEN DELETE
+    RETURNING merge_action() AS action
+)
+SELECT action, count(*) AS rows_cnt
+FROM merged GROUP BY action ORDER BY action;</code></pre>
+<pre><code class="language-text">+--------+----------+
+| action | rows_cnt |
++--------+----------+
+| DELETE |        1 |
+| INSERT |        1 |
+| UPDATE |        1 |
++--------+----------+</code></pre>
+<p>Одна команда вернула версию первому <code>promo_click</code>, догрузила второй под его
+настоящим номером и удалила строку с чужим номером: пары в пачке у неё нет.
+Отчёт сводит внешний <code>SELECT</code>: строки <code>RETURNING</code> идут в порядке обработки.
+Условие первой ветки — «не трогать то, что не менялось», как <code>WHERE</code> у
+<code>DO UPDATE</code> в <a class="xref" href="6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>: без условия первая ветка переписала бы теми же значениями
+все пары окна, и отчёт не отличил бы исправление от холостой перезаписи —
+задача 10.</p>
+<p>Четвёрки в скобках условия сравниваются попарно, итоги объединяет <code>OR</code> — как в
+<a class="xref" href="6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>. Поэтому <code>&lt;&gt;</code> вместо <code>IS DISTINCT FROM</code> дал бы на паре <code>NULL</code> и <code>'4.1.0'</code>
+не истину, а <code>NULL</code>, и версия первого <code>promo_click</code> осталась бы потерянной.
+Условие третьей ветки повторяет окно представления <code>stg_batch_aug</code>, и на нём
+ошибаются чаще всего: у строк приёмника до августа пары в окне нет, и без
+условия ветка удалила бы их все (задача 10). Пропавшее можно и пометить — веткой
+<code>THEN UPDATE</code>, как остатки в <a class="xref" href="../3-write/3.2-upsert-merge.html#322-merge-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B8%D1%81%D1%82%D0%BE%D1%87%D0%BD%D0%B8%D0%BA%D0%B0-%D1%81-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5%D0%B9">3.2.2</a>. Одновременных запусков <code>MERGE</code> не переносит,
+как и <code>NOT EXISTS</code>; два запуска сразу не даст замок цикла (<a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>).</p>
+<p>Осталось объяснить, почему окно берут из пачки после дедупликации, а не из
+самого стейджинга. В августовском окне стейджинга у части событий две версии, и
+<code>MERGE</code> откажет с кодом из узла <a class="xref" href="../2-sql/2.3-subqueries-cte.html">2.3</a>, если дубль велит дважды изменить одну
+строку приёмника:</p>
+<pre><code class="language-sql">MERGE INTO events_flat AS f
+USING (SELECT event_id, occurred_at
+       FROM stg_events
+       WHERE occurred_at &gt;= '2026-08-01 00:00:00+00') AS b
+ON f.event_id = b.event_id
+WHEN MATCHED THEN UPDATE SET occurred_at = b.occurred_at;</code></pre>
+<pre><code class="language-text">ERROR:  21000: MERGE command cannot affect row a second time
+HINT:  Ensure that not more than one source row matches any one target row.</code></pre>
+<p>Хуже, что отказ не гарантирован. У сверочного <code>MERGE</code> первая ветка с условием,
+и копию, равную строке приёмника, — верную, из второй выгрузки, — условие
+отсеет. Сбойная копия пройдёт одна и без ошибки. Проверим в транзакции, которую
+откатим, — сеансом psql, где звёздочка в приглашении показывает открытую
+транзакцию (узел <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>):</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# MERGE INTO events_flat AS f
+meridian-*# USING (SELECT event_id, occurred_at
+meridian(*#        FROM stg_events
+meridian(*#        WHERE occurred_at &gt;= '2026-08-01 00:00:00+00') AS b
+meridian-*# ON f.event_id = b.event_id
+meridian-*# WHEN MATCHED AND f.occurred_at IS DISTINCT FROM b.occurred_at THEN
+meridian-*#     UPDATE SET occurred_at = b.occurred_at;
+MERGE 56
+
+meridian=*# SELECT count(*) AS time_differs
+meridian-*# FROM events_flat AS f
+meridian-*# JOIN events AS e ON e.event_id = f.event_id
+meridian-*# WHERE f.occurred_at &lt;&gt; e.occurred_at;
++--------------+
+| time_differs |
++--------------+
+|           56 |
++--------------+
+
+meridian=*# ROLLBACK;
+ROLLBACK</code></pre>
+<p>Отказа нет, а 56 строк приёмника получили время первой выгрузки — на 35 минут
+позже настоящего. Новый ключ, пришедший дважды, лёг бы так же молча по ветке
+<code>WHEN NOT MATCHED</code> двумя строками — как и у дозагрузки через <code>NOT EXISTS</code>: её
+подзапрос видит приёмник таким, каким тот был до начала вставки. Поэтому в
+<code>MERGE</code> подают только пачку после дедупликации: код <code>21000</code> ловит не всякий
+дубль.</p>
+<h2 id="677-приёмник-с-секциями-и-сверка">6.7.7 Приёмник с секциями и сверка</h2>
+<p>Раскладка <code>events_flat</code> принимает всё подряд — это посадочная площадка сырья.
+Аналитики читают <strong>хранилище</strong>: в нём только годные события, и растёт оно
+вместе с журналом, непрерывно. Это второй приёмник конвейера, и ему положены
+секции из узла <a class="xref" href="6.6-partitioning.html">6.6</a>.</p>
+<p>Сначала догоним ступень отбраковки. Свежие события <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> дошли до стейджинга и
+до раскладки, но не до потоков <code>events_clean</code> и <code>events_rejects</code>. В <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a> потоки
+читали журнал прямо: стейджинга тогда ещё не было. Теперь ступень берёт строки
+там же, где раскладка, — из пачки после дедупликации <code>stg_events_last</code>, и тем же
+окном, что сверочный <code>MERGE</code> <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>: свежий месяц потоков удаляют и собирают
+заново. Дозагрузка «только того, чего в потоке нет» здесь не годится:
+исправленная версия события пришла бы под прежним номером и в поток не попала
+бы, а событие, сменившее приговор, осталось бы не в том потоке. Поток —
+промежуточная ступень, и пересчитать его окно дёшево; хранилище, которое читают
+люди, правят иначе — это покажет <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>.</p>
+<p>Правило годности из <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a> на этот раз записывают один раз — представлением
+<code>stg_verdict</code> над пачкой. Его колонки — колонки пачки и причина отказа: у годной
+строки она пуста, у негодной названа. Оба потока берут строки из него, и если
+правило однажды смягчат, его поменяют в одном месте, а не в двух зеркальных
+условиях:</p>
+<pre><code class="language-sql">CREATE VIEW stg_verdict AS
+SELECT e.event_id, e.client_id, e.event_type, e.occurred_at, e.payload, e.batch_no,
+       CASE
+           WHEN coalesce(jsonb_typeof(e.payload -&gt; 'latency_ms'), 'missing') &lt;&gt; 'number'
+               THEN 'bad_latency_ms'
+           WHEN NOT e.payload ? 'app_version'
+               THEN 'no_app_version'
+       END AS reject_reason
+FROM stg_events_last AS e;
+
+DELETE FROM events_clean   WHERE occurred_at &gt;= '2026-08-01 00:00:00+00';
+DELETE FROM events_rejects WHERE occurred_at &gt;= '2026-08-01 00:00:00+00';
+
+INSERT INTO events_clean (event_id, occurred_at, device, latency_ms, app_version)
+SELECT v.event_id,
+       v.occurred_at,
+       v.payload -&gt;&gt; 'device',
+       (v.payload -&gt;&gt; 'latency_ms')::integer,
+       v.payload -&gt;&gt; 'app_version'
+FROM stg_verdict AS v
+WHERE v.reject_reason IS NULL
+  AND v.occurred_at &gt;= '2026-08-01 00:00:00+00';
+
+INSERT INTO events_rejects (event_id, occurred_at, payload, reject_reason)
+SELECT v.event_id, v.occurred_at, v.payload, v.reject_reason
+FROM stg_verdict AS v
+WHERE v.reject_reason IS NOT NULL
+  AND v.occurred_at &gt;= '2026-08-01 00:00:00+00';</code></pre>
+<p>Ловушка <code>NULL</code> из <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a> здесь меняет знак. У <code>CASE</code> пустое условие — не истина,
+и ветка пропускается: без <code>coalesce</code> документ без задержки, но с версией получил
+бы пустую причину, то есть попал бы в годные. Поэтому <code>coalesce</code> стоит и
+в представлении.</p>
+<p>Хранилище <code>dwh_events</code> повторяет колонки годного потока, а секции режут его по
+кварталам момента события: с первого квартала 2025 года, где начинается журнал,
+по третий квартал 2026-го. Последней идёт секция по умолчанию — страховка для
+события, которому расписание не нашло квартала: без неё такое событие уронило бы
+всю загрузку (узел <a class="xref" href="6.6-partitioning.html">6.6</a>, раздел <a class="xref" href="6.6-partitioning.html#665-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E-%D0%B8-%D0%B5%D1%91-%D1%86%D0%B5%D0%BD%D0%B0">6.6.5</a>).</p>
+<pre><code class="language-sql">CREATE TABLE dwh_events (
+    event_id    bigint,
+    occurred_at timestamptz,
+    device      text,
+    latency_ms  integer,
+    app_version text,
+    PRIMARY KEY (event_id, occurred_at)
+) PARTITION BY RANGE (occurred_at);
+
+CREATE TABLE dwh_events_2025q1 PARTITION OF dwh_events
+    FOR VALUES FROM ('2025-01-01 00:00:00+00') TO ('2025-04-01 00:00:00+00');
+
+CREATE TABLE dwh_events_2025q2 PARTITION OF dwh_events
+    FOR VALUES FROM ('2025-04-01 00:00:00+00') TO ('2025-07-01 00:00:00+00');
+
+CREATE TABLE dwh_events_2025q3 PARTITION OF dwh_events
+    FOR VALUES FROM ('2025-07-01 00:00:00+00') TO ('2025-10-01 00:00:00+00');
+
+CREATE TABLE dwh_events_2025q4 PARTITION OF dwh_events
+    FOR VALUES FROM ('2025-10-01 00:00:00+00') TO ('2026-01-01 00:00:00+00');
+
+CREATE TABLE dwh_events_2026q1 PARTITION OF dwh_events
+    FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-04-01 00:00:00+00');
+
+CREATE TABLE dwh_events_2026q2 PARTITION OF dwh_events
+    FOR VALUES FROM ('2026-04-01 00:00:00+00') TO ('2026-07-01 00:00:00+00');
+
+CREATE TABLE dwh_events_2026q3 PARTITION OF dwh_events
+    FOR VALUES FROM ('2026-07-01 00:00:00+00') TO ('2026-10-01 00:00:00+00');
+
+CREATE TABLE dwh_events_default PARTITION OF dwh_events DEFAULT;
+
+INSERT INTO dwh_events (event_id, occurred_at, device, latency_ms, app_version)
+SELECT event_id, occurred_at, device, latency_ms, app_version
+FROM events_clean
+ON CONFLICT DO NOTHING;
+
+SELECT tableoid::regclass     AS section,
+       count(*)               AS events,
+       min(occurred_at)::date AS first_day,
+       max(occurred_at)::date AS last_day
+FROM dwh_events
+GROUP BY tableoid
+ORDER BY first_day;</code></pre>
+<pre><code class="language-text">+-------------------+--------+------------+------------+
+|      section      | events | first_day  |  last_day  |
++-------------------+--------+------------+------------+
+| dwh_events_2025q1 |     27 | 2025-01-14 | 2025-03-25 |
+| dwh_events_2025q2 |     31 | 2025-04-05 | 2025-06-24 |
+| dwh_events_2025q3 |     25 | 2025-07-04 | 2025-09-22 |
+| dwh_events_2025q4 |     76 | 2025-10-07 | 2025-12-30 |
+| dwh_events_2026q1 |    827 | 2026-01-01 | 2026-03-31 |
+| dwh_events_2026q2 |    668 | 2026-04-01 | 2026-06-30 |
+| dwh_events_2026q3 |    343 | 2026-07-01 | 2026-08-27 |
++-------------------+--------+------------+------------+</code></pre>
+<p>Годные события сами разошлись по кварталам: загрузчик пишет в <code>dwh_events</code>,
+раскладку по секциям делает сервер. Секции по умолчанию в ответе нет — она
+пуста, и это хороший знак: журнал не вышел за расписание.</p>
+<p>У хранилища, в отличие от посадочных таблиц, есть ключ: его читают аналитики, и
+двойная строка здесь — уже неверный отчёт. Ключ секционированной таблицы обязан
+включать ключ секционирования (узел <a class="xref" href="6.6-partitioning.html">6.6</a>, раздел <a class="xref" href="6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>), поэтому неповторима
+пара «номер и момент». Точный повтор пара не примет: загрузка выше с
+<code>ON CONFLICT DO NOTHING</code> из узла <a class="xref" href="../3-write/3.2-upsert-merge.html">3.2</a> молча его отбросит — и у перекрывшегося
+запуска тоже, его вставка дождётся первой, — а без этой оговорки упала бы с
+кодом <code>23505</code>. Версию же события с другим моментом — как сбойные 35 минут из
+<a class="xref" href="#675-%D0%B4%D0%B5%D0%B4%D1%83%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%B0">6.7.5</a> — ключ примет второй строкой: дедупликация пачки остаётся обязательной.</p>
+<p>После каждой загрузки — сверка. Конвейер теперь — цепочка рисунка 1 без
+витрины, и на каждом из швов с первого по четвёртый число строк слева обязано
+равняться числу справа:</p>
+<pre><code class="language-sql">SELECT '1. журнал = пачка' AS seam,
+       (SELECT count(*) FROM events) AS left_rows,
+       (SELECT count(*) FROM stg_events_last) AS right_rows
+UNION ALL
+SELECT '2. пачка = раскладка',
+       (SELECT count(*) FROM stg_events_last),
+       (SELECT count(*) FROM events_flat)
+UNION ALL
+SELECT '3. пачка = годные + отказы',
+       (SELECT count(*) FROM stg_events_last),
+       (SELECT count(*) FROM events_clean)
+     + (SELECT count(*) FROM events_rejects)
+UNION ALL
+SELECT '4. годные = хранилище',
+       (SELECT count(*) FROM events_clean),
+       (SELECT count(*) FROM dwh_events)
+ORDER BY seam;</code></pre>
+<pre><code class="language-text">+----------------------------+-----------+------------+
+|            seam            | left_rows | right_rows |
++----------------------------+-----------+------------+
+| 1. журнал = пачка          |      2218 |       2218 |
+| 2. пачка = раскладка       |      2218 |       2218 |
+| 3. пачка = годные + отказы |      2218 |       2218 |
+| 4. годные = хранилище      |      1997 |       1997 |
++----------------------------+-----------+------------+</code></pre>
+<p>Все четыре шва сошлись. Но счёт — не состав: одна потерянная строка вместе с
+одной лишней дают тот же счёт при двух дефектах, а изменённое значение счёта не
+меняет вовсе. Строки целиком сверяет <code>EXCEPT</code> из узла <a class="xref" href="../2-sql/2.1-full-cross-union.html">2.1</a> в обе стороны: что из
+годного не доехало до хранилища таким, каким ушло, и что в хранилище лишнее или
+изменено. Пустоту он считает равной пустоте, как <code>IS DISTINCT FROM</code> в <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>, и
+один запрос ловит и потерю, и чужую строку, и изменённое значение.</p>
+<pre><code class="language-sql">SELECT
+  (SELECT count(*)
+   FROM (SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM events_clean
+         EXCEPT
+         SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM dwh_events) AS c) AS clean_only,
+  (SELECT count(*)
+   FROM (SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM dwh_events
+         EXCEPT
+         SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM events_clean) AS d) AS dwh_only;</code></pre>
+<pre><code class="language-text">+------------+----------+
+| clean_only | dwh_only |
++------------+----------+
+|          0 |        0 |
++------------+----------+</code></pre>
+<p>На здоровом конвейере оба числа — нули. Чтобы нули что-то значили, испортим
+хранилище в транзакции, которую откатим: потеряем событие 142, запишем тестовую
+строку, которой в журнале нет, и прибавим миллисекунду задержке события 143, — и
+зададим обе сверки одним запросом:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# DELETE FROM dwh_events WHERE event_id = 142;
+DELETE 1
+
+meridian=*# INSERT INTO dwh_events (event_id, occurred_at, device, latency_ms, app_version)
+meridian-*# VALUES (900001, '2026-08-28 12:00:00+00', 'mobile', 50, 'smoke_test');
+INSERT 0 1
+
+meridian=*# UPDATE dwh_events SET latency_ms = latency_ms + 1 WHERE event_id = 143;
+UPDATE 1
+
+meridian=*# SELECT (SELECT count(*) FROM events_clean) AS clean_rows,
+meridian-*#        (SELECT count(*) FROM dwh_events) AS dwh_rows,
+meridian-*#        (SELECT count(*)
+meridian(*#         FROM (SELECT event_id, occurred_at, device, latency_ms, app_version
+meridian(*#               FROM events_clean
+meridian(*#               EXCEPT
+meridian(*#               SELECT event_id, occurred_at, device, latency_ms, app_version
+meridian(*#               FROM dwh_events) AS c) AS clean_only,
+meridian-*#        (SELECT count(*)
+meridian(*#         FROM (SELECT event_id, occurred_at, device, latency_ms, app_version
+meridian(*#               FROM dwh_events
+meridian(*#               EXCEPT
+meridian(*#               SELECT event_id, occurred_at, device, latency_ms, app_version
+meridian(*#               FROM events_clean) AS d) AS dwh_only;
++------------+----------+------------+----------+
+| clean_rows | dwh_rows | clean_only | dwh_only |
++------------+----------+------------+----------+
+|       1997 |     1997 |          2 |        2 |
++------------+----------+------------+----------+
+
+meridian=*# ROLLBACK;
+ROLLBACK</code></pre>
+<p>Счёт сошёлся — 1997 и 1997, — а строки нет: по две с каждой стороны. Только в
+годных лежат потерянное событие 142 и верная версия события 143, только в
+хранилище — испорченная версия 143 и чужая строка 900001; изменённое значение
+сверка по одному номеру не заметила бы, номер 143 есть с обеих сторон. Двойную
+строку <code>EXCEPT</code> не заметит: он сравнивает множества. Точный повтор не пропустит
+ключ хранилища, а версию события с другим моментом, которую ключ примет, заметит
+счёт. Поэтому после загрузки выполняют обе сверки. Если стороны шва живут в
+разных базах и построчно их не сравнить, сверяют сумму колонки — так задача 7
+сверяет выручку.</p>
+<p>Отчёты по хранилищу почти всегда ограничены периодом, и секции окупаются, только
+если сервер читает нужные. Проверяют это обычным планом из узла <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> — запрос при
+этом не выполняется. Отчёт за третий квартал 2026 года:</p>
+<pre><code class="language-sql">EXPLAIN
+SELECT count(*) AS events
+FROM dwh_events
+WHERE occurred_at &gt;= '2026-07-01 00:00:00+00'
+  AND occurred_at &lt;  '2026-10-01 00:00:00+00';</code></pre>
+<pre><code class="language-text">Aggregate  (cost=20.81..20.82 rows=1 width=8)
+  -&gt;  Seq Scan on dwh_events_2026q3 dwh_events  (cost=0.00..20.80 rows=4 width=0)
+        Filter: ((occurred_at &gt;= '2026-07-01 00:00:00+00'::timestamp with time zone) AND (occurred_at &lt; '2026-10-01 00:00:00+00'::timestamp with time zone))</code></pre>
+<p>В плане одна секция — <code>dwh_events_2026q3</code>: остальные шесть и секцию по умолчанию
+сервер отсёк ещё при построении плана, как в <a class="xref" href="6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>. Условие стоит на самом
+ключе секционирования, без функций вокруг него, и у периода обе границы: он
+целиком лёг в объявленный квартал. Без верхней границы сервер открыл бы и секцию
+по умолчанию — ту её цену, которую показал план в <a class="xref" href="6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>. Оценку строк сервер
+взял не из статистики: секции только что наполнены, и статистику по ним он
+соберёт сам, в своё время (раздел <a class="xref" href="../4-tx/4.3-indexes-explain.html#431-explain-%D1%87%D1%82%D0%BE-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-%D1%81%D0%BE%D0%B1%D0%B8%D1%80%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C">4.3.1</a>). Поэтому у вас, если смотреть план не
+сразу после загрузки, оценка и стоимость будут свои, а секция в плане — та же,
+хотя прочесть её сервер может и через индекс ключа: отсечение решают границы
+секций и условие, а не статистика.</p>
+<h2 id="678-витрина-документ">6.7.8 Витрина-документ</h2>
+<p>Правая часть конвейера. Аналитикам — таблицы, но у витрин есть и второй
+потребитель: приложения, которым удобнее получить <strong>готовый документ</strong>.
+Круг замыкается: в 6.2 мы документы разбирали, теперь собираем. Витрина стоит
+на хранилище: по документу на устройство, с числом событий, средней задержкой,
+событиями по кварталам и версиями приложения от самой частой к редкой.</p>
+<pre><code class="language-sql">CREATE MATERIALIZED VIEW device_showcase_mv AS
+SELECT d.device,
+       jsonb_build_object(
+           'device',         d.device,
+           'events',         s.events_cnt,
+           'avg_latency_ms', s.avg_latency,
+           'quarters',       q.quarter_dict,
+           'versions',       v.versions
+       ) AS doc
+FROM (SELECT DISTINCT device FROM dwh_events) AS d
+JOIN LATERAL (
+    SELECT count(*)                 AS events_cnt,
+           round(avg(w.latency_ms)) AS avg_latency
+    FROM dwh_events AS w
+    WHERE w.device = d.device
+) AS s ON true
+JOIN LATERAL (
+    SELECT jsonb_object_agg(qq.quarter, qq.cnt) AS quarter_dict
+    FROM (
+        SELECT to_char(w.occurred_at, 'YYYY"q"Q') AS quarter, count(*) AS cnt
+        FROM dwh_events AS w
+        WHERE w.device = d.device
+        GROUP BY to_char(w.occurred_at, 'YYYY"q"Q')
+    ) AS qq
+) AS q ON true
+JOIN LATERAL (
+    SELECT jsonb_agg(vv.app_version ORDER BY vv.cnt DESC, vv.app_version) AS versions
+    FROM (
+        SELECT w.app_version, count(*) AS cnt
+        FROM dwh_events AS w
+        WHERE w.device = d.device
+        GROUP BY w.app_version
+    ) AS vv
+) AS v ON true;
+
+CREATE UNIQUE INDEX device_showcase_mv_device_uq ON device_showcase_mv (device);
+
+SELECT jsonb_pretty(doc) AS doc
+FROM device_showcase_mv
+WHERE device = 'mobile';</code></pre>
+<pre><code class="language-text">+---------------------------+
+|            doc            |
++---------------------------+
+| {                        +|
+|     "device": "mobile",  +|
+|     "events": 616,       +|
+|     "quarters": {        +|
+|         "2025q4": 15,    +|
+|         "2026q1": 267,   +|
+|         "2026q2": 220,   +|
+|         "2026q3": 114    +|
+|     },                   +|
+|     "versions": [        +|
+|         "4.0.2",         +|
+|         "3.5.0",         +|
+|         "4.1.0"          +|
+|     ],                   +|
+|     "avg_latency_ms": 132+|
+| }                         |
++---------------------------+</code></pre>
+<p>Один документ на устройство. Собирает его <code>jsonb_build_object</code>: аргументы идут
+парами «ключ, значение», и каждая пара становится полем объекта. Словарь
+кварталов собирает агрегат <code>jsonb_object_agg</code>, список версий — <code>jsonb_agg</code> с
+сортировкой внутри агрегата: самая частая версия первой. Имена кварталов
+печатает <code>to_char</code> из узла <a class="xref" href="../2-sql/2.4-dates.html">2.4</a>: <code>Q</code> в шаблоне — номер квартала, а текст в
+двойных кавычках, <code>"q"</code>, попадает в строку как есть; без кавычек строчная <code>q</code>
+тоже значила бы квартал. Ключи в ответе стоят не в том порядке, в каком
+перечислены в вызове: <code>jsonb</code> хранит поля объекта в собственном порядке, и
+полагаться на него не стоит. Витрина — материализованное представление из узла
+<a class="xref" href="../3-write/3.5-views.html">3.5</a>: собирается дорого, читается мгновенно, пересчитывается по команде; как
+встраивать пересчёт в пакетную загрузку, разбирал узел <a class="xref" href="6.5-batch-load.html">6.5</a>. Уникальный индекс по
+устройству в том же блоке нужен пересчёту, который не закрывает витрину для
+чтения, — его выполнит цикл <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>.</p>
+<p>У витрины свой шов с хранилищем, пятый на рисунке 1: событий в её документах
+столько же, сколько строк в хранилище. Из витрины число приходится <strong>доставать
+из документа</strong> теми же стрелками из узла <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM dwh_events) AS dwh_rows,
+       (SELECT sum((doc -&gt;&gt; 'events')::integer)
+        FROM device_showcase_mv) AS showcase_events;</code></pre>
+<pre><code class="language-text">+----------+-----------------+
+| dwh_rows | showcase_events |
++----------+-----------------+
+|     1997 |            1997 |
++----------+-----------------+</code></pre>
+<p>Шов сошёлся. Если бы он разошёлся при здоровом хранилище, виноват был бы
+забытый <code>REFRESH</code>: витрина — снимок, и о строках, пришедших в хранилище после
+пересчёта, она не знает.</p>
+<h2 id="679-полный-цикл">6.7.9 Полный цикл</h2>
+<p>Конвейер живёт циклами: в журнал пришли события — и они проходят все ступени
+рисунка 1, от выгрузки в стейджинг до пересчёта витрины. Каждая ступень по
+отдельности атомарна, но единица отката — весь цикл: цикл, упавший на середине,
+не должен оставить хранилище загруженным наполовину, а витрину — пересчитанной
+по половине. Поэтому цикл — одна транзакция из узла <a class="xref" href="../4-tx/4.1-transactions.html">4.1</a>: <code>BEGIN</code> перед первой
+ступенью, <code>COMMIT</code> после сверки.</p>
+<p>Цикл обязан помнить, докуда он уже загрузил журнал. Выгрузка <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> брала из
+журнала только номера, которых в стейджинге нет, и исправление, сделанное в
+журнале под старым номером, до стейджинга не дошло бы никогда — а значит, и до
+хранилища. Поэтому цикл каждый раз заново читает окно журнала: от <strong>отметки</strong>
+«загружено по» минус <strong>окно опоздания</strong> — запас на события, которые приходят в
+журнал позже своего момента. Отметку хранит таблица из одной строки; начальная
+отметка — самый поздний момент пачки, окно опоздания — сутки:</p>
+<pre><code class="language-sql">CREATE TABLE etl_mark (
+    loaded_upto timestamptz NOT NULL,
+    lateness    interval    NOT NULL
+);
+
+INSERT INTO etl_mark (loaded_upto, lateness)
+SELECT max(occurred_at), interval '1 day'
+FROM stg_events_last;
+
+SELECT loaded_upto, lateness, loaded_upto - lateness AS window_from
+FROM etl_mark;</code></pre>
+<pre><code class="language-text">+------------------------+----------+------------------------+
+|      loaded_upto       | lateness |      window_from       |
++------------------------+----------+------------------------+
+| 2026-08-27 06:16:00+00 | 1 day    | 2026-08-26 06:16:00+00 |
++------------------------+----------+------------------------+</code></pre>
+<p>Пусть теперь в журнал пришли два события, а у первого <code>promo_click</code> из <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>
+источник исправил задержку — в самом журнале, под прежним номером:</p>
+<pre><code class="language-sql">INSERT INTO events (client_id, event_type, occurred_at, payload)
+VALUES (21, 'promo_click', '2026-08-28 11:05:00+03',
+        '{"device": "neurolink", "latency_ms": 142, "app_version": "4.1.0"}'),
+       (33, 'promo_click', '2026-08-28 11:07:00+03',
+        '{"device": "mobile", "latency_ms": 97}');
+
+UPDATE events
+SET payload = '{"device": "mobile", "latency_ms": 250, "app_version": "4.1.0"}'
+WHERE occurred_at = TIMESTAMPTZ '2026-08-27 09:15:00+03';</code></pre>
+<p>Журнал принимает их сам, это ещё не конвейер. Одной транзакции циклу мало:
+дозагрузка из <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> верна, только пока два запуска не идут одновременно, а
+транзакция второй запуск не задержит. Задержит его замок.</p>
+<blockquote>
+<p><strong>Справка на месте: рекомендательный замок.</strong> <code>pg_advisory_xact_lock(2252)</code>
+берёт замок (advisory lock) не на строку и не на таблицу, а на число, смысл
+которому придаёт само приложение: здесь это номер тикета конвейера. Второй
+сеанс, попросивший замок с тем же числом, ждёт, пока транзакция первого не
+кончится, — на <code>COMMIT</code> и <code>ROLLBACK</code> замок снимается сам. Данных он не
+защищает: он держит договорённость «этот цикл идёт один». Как сеансы ждут друг
+друга — узел <a class="xref" href="../4-tx/4.2-locks-isolation.html">4.2</a> части «Транзакции и индексы».</p>
+</blockquote>
+<p>Два цикла — две сессии <code>psql</code> в двух окнах: строки <code>[A]</code> набирают в первом,
+<code>[B]</code> — во втором; строка со стрелкой — пояснение. Ступени циклов опущены:</p>
+<pre><code class="language-text">[A] BEGIN;
+[A] SELECT pg_advisory_xact_lock(2252);
+[A] | pg_advisory_xact_lock |
+[A] |                       |
+      ← цикл A взял замок с числом 2252
+
+[B] BEGIN;
+[B] SELECT pg_advisory_xact_lock(2252);
+      ← B ждёт: замок с тем же числом держит цикл A
+
+[A] COMMIT;
+      ← цикл A зафиксирован, замок снят сам
+
+[B] | pg_advisory_xact_lock |
+[B] |                       |
+[B] ROLLBACK;</code></pre>
+<p>Цикл B получил замок, только когда цикл A зафиксирован, — и его выгрузка уже
+увидит всё, что загрузил A: при настройках по умолчанию каждая команда видит
+то, что зафиксировано до её начала. Откат B лишь закрывает опыт. Дальше каждый
+блок — ступень цикла. Выполняются они подряд в одном сеансе psql: транзакция,
+которую открыл первый блок, живёт до последнего. Первая ступень — замок:</p>
+<pre><code class="language-sql">BEGIN;
+SELECT pg_advisory_xact_lock(2252);</code></pre>
+<pre><code class="language-text">+-----------------------+
+| pg_advisory_xact_lock |
++-----------------------+
+|                       |
++-----------------------+</code></pre>
+<p>Функция ничего не возвращает, отсюда пустая ячейка; важно, что запрос
+вернулся: замок взят и продержится до конца цикла.</p>
+<p>Выгрузка в стейджинг — запрос из <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>, только вместо <code>NOT EXISTS</code> в нём окно
+журнала от отметки:</p>
+<pre><code class="language-sql">WITH delivered AS (
+    INSERT INTO stg_events (event_id, client_id, event_type, occurred_at,
+                            payload, batch_no)
+    SELECT e.event_id, e.client_id, e.event_type, e.occurred_at, e.payload,
+           (SELECT max(s.batch_no) + 1 FROM stg_events AS s)
+    FROM events AS e
+    WHERE e.occurred_at &gt;= (SELECT loaded_upto - lateness FROM etl_mark)
+    RETURNING batch_no
+)
+SELECT batch_no, count(*) AS events
+FROM delivered
+GROUP BY batch_no;</code></pre>
+<pre><code class="language-text">+----------+--------+
+| batch_no | events |
++----------+--------+
+|        4 |      4 |
++----------+--------+</code></pre>
+<p>Четыре события: два новых и два <code>promo_click</code> из <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>, привезённые окном
+заново, — первый уже с исправленной задержкой; из двух версий дедупликация <a class="xref" href="#675-%D0%B4%D0%B5%D0%B4%D1%83%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%B0">6.7.5</a>
+оставит позднюю. Опоздавшее больше чем на сутки окно не возьмёт, а удаление из
+журнала не перенесёт вовсе: выгрузка привозит версии событий, а не их
+отсутствие. Тихо не пройдёт ни то ни другое — разойдётся шов 1, «журнал =
+пачка», и цикл не зафиксируют; поровну они погасят друг друга в счёте. Удаления
+переносит захват изменений (CDC): он читает не таблицу, а поток её изменений.</p>
+<p>Раскладка — сверочный <code>MERGE</code> из <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> по окну пачки <code>stg_batch_aug</code>:</p>
+<pre><code class="language-sql">WITH merged AS (
+    MERGE INTO events_flat AS f
+    USING stg_batch_aug AS b
+    ON f.event_id = b.event_id
+    WHEN MATCHED AND (f.occurred_at, f.device, f.latency_ms, f.app_version)
+            IS DISTINCT FROM (b.occurred_at, b.device, b.latency_ms, b.app_version) THEN
+        UPDATE SET occurred_at = b.occurred_at, device = b.device,
+                   latency_ms = b.latency_ms, app_version = b.app_version
+    WHEN NOT MATCHED THEN
+        INSERT (event_id, occurred_at, device, latency_ms, app_version)
+        VALUES (b.event_id, b.occurred_at, b.device, b.latency_ms, b.app_version)
+    WHEN NOT MATCHED BY SOURCE AND f.occurred_at &gt;= '2026-08-01 00:00:00+00' THEN DELETE
+    RETURNING merge_action() AS action
+)
+SELECT action, count(*) AS rows_cnt
+FROM merged GROUP BY action ORDER BY action;</code></pre>
+<pre><code class="language-text">+--------+----------+
+| action | rows_cnt |
++--------+----------+
+| INSERT |        2 |
+| UPDATE |        1 |
++--------+----------+</code></pre>
+<p>Две вставки — новые события, одна правка — исправленная задержка: её принесло
+окно выгрузки, и первая ветка <code>MERGE</code> её заметила.</p>
+<p>Отбраковка — пересборка окна потоков, тот же запрос, что в <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a>:</p>
+<pre><code class="language-sql">DELETE FROM events_clean   WHERE occurred_at &gt;= '2026-08-01 00:00:00+00';
+DELETE FROM events_rejects WHERE occurred_at &gt;= '2026-08-01 00:00:00+00';
+
+INSERT INTO events_clean (event_id, occurred_at, device, latency_ms, app_version)
+SELECT v.event_id,
+       v.occurred_at,
+       v.payload -&gt;&gt; 'device',
+       (v.payload -&gt;&gt; 'latency_ms')::integer,
+       v.payload -&gt;&gt; 'app_version'
+FROM stg_verdict AS v
+WHERE v.reject_reason IS NULL
+  AND v.occurred_at &gt;= '2026-08-01 00:00:00+00';
+
+INSERT INTO events_rejects (event_id, occurred_at, payload, reject_reason)
+SELECT v.event_id, v.occurred_at, v.payload, v.reject_reason
+FROM stg_verdict AS v
+WHERE v.reject_reason IS NOT NULL
+  AND v.occurred_at &gt;= '2026-08-01 00:00:00+00';</code></pre>
+<p>Хранилище пересборкой не правят: его читают люди, и меняют в нём только
+изменившееся, с отчётом, — <code>MERGE</code> по тому же окну из годного потока, как
+раскладку в <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>. Пару он ищет по номеру, а не по ключу хранилища: у
+исправленной версии может смениться и момент, и строку в другую секцию сервер
+при этом перенесёт сам.</p>
+<pre><code class="language-sql">WITH merged AS (
+    MERGE INTO dwh_events AS d
+    USING (SELECT event_id, occurred_at, device, latency_ms, app_version
+           FROM events_clean
+           WHERE occurred_at &gt;= '2026-08-01 00:00:00+00') AS c
+    ON d.event_id = c.event_id
+    WHEN MATCHED AND (d.occurred_at, d.device, d.latency_ms, d.app_version)
+            IS DISTINCT FROM (c.occurred_at, c.device, c.latency_ms, c.app_version) THEN
+        UPDATE SET occurred_at = c.occurred_at, device = c.device,
+                   latency_ms = c.latency_ms, app_version = c.app_version
+    WHEN NOT MATCHED THEN
+        INSERT (event_id, occurred_at, device, latency_ms, app_version)
+        VALUES (c.event_id, c.occurred_at, c.device, c.latency_ms, c.app_version)
+    WHEN NOT MATCHED BY SOURCE AND d.occurred_at &gt;= '2026-08-01 00:00:00+00' THEN DELETE
+    RETURNING merge_action() AS action
+)
+SELECT action, count(*) AS rows_cnt
+FROM merged GROUP BY action ORDER BY action;</code></pre>
+<pre><code class="language-text">+--------+----------+
+| action | rows_cnt |
++--------+----------+
+| INSERT |        1 |
+| UPDATE |        1 |
++--------+----------+</code></pre>
+<p>Одна вставка — новое событие с версией приложения (второе, без версии, ушло в
+отказы), одна правка — та же исправленная задержка. Ветка <code>BY SOURCE</code> удалила бы
+из окна хранилища событие, которое новая версия перевела в отказы; в этой пачке
+таких нет, и строки <code>DELETE</code> в отчёте нет.</p>
+<p>Витрина — пересчёт снимка. Обычный <code>REFRESH</code> закрыл бы витрину для чтения
+(<a class="xref" href="6.5-batch-load.html#657-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.5.7</a>), а внутри транзакции — до конца цикла: дашборд ждал бы весь цикл.
+С уникальным индексом из <a class="xref" href="#678-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82">6.7.8</a> витрину пересчитывают формой <code>CONCURRENTLY</code>:
+внутри транзакции она не пускает второй пересчёт, но не чтение — дашборд
+до <code>COMMIT</code> видит прежний снимок, после — новый.</p>
+<pre><code class="language-sql">REFRESH MATERIALIZED VIEW CONCURRENTLY device_showcase_mv;</code></pre>
+<p>Сверка — все пять швов рисунка 1 разом: четыре из <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a> и шов витрины из <a class="xref" href="#678-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82">6.7.8</a>.</p>
+<pre><code class="language-sql">SELECT '1. журнал = пачка' AS seam,
+       (SELECT count(*) FROM events) AS left_rows,
+       (SELECT count(*) FROM stg_events_last) AS right_rows
+UNION ALL
+SELECT '2. пачка = раскладка',
+       (SELECT count(*) FROM stg_events_last),
+       (SELECT count(*) FROM events_flat)
+UNION ALL
+SELECT '3. пачка = годные + отказы',
+       (SELECT count(*) FROM stg_events_last),
+       (SELECT count(*) FROM events_clean)
+     + (SELECT count(*) FROM events_rejects)
+UNION ALL
+SELECT '4. годные = хранилище',
+       (SELECT count(*) FROM events_clean),
+       (SELECT count(*) FROM dwh_events)
+UNION ALL
+SELECT '5. хранилище = витрина',
+       (SELECT count(*) FROM dwh_events),
+       (SELECT sum((doc -&gt;&gt; 'events')::integer) FROM device_showcase_mv)
+ORDER BY seam;</code></pre>
+<pre><code class="language-text">+----------------------------+-----------+------------+
+|            seam            | left_rows | right_rows |
++----------------------------+-----------+------------+
+| 1. журнал = пачка          |      2220 |       2220 |
+| 2. пачка = раскладка       |      2220 |       2220 |
+| 3. пачка = годные + отказы |      2220 |       2220 |
+| 4. годные = хранилище      |      1998 |       1998 |
+| 5. хранилище = витрина     |      1998 |       1998 |
++----------------------------+-----------+------------+</code></pre>
+<p>Счёт на всех пяти швах сошёлся. Шов хранилища сверяют и строками — тем же
+запросом с <code>EXCEPT</code>, что в <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a>: после <code>MERGE</code> хранилище обязано совпасть с
+годным потоком и значениями, исправленная задержка тоже.</p>
+<pre><code class="language-sql">SELECT
+  (SELECT count(*)
+   FROM (SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM events_clean
+         EXCEPT
+         SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM dwh_events) AS c) AS clean_only,
+  (SELECT count(*)
+   FROM (SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM dwh_events
+         EXCEPT
+         SELECT event_id, occurred_at, device, latency_ms, app_version
+         FROM events_clean) AS d) AS dwh_only;</code></pre>
+<pre><code class="language-text">+------------+----------+
+| clean_only | dwh_only |
++------------+----------+
+|          0 |        0 |
++------------+----------+</code></pre>
+<p>Последняя ступень перед фиксацией — сдвиг отметки на самый поздний момент пачки:</p>
+<pre><code class="language-sql">UPDATE etl_mark SET loaded_upto = (SELECT max(occurred_at) FROM stg_events_last)
+RETURNING loaded_upto, loaded_upto - lateness AS window_from;</code></pre>
+<pre><code class="language-text">+------------------------+------------------------+
+|      loaded_upto       |      window_from       |
++------------------------+------------------------+
+| 2026-08-28 08:07:00+00 | 2026-08-27 08:07:00+00 |
++------------------------+------------------------+</code></pre>
+<p>Отметка — часть цикла: откатится цикл — откатится и она, и следующий запуск
+прочтёт то же окно заново. Швы и строки сошлись, отметка сдвинута — цикл
+фиксируется:</p>
+<pre><code class="language-sql">COMMIT;</code></pre>
+<p>Если бы шов разошёлся, вместо <code>COMMIT</code> пишут <code>ROLLBACK</code>, и конвейер возвращается
+к началу цикла целиком: стейджинг, раскладка, потоки, хранилище, витрина и
+отметка — такими, какими были до <code>BEGIN</code>. Что делает с циклом упавшая ступень,
+показывает <a class="xref" href="#6710-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.7.10</a>.</p>
+<p>Архивация старых данных встраивается в тот же цикл одной командой из узла <a class="xref" href="6.6-partitioning.html">6.6</a>:
+<code>ALTER TABLE dwh_events DETACH PARTITION dwh_events_2025q1</code> — и первый квартал
+хранилища становится самостоятельной таблицей-архивом. Сверка после этого
+обязана считать годные в том же окне, что и хранилище, иначе покажет
+расхождение на весь архив. Как это выглядит на втором потоке, заказах, —
+задача 7.</p>
+<h2 id="6710-разбор-ошибок">6.7.10 Разбор ошибок</h2>
+<p><strong>Версия приложения — не число.</strong></p>
+<pre><code class="language-sql">SELECT event_id,
+       (payload -&gt;&gt; 'app_version')::numeric AS version_num
+FROM events
+WHERE payload ? 'app_version'
+ORDER BY event_id;</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type numeric: "3.5.0"</code></pre>
+<p>Знакомый по 6.5 код <code>22P02</code>, но здесь важно другое: ошибка возникает на <strong>первой
+же</strong> негодной строке и роняет весь запрос. <code>LIMIT</code> не защищает: он ничего не
+проверяет, а лишь обрезает выдачу. В каком порядке сервер переберёт строки —
+а значит, дойдёт ли до негодной, — решает сам сервер, а не текст запроса. В этом
+журнале «3.5.0» стоит уже у события 1, так что и <code>LIMIT 3</code> упадёт с тем же
+кодом. В конвейере приведение прикрывают проверкой до загрузки: типа JSON
+(<a class="xref" href="#672-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C-%D0%BA%D0%B0%D1%87%D0%B5%D1%81%D1%82%D0%B2%D0%B0-%D0%B4%D0%BE-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.7.2</a>) или самого приведения — <code>pg_input_is_valid</code> из <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a> на «3.5.0»
+и типе <code>numeric</code> отвечает ложью, не роняя запрос.</p>
+<p><strong>Ступень упала посреди цикла.</strong></p>
+<p>Раскладка в <code>stg_batch_aug</code> приводит задержку к <code>integer</code> и на дробном числе
+падает громко — так задумано в <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a>. Пусть повторная выгрузка привезла в
+стейджинг первое событие цикла <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a> ещё раз, и в новой версии задержка дробная:
+склейка <code>||</code> двух документов <code>jsonb</code> берёт поле правого поверх такого же поля
+левого. Выгрузку и цикл выполним в одной транзакции, как в <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a>; замок
+опустим — второго цикла рядом нет:</p>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# INSERT INTO stg_events (event_id, client_id, event_type, occurred_at,
+meridian(*#                         payload, batch_no)
+meridian-*# SELECT event_id, client_id, event_type, occurred_at,
+meridian-*#        payload || '{"latency_ms": 142.5}', 5
+meridian-*# FROM events
+meridian-*# WHERE occurred_at = TIMESTAMPTZ '2026-08-28 11:05:00+03';
+INSERT 0 1
+
+meridian=*# WITH merged AS (
+meridian(*#     MERGE INTO events_flat AS f
+meridian(*#     USING stg_batch_aug AS b
+meridian(*#     ON f.event_id = b.event_id
+meridian(*#     WHEN MATCHED AND (f.occurred_at, f.device, f.latency_ms, f.app_version)
+meridian(*#             IS DISTINCT FROM (b.occurred_at, b.device, b.latency_ms, b.app_version) THEN
+meridian(*#         UPDATE SET occurred_at = b.occurred_at, device = b.device,
+meridian(*#                    latency_ms = b.latency_ms, app_version = b.app_version
+meridian(*#     WHEN NOT MATCHED THEN
+meridian(*#         INSERT (event_id, occurred_at, device, latency_ms, app_version)
+meridian(*#         VALUES (b.event_id, b.occurred_at, b.device, b.latency_ms, b.app_version)
+meridian(*#     WHEN NOT MATCHED BY SOURCE AND f.occurred_at &gt;= '2026-08-01 00:00:00+00' THEN DELETE
+meridian(*#     RETURNING merge_action() AS action
+meridian(*# )
+meridian-*# SELECT action, count(*) AS rows_cnt
+meridian-*# FROM merged GROUP BY action ORDER BY action;
+ERROR:  22P02: invalid input syntax for type integer: "142.5"
+
+meridian=!# REFRESH MATERIALIZED VIEW CONCURRENTLY device_showcase_mv;
+ERROR:  25P02: current transaction is aborted, commands ignored until end of transaction block
+
+meridian=!# COMMIT;
+ROLLBACK
+
+meridian=# SELECT count(*) AS batch5_rows
+meridian-# FROM stg_events
+meridian-# WHERE batch_no = 5;
++-------------+
+| batch5_rows |
++-------------+
+|           0 |
++-------------+</code></pre>
+<p>Приведение упало на дробной задержке, и транзакция перешла в состояние ошибки:
+звёздочку в приглашении сменил восклицательный знак, следующая ступень получила
+<code>25P02</code>, а <code>COMMIT</code> ответил <code>ROLLBACK</code>. Цикл откатился целиком, вместе с
+выгрузкой: пятой пачки в стейджинге нет, и ни одна ступень не осталась
+загруженной наполовину. Чинят не данные, а ступени: раскладка приводит задержку
+только там, где её принимает <code>pg_input_is_valid</code> из <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a>, а правило
+<code>stg_verdict</code> с той же проверкой отправляет в отказы новое событие с дробной
+задержкой. Новую версию уже принятого события, если её задержка дробная,
+пересборка окна переложит в отказы, а <code>MERGE</code> хранилища удалит из годного окна.</p>
+<p><strong>Агрегат над пустотой — <code>NULL</code>, а не пустой массив.</strong></p>
+<pre><code class="language-sql">SELECT jsonb_agg(payload ORDER BY event_id) AS purchases_sep
+FROM events
+WHERE event_type = 'purchase' AND occurred_at &gt;= '2026-09-01';</code></pre>
+<pre><code class="language-text">+---------------+
+| purchases_sep |
++---------------+
+|               |
++---------------+</code></pre>
+<p>Журнал кончается августом, покупок в сентябре в нём нет, и <code>jsonb_agg</code> вернул
+<code>NULL</code> — как и <code>sum</code>, <code>array_agg</code> и остальные агрегаты над пустым набором.
+Исключение одно — <code>count</code>, который возвращает 0: поэтому счётчики сверки в
+<a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a> показывают нули, а не пустоту. Потребитель такого конвейера получит
+<code>null</code> там, где ждёт <code>[]</code>, и ошибки не будет нигде — в этом и ловушка. Починка
+одной функцией:</p>
+<pre><code class="language-sql">SELECT coalesce(jsonb_agg(payload ORDER BY event_id), '[]'::jsonb) AS purchases_sep
+FROM events
+WHERE event_type = 'purchase' AND occurred_at &gt;= '2026-09-01';</code></pre>
+<pre><code class="language-text">+---------------+
+| purchases_sep |
++---------------+
+| []            |
++---------------+</code></pre>
+<h2 id="6711-проверьте-себя">6.7.11 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/6.7.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Каждая строка стейджинга помнит номер своей выгрузки, <code>batch_no</code>.
+Сколько строк вернёт запрос ниже, от какой выгрузки в пачке больше всего строк и
+есть ли выгрузка, от которой в пачке не осталось ни одной?</p>
+<pre><code class="language-sql">SELECT batch_no, count(*) AS events
+FROM stg_events_last
+GROUP BY batch_no
+ORDER BY batch_no;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.7.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Аналитик сверяет витрину с раскладкой: число событий устройства
+<code>mobile</code> в <code>events_flat</code> и в документе витрины. Числа разошлись, и он пишет, что
+витрина потеряла события. Найдите ошибку: что не так в самой сверке и с какой
+ступенью конвейера должно совпадать число из документа?</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM events_flat WHERE device = 'mobile') AS flat_events,
+       (SELECT (doc -&gt;&gt; 'events')::integer
+        FROM device_showcase_mv
+        WHERE device = 'mobile') AS showcase_events;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.7.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Представление <code>stg_verdict</code> из раздела <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a> даёт строке пачки
+причину «bad_latency_ms», причину «no_app_version» или пустую причину, если
+строка годна. Сколько строк вернёт запрос ниже, будет ли среди них строка
+«bad_latency_ms» и куда попадут годные строки? Какое правило узла <a class="xref" href="../1-core/1.5-group-by.html">1.5</a> это
+решает?</p>
+<pre><code class="language-sql">SELECT reject_reason, count(*) AS rows_cnt
+FROM stg_verdict
+GROUP BY reject_reason
+ORDER BY reject_reason;</code></pre>
+<p><a href="../../solutions/6.7.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="6712-задачи">6.7.12 Задачи</h2>
+<ol>
+<li>Постройте перепись ключей для <code>drone_telemetry.metrics</code>. Все ли документы
+однородны, и что это меняет в проектировании приёмника?</li>
+<li>По переписи задачи 1 разложите телеметрию в колоночный приёмник
+<code>telemetry_flat</code>, а массив <code>motors_rpm</code> — в отдельную таблицу
+<code>telemetry_motors</code> «замер — мотор — обороты» через <code>jsonb_array_elements</code>
+и <code>LATERAL</code>. Контроль: у замера 1 четвёртый мотор — 3212 оборотов.</li>
+<li>Сначала добавьте в <code>events</code> одно событие с <code>"device": "kiosk"</code>, корректной
+задержкой и версией приложения и выгрузите его в стейджинг — вставкой
+и выгрузкой, как в <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>. Затем допишите в правило годности <code>stg_verdict</code>
+из <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a> третью причину отказа — <code>unknown_device</code> (устройство не из списка
+neurolink/mobile/terminal), — пересоберите по нему оба потока из пачки
+после дедупликации и покажите, что в <code>events_rejects</code> появилась ровно одна
+строка с этой причиной, а сверка «пачка = годные + отказы» по-прежнему
+сходится. Контроль: годных 1998, отказов 223.</li>
+<li>После задачи 3, которая добавила событие в журнал, выполните дозагрузку
+<a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> трижды подряд и покажите, что счётчик <code>inserted_now</code> держится
+на нуле; если источник успел пополниться, первый запуск его догонит.</li>
+<li>После задачи 3 в стейджинге <a class="xref" href="#675-%D0%B4%D0%B5%D0%B4%D1%83%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%B0">6.7.5</a> замените правило «побеждает поздняя
+пачка» на «побеждает ранняя». Что изменилось в строках 3 и 6 и чем это
+кончилось бы для приёмника?</li>
+<li>Соберите витрину-документ по клиенту — материализованное представление
+<code>client_showcase_mv</code>: имя, город, число заказов, словарь статусов, три
+последних события. Проверьте документ клиента 7. Контроль: у клиента 25
+словарь статусов — <code>{}</code>.</li>
+<li>У второго потока «Меридиана», заказов, есть деньги: их сходимость видна не
+только по счёту, но и по выручке. Соберите для заказов журнал
+<code>orders_journal</code> с секциями по кварталам <code>placed_at</code> (с первого по третий
+квартал 2026 года), загрузите в него <code>orders</code> и сверьте сырьё с журналом по
+числу заказов и по выручке. Затем отцепите секцию первого квартала в архив
+и покажите сверкой, что журнал согласован с сырьём в своём окне, а архив
+живёт отдельно и ничего не потерял. Контроль: в архиве 151 заказ
+на 14 057 047,50.</li>
+<li>После задачи 3, которая пересобрала потоки, напишите для пары
+<code>events_clean</code>/<code>events_rejects</code> сверку состава по образцу <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a> против их
+источника, пачки после дедупликации, — три числа, которые должны сойтись
+после каждого запуска.</li>
+<li>Ответьте руководителю платформы из тикета: какие три запроса надо
+запускать после каждой загрузки и что означает каждое из чисел.</li>
+<li>После задач 3 и 4 запустите <code>MERGE</code> из <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> ещё раз, а затем
+в транзакции, которую откатите, — сначала без условия у первой ветки,
+потом без условия у ветки <code>BY SOURCE</code>. Что сделал бы каждый запуск?
+Контроль: отчёт повторного запуска — 0 строк.</li>
+</ol>
+<p>Задачи решаются на базе, какой её оставила глава: с событиями <code>promo_click</code> из
+<a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a> и <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a> — разборы на них опираются. Эти строки, а заодно таблицы,
+представления и витрины узла, убирает раздел «Уборка» в конце решений. Если
+задачи вы не решаете, выполните эту уборку сразу после главы.</p>
+<h2 id="6713-коротко">6.7.13 Коротко</h2>
+<ul>
+<li>Дефекты считают до загрузки: <code>?</code> спрашивает, есть ли ключ, а <code>jsonb_typeof</code> —
+какого типа значение; отсутствующий ключ она не ловит (раздел <a class="xref" href="#672-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C-%D0%BA%D0%B0%D1%87%D0%B5%D1%81%D1%82%D0%B2%D0%B0-%D0%B4%D0%BE-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.7.2</a>).</li>
+<li>Негодное кладут в отдельную таблицу сырым документом с причиной, а проверку
+типа в правиле годности оборачивают в <code>coalesce</code>: пустота не проходит ни
+фильтр, ни его отрицание, и строка выпала бы из обоих потоков (раздел <a class="xref" href="#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a>).</li>
+<li>Повторы выгрузок снимает <code>DISTINCT ON (event_id)</code>, а порядок
+<code>ORDER BY event_id, batch_no DESC</code> оставляет позднюю версию (раздел <a class="xref" href="#675-%D0%B4%D0%B5%D0%B4%D1%83%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%B0">6.7.5</a>).</li>
+<li><code>NOT EXISTS</code> догружает только новые ключи; исправленное и пропавшее сверяет
+<code>MERGE</code> с <code>IS DISTINCT FROM</code> в первой ветке и окном пачки в условии ветки
+<code>BY SOURCE</code> (раздел <a class="xref" href="#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>).</li>
+<li>Правило годности — одно представление, и потоки пересобирают его окно;
+у хранилища ключ <code>PRIMARY KEY (event_id, occurred_at)</code>, а после загрузки
+сверяют счёт на швах и строки через <code>EXCEPT</code> в обе стороны (раздел <a class="xref" href="#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a>).</li>
+<li>Документ витрины собирают <code>jsonb_build_object</code>, <code>jsonb_object_agg</code> и
+<code>jsonb_agg</code>; пустоту агрегата заменяет <code>coalesce</code> (разделы <a class="xref" href="#678-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82">6.7.8</a> и <a class="xref" href="#6710-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.7.10</a>).</li>
+<li>Цикл — одна транзакция под <code>pg_advisory_xact_lock</code>: упавшая ступень
+откатывает его весь; выгрузка идёт от отметки минус окно опоздания,
+хранилище правит <code>MERGE</code> по окну (разделы <a class="xref" href="#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a> и <a class="xref" href="#6710-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.7.10</a>).</li>
+</ul>
+<h2 id="веха-data-инженер">Веха: Data-инженер</h2>
+<p>Этим узлом заканчивается маршрут data-инженера (список узлов — в оглавлении,
+раздел «<a class="xref doc" href="../../index.html#%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D1%8B-%D0%BF%D0%BE-%D1%80%D0%BE%D0%BB%D1%8F%D0%BC">Маршруты по ролям</a>»). Вы готовы к SQL-части этой работы: загрузка,
+идемпотентная дозагрузка, JSONB, секции, витрины, сверка.</p>
+<p>Отличие инженера данных от аналитика — не в сложности запросов, а в
+ответственности за <strong>шов</strong>: аналитик работает с данными, которые кто-то уже
+привёл в порядок, а инженер данных отвечает за то, чтобы порядок был и чтобы это
+можно было доказать сверкой.</p>
+<p>В книге для этой роли есть ещё: проектирование схемы — сущности, связи
+и нормальные формы, по которым раскладывают приёмник и справочники, — узел <a class="xref" href="../3-write/3.6-schema-design.html">3.6</a>
+части «Изменение данных и структура»; справочники с подчинением любой глубины —
+см. узел <a class="xref" href="6.1-recursive.html">6.1</a>; разбор и поиск текста по шаблону и по словам, с индексом GIN для
+большого каталога, — см. узел <a class="xref" href="6.4-text-search.html">6.4</a>; функции и триггеры, которые проверяют и
+раскладывают данные на стороне сервера, — узел <a class="xref" href="../7-dev/7.2-functions-triggers.html">7.2</a> части «Разработка
+приложений»; почему план медленной загрузки или витрины разошёлся с оценкой
+и как это чинят — узел <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a> части «Администрирование» (сам факт плана вы видели
+в узле <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> части «Транзакции и индексы»).</p>
+<p>Вне книги роли нужны: оркестратор, захват изменений (CDC), колоночные хранилища.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="6.6-partitioning.html">← 6.6 Секционирование таблиц</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.7.html">Решения задач</a> <a class="next" href="../7-dev/7.1-fixtures.html">7.1 Фикстуры, сброс стенда и проверки ссылочной целостности →</a></nav>
+</body>
+</html>

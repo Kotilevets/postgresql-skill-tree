@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.3 «Триггеры в деле: журнал изменений, страж перехода, UPSERT» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.3-triggers-practice.html">← Глава 7.3 Триггеры в деле</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-73-триггеры-в-деле-журнал-изменений-страж-перехода-upsert">Решения к узлу 7.3 «Триггеры в деле: журнал изменений, страж перехода, UPSERT»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава вместе с уборкой <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#738-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.3.8</a>.
+Из функций главы в <code>public</code> остались те, на которых стоят задачи:
+<code>audit_orders</code>, <code>guard_order_status</code> и <code>set_updated_at</code>; из таблиц — журнал
+<code>order_audit</code> (двадцать две записи). Двадцать один заказ, бывший в пути,
+доставлен (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#731-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B9-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.1</a>), четыре заказа из статуса <code>created</code> оплачены (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>), заказ 1
+вернулся в сборку (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#737-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.3.7</a>), а в каталоге появилась позиция 911 (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#735-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80%D1%8B-%D0%B8-upsert">7.3.5</a>).</p>
+<p>Три триггера главы на <code>orders</code> сняла уборка <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#738-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.3.8</a>, а задачи стоят на них:
+прежде любой задачи повесьте их заново теми же объявлениями, что в разделах
+<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#731-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B9-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.1</a>, <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#733-%D1%81%D1%82%D1%80%D0%B0%D0%B6-%D0%BF%D0%B5%D1%80%D0%B5%D1%85%D0%BE%D0%B4%D0%B0-%D1%82%D1%80%D0%B5%D1%82%D1%8C%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.3</a> и <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#737-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.3.7</a>. Блок выполняют один раз: повторный ответит <code>42710</code>.</p>
+<pre><code class="language-sql">CREATE TRIGGER orders_audit_trg
+    AFTER INSERT OR UPDATE OF status OR DELETE ON orders
+    FOR EACH ROW EXECUTE FUNCTION audit_orders();
+
+CREATE TRIGGER orders_guard_trg
+    BEFORE UPDATE OF status ON orders
+    FOR EACH ROW EXECUTE FUNCTION guard_order_status();
+
+CREATE TRIGGER orders_touch_trg BEFORE UPDATE ON orders
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();</code></pre>
+<p>Задача 4 выключает и счётчик очисток из задачи 2, а задачи 2 и 5 считают записи
+журнала вместе с возвратом заказа 12 из задачи 1 — без него их на одну меньше;
+задачи 1 и 3 берутся отдельно. Любая смена статуса в <code>orders</code> попадает в журнал
+сама. Раздел «Уборка» в конце файла убирает эти триггеры, возвращает заказы и
+каталог к исходным значениям и удаляет функции и таблицы узла — его выполняют и
+тогда, когда решена лишь одна задача или ни одной.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#739-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.3.9</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 2 строки: у <code>delivered</code> — 21, у <code>assembling</code> — 1.</p>
+<pre><code class="language-sql">SELECT new_status, count(*) AS rows_logged
+FROM order_audit
+GROUP BY new_status
+ORDER BY new_status;</code></pre>
+<pre><code class="language-text">+------------+-------------+
+| new_status | rows_logged |
++------------+-------------+
+| assembling |           1 |
+| delivered  |          21 |
++------------+-------------+</code></pre>
+<p>Журнал пишет триггер в той же транзакции, что и изменение: откаченная отмена
+заказа 12 ушла вместе со своей записью, как и запись о сборке из двух сессий
+раздела <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>, а рекурсивный перевод в сборку, упавший с <code>54001</code>, откатился
+целиком. Оплаты шли при выключенном журнале и следа не оставили вовсе
+(раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>). Остались переходы из пути в доставленные и один правильный
+перевод заказа 1 в сборку. Перечитать: раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#732-%D1%87%D0%B5%D0%B3%D0%BE-%D1%8D%D1%82%D0%BE%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D1%91%D1%82">7.3.2</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: <code>stock_qty</code> = 8 — вторая команда не вставила строку, а прибавила
+к остатку.</p>
+<pre><code class="language-sql">SELECT module_id, stock_qty
+FROM neuromodules
+WHERE module_id = 911;</code></pre>
+<pre><code class="language-text">+-----------+-----------+
+| module_id | stock_qty |
++-----------+-----------+
+|       911 |         8 |
++-----------+-----------+</code></pre>
+<p>Первая команда вставила модуль с остатком из <code>VALUES</code>. Вторая наткнулась
+на конфликт по ключу и выполнила ветку <code>DO UPDATE</code>: прибавила к остатку три
+штуки. Одна команда UPSERT делает либо вставку, либо обновление строки (узел
+<a class="xref" href="../book/3-write/3.2-upsert-merge.html">3.2</a>) — поэтому во втором случае и сработали триггеры обновления, а
+<code>AFTER INSERT</code> промолчал. Перечитать: узел <a class="xref" href="../book/3-write/3.2-upsert-merge.html">3.2</a>, раздел <a class="xref" href="../book/3-write/3.2-upsert-merge.html#321-on-conflict-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%B8%D1%82%D1%8C-%D0%B8%D0%BB%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C">3.2.1</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>nm_triggers</code> = 4, и все они служебные: триггеров главы на каталоге
+нет.</p>
+<pre><code class="language-sql">SELECT count(*) AS nm_triggers
+FROM pg_trigger
+WHERE tgrelid = 'neuromodules'::regclass;</code></pre>
+<pre><code class="language-text">+-------------+
+| nm_triggers |
++-------------+
+|           4 |
++-------------+</code></pre>
+<p>Без условия <code>NOT tgisinternal</code> в счёт попадают служебные триггеры внешних
+ключей: каталог ссылается на категории, а на каталог ссылаются позиции
+заказов, и оба ключа сервер проверяет своими триггерами. Разбивка по признаку
+это подтверждает:</p>
+<pre><code class="language-sql">SELECT tgisinternal, count(*) AS triggers
+FROM pg_trigger
+WHERE tgrelid = 'neuromodules'::regclass
+GROUP BY tgisinternal
+ORDER BY tgisinternal;</code></pre>
+<pre><code class="language-text">+--------------+----------+
+| tgisinternal | triggers |
++--------------+----------+
+| t            |        4 |
++--------------+----------+</code></pre>
+<p>Считать нужно только триггеры с <code>NOT tgisinternal</code>, как запрос уборки <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#738-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.3.8</a>.
+Перечитать: раздел <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#736-%D0%B3%D0%B4%D0%B5-%D0%BF%D0%BE%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B5%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%B2%D0%B8%D1%81%D0%B8%D1%82-%D0%BD%D0%B0-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">7.3.6</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: возврат в <code>returned</code> страж пропускает; первый запрет отвечает кодом
+<code>MER01</code>, второй — кодом <code>MER02</code>.</p>
+<p>Второе правило добавляется в ту же функцию — трогать <code>CREATE TRIGGER</code>
+не нужно: привязка ссылается на функцию по имени, и <code>CREATE OR REPLACE</code>
+меняет то, что выполнится при следующем событии. Первое правило переносится
+в новую версию дословно: <code>CREATE OR REPLACE</code> не дополняет тело, а заменяет
+его целиком, и потерять при этом старую проверку — самая частая ошибка
+в таких правках.</p>
+<p>Второму запрету нужен свой код. Взять для него тот же <code>MER01</code> —
+распространённая ошибка: приложение перестанет отличать «заказ отменён»
+от «заказ доставлен», а ради этого различия коды и заводились.</p>
+<pre><code class="language-sql">CREATE OR REPLACE FUNCTION guard_order_status() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.status = 'cancelled' AND NEW.status &lt;&gt; 'cancelled' THEN
+        RAISE EXCEPTION 'заказ % отменён: переход в статус % запрещён',
+                        OLD.order_id, NEW.status
+              USING ERRCODE = 'MER01',
+                    HINT = 'отменённый заказ оформляется заново';
+    END IF;
+    IF OLD.status = 'delivered' AND NEW.status = 'assembling' THEN
+        RAISE EXCEPTION 'заказ % доставлен: возврат в сборку запрещён',
+                        OLD.order_id
+              USING ERRCODE = 'MER02',
+                    HINT = 'для возврата оформляется статус returned';
+    END IF;
+    RETURN NEW;
+END;
+$$;</code></pre>
+<p>Проверок должно быть три, а не две. Запрет, который не пропускает ничего,
+работает не лучше сломанного триггера, поэтому первым делом убеждаемся, что
+разрешённый переход проходит. Доставленный заказ вернуть можно — но статусом
+<code>returned</code>, а не сборкой:</p>
+<pre><code class="language-sql">UPDATE orders SET status = 'returned' WHERE order_id = 12
+RETURNING order_id, status;</code></pre>
+<pre><code class="language-text">+----------+----------+
+| order_id |  status  |
++----------+----------+
+|       12 | returned |
++----------+----------+</code></pre>
+<p>Страж пропустил переход, а журнал из <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#731-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B9-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.1</a> записал его сам:</p>
+<pre><code class="language-sql">SELECT order_id, action, old_status, new_status
+FROM order_audit
+WHERE order_id = 12
+ORDER BY audit_id;</code></pre>
+<pre><code class="language-text">+----------+--------+------------+------------+
+| order_id | action | old_status | new_status |
++----------+--------+------------+------------+
+|       12 | UPDATE | delivered  | returned   |
++----------+--------+------------+------------+</code></pre>
+<p>Первый запрет проверяется дословно тем же обновлением, что и в <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#733-%D1%81%D1%82%D1%80%D0%B0%D0%B6-%D0%BF%D0%B5%D1%80%D0%B5%D1%85%D0%BE%D0%B4%D0%B0-%D1%82%D1%80%D0%B5%D1%82%D1%8C%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.3</a>. Проверка
+не формальность: <code>CREATE OR REPLACE</code> заменил тело целиком, и если старое правило
+потерялось при переносе, без ошибки пройдёт именно это обновление — заказ 2
+отменён, а его переводят в доставленные.</p>
+<pre><code class="language-sql">UPDATE orders SET status = 'delivered' WHERE order_id = 2;</code></pre>
+<pre><code class="language-text">ERROR:  MER01: заказ 2 отменён: переход в статус delivered запрещён
+HINT:  отменённый заказ оформляется заново</code></pre>
+<p>Код и текст те же, что в главе, — замена функции не изменила их ни на
+символ.</p>
+<p>Второй запрет — новый. Заказ 3 доставлен; возвращаем его в сборку:</p>
+<pre><code class="language-sql">UPDATE orders SET status = 'assembling' WHERE order_id = 3;</code></pre>
+<pre><code class="language-text">ERROR:  MER02: заказ 3 доставлен: возврат в сборку запрещён
+HINT:  для возврата оформляется статус returned</code></pre>
+<p>Оба сообщения написаны на языке предметной области и несут разные коды —
+приложение отличит «заказ отменён» от «заказ доставлен» по коду, не разбирая
+текст. Дальше в файле решений заказ 3 остаётся доставленным: <code>RAISE EXCEPTION</code> прервал обновление целиком, и <code>orders_touch_trg</code> тоже не оставил
+следа — отменённая операция не меняет ни строки, ни <code>updated_at</code>.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: журнал до опыта — 23 записи; в транзакции счётчик насчитал 2 очистки,
+а журнал не прибавил ни одной — снова 23; после отката заказов снова 439,
+а показаний счётчика нет.</p>
+<p><code>TRUNCATE</code> не удаляет строки по одной, поэтому построчного триггера на нём
+не бывает (<a class="xref" href="../book/7-dev/7.2-functions-triggers.html#7210-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.2.10</a>). Остаётся уровень команды — и он здесь не компромисс,
+а единственно правильный выбор: считать надо очистки, а не строки.</p>
+<pre><code class="language-sql">CREATE TABLE truncate_audit (
+    table_name text        PRIMARY KEY,
+    times      integer     NOT NULL DEFAULT 0,
+    last_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION note_truncate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO truncate_audit (table_name, times) VALUES (TG_TABLE_NAME, 1)
+    ON CONFLICT (table_name) DO UPDATE
+        SET times = truncate_audit.times + 1, last_at = now();
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER orders_truncate_trg
+    AFTER TRUNCATE ON orders
+    FOR EACH STATEMENT EXECUTE FUNCTION note_truncate();</code></pre>
+<p><code>TG_TABLE_NAME</code> — ещё одна служебная переменная рядом с <code>TG_OP</code> и <code>TG_NAME</code> из
+главы и <code>TG_LEVEL</code> из <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#726-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D0%BB%D0%B8-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0">7.2.6</a>: имя таблицы, на которой сработал триггер.
+Благодаря ей одна функция обслуживает счётчик для любого числа таблиц.</p>
+<p>Прежде чем очищать, запишем показание построчного журнала: сравнивать
+«после» будет не с чем, если «до» нигде не напечатано.</p>
+<pre><code class="language-sql">SELECT count(*) AS audit_before FROM order_audit;</code></pre>
+<pre><code class="language-text">+--------------+
+| audit_before |
++--------------+
+|           23 |
++--------------+</code></pre>
+<p>Проверять такое на живых данных нельзя, поэтому опыт идёт внутри транзакции
+из узла <a class="xref" href="../book/4-tx/4.1-transactions.html">4.1</a>. <code>CASCADE</code> обязателен: на <code>orders</code> ссылаются позиции заказов,
+платежи и доставки, и без него сервер откажется очищать таблицу. Весь опыт —
+один блок, от <code>BEGIN</code> до <code>ROLLBACK</code>, и выполнять его нужно целиком: строка
+<code>TRUNCATE</code>, взятая из его середины, без <code>BEGIN</code> перед ней сотрёт заказы,
+позиции, платежи и доставки по-настоящему.</p>
+<pre><code class="language-sql">BEGIN;
+
+TRUNCATE orders CASCADE;
+TRUNCATE orders CASCADE;
+
+SELECT (SELECT count(*) FROM orders)      AS orders_left,
+       (SELECT times FROM truncate_audit WHERE table_name = 'orders') AS truncates,
+       (SELECT count(*) FROM order_audit) AS audit_rows;
+
+ROLLBACK;</code></pre>
+<pre><code class="language-text">NOTICE:  00000: truncate cascades to table "order_items"
+NOTICE:  00000: truncate cascades to table "deliveries"
+NOTICE:  00000: truncate cascades to table "payments"
+NOTICE:  00000: truncate cascades to table "order_items"
+NOTICE:  00000: truncate cascades to table "deliveries"
+NOTICE:  00000: truncate cascades to table "payments"
++-------------+-----------+------------+
+| orders_left | truncates | audit_rows |
++-------------+-----------+------------+
+|           0 |         2 |         23 |
++-------------+-----------+------------+</code></pre>
+<p>Сервер дважды перечислил, что очистка унесла за собой, а три числа запроса,
+выполненного до отката, отвечают на три вопроса. Заказов не осталось.
+Счётчик показал <strong>два</strong> — вторая очистка уже пустой таблицы всё равно
+засчитана, ровно как в <a class="xref" href="../book/7-dev/7.2-functions-triggers.html#726-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8%D0%BB%D0%B8-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0">7.2.6</a>: команда была. А построчный журнал <code>order_audit</code>
+не прибавил ни одной записи: было двадцать три, осталось двадцать три — 439
+заказов исчезли, не оставив следа. Это то самое второе следствие из разбора
+ошибок узла <a class="xref" href="../book/7-dev/7.2-functions-triggers.html">7.2</a>, и здесь оно показано двумя числами, а не одним.</p>
+<p>Блок закончился откатом. Посмотрим, что после него осталось:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM orders)          AS orders_now,
+       (SELECT count(*) FROM truncate_audit)  AS counter_rows;</code></pre>
+<pre><code class="language-text">+------------+--------------+
+| orders_now | counter_rows |
++------------+--------------+
+|        439 |            0 |
++------------+--------------+</code></pre>
+<p>Откат вернул заказы — и забрал показания счётчика, потому что триггер на
+<code>TRUNCATE</code> работает внутри той же транзакции (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#732-%D1%87%D0%B5%D0%B3%D0%BE-%D1%8D%D1%82%D0%BE%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D1%91%D1%82">7.3.2</a>). Счётчик очисток считает
+только те, что зафиксированы.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: счётчики показали 3, 1 и 2: <code>BEFORE INSERT</code> насчитал попытки, а одну
+вставку и два обновления верно считают <code>AFTER</code>-триггеры.</p>
+<p>Причина завышения разобрана в <a class="xref" href="../book/7-dev/7.3-triggers-practice.html#735-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80%D1%8B-%D0%B8-upsert">7.3.5</a>: <code>INSERT … ON CONFLICT DO UPDATE</code> сначала
+пытается вставить строку и лишь потом узнаёт о конфликте. <code>BEFORE INSERT</code> к
+этому моменту уже отработал. Считать верно нужно там, где сервер уже знает
+исход, — в <code>AFTER</code>-триггерах: <code>AFTER INSERT</code> срабатывает только на настоящей
+вставке, <code>AFTER UPDATE</code> — только на настоящем обновлении.</p>
+<p>Поставим все три и сравним показания:</p>
+<pre><code class="language-sql">CREATE TABLE upsert_counters (
+    label text    PRIMARY KEY,
+    calls integer NOT NULL DEFAULT 0
+);
+
+CREATE FUNCTION bump_counter() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO upsert_counters (label, calls) VALUES (TG_NAME, 1)
+    ON CONFLICT (label) DO UPDATE SET calls = upsert_counters.calls + 1;
+    IF TG_WHEN = 'BEFORE' THEN
+        RETURN NEW;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER c1_before_insert BEFORE INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION bump_counter();
+CREATE TRIGGER c2_after_insert  AFTER  INSERT ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION bump_counter();
+CREATE TRIGGER c3_after_update  AFTER  UPDATE ON neuromodules
+    FOR EACH ROW EXECUTE FUNCTION bump_counter();</code></pre>
+<p>Три одинаковых обращения к каталогу: первое создаёт позицию, два следующих
+пополняют остаток.</p>
+<pre><code class="language-sql">INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (301, 11, 'NM-9201', 'Преобразователь ПК-41', 6, 70000.00, 2, DATE '2026-08-06')
+ON CONFLICT (module_id) DO UPDATE SET stock_qty = neuromodules.stock_qty + 2;
+
+INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (301, 11, 'NM-9201', 'Преобразователь ПК-41', 6, 70000.00, 2, DATE '2026-08-06')
+ON CONFLICT (module_id) DO UPDATE SET stock_qty = neuromodules.stock_qty + 2;
+
+INSERT INTO neuromodules
+    (module_id, category_id, article, title, generation, price, stock_qty, released_at)
+VALUES (301, 11, 'NM-9201', 'Преобразователь ПК-41', 6, 70000.00, 2, DATE '2026-08-06')
+ON CONFLICT (module_id) DO UPDATE SET stock_qty = neuromodules.stock_qty + 2;</code></pre>
+<pre><code class="language-sql">SELECT label, calls FROM upsert_counters ORDER BY label;</code></pre>
+<pre><code class="language-text">+------------------+-------+
+|      label       | calls |
++------------------+-------+
+| c1_before_insert |     3 |
+| c2_after_insert  |     1 |
+| c3_after_update  |     2 |
++------------------+-------+</code></pre>
+<p>Строка появилась одна, а <code>BEFORE INSERT</code> отчитался о трёх попытках: он видит
+намерение, а не результат. Верные числа дают два других счётчика — одна
+вставка и два обновления, и в сумме они как раз равны трём обращениям.</p>
+<p>Отсюда правило: счётчик и журнал вешают на <code>AFTER</code>. <code>BEFORE INSERT</code> остаётся
+для того, ради чего он и нужен, — правки <code>NEW</code> до записи; там завышение
+безвредно, потому что отменённая вставка ничего не меняет.</p>
+<pre><code class="language-sql">DROP TRIGGER c1_before_insert ON neuromodules;
+DROP TRIGGER c2_after_insert ON neuromodules;
+DROP TRIGGER c3_after_update ON neuromodules;</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: 2 строки, обе на <code>orders</code>: <code>orders_audit_trg</code> и <code>orders_truncate_trg</code>;
+после включения выключенных — 0.</p>
+<p>Стандартное представление <code>information_schema.triggers</code> для этого не годится:
+колонки состояния в нём нет вовсе, выключенный триггер выглядит там обычным
+(<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#736-%D0%B3%D0%B4%D0%B5-%D0%BF%D0%BE%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B5%D1%82%D1%8C-%D1%87%D1%82%D0%BE-%D0%B2%D0%B8%D1%81%D0%B8%D1%82-%D0%BD%D0%B0-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">7.3.6</a>). Нужен системный каталог, и в нём — <code>tgenabled</code>: <code>O</code> — включён,
+<code>D</code> — выключен.</p>
+<p>Чтобы запросу было что найти, выключим два триггера — как перед массовой
+загрузкой. <code>orders_truncate_trg</code> создаёт задача 2, так что без её разбора
+вторая команда ответит <code>42704</code>:</p>
+<pre><code class="language-sql">ALTER TABLE orders DISABLE TRIGGER orders_audit_trg;
+ALTER TABLE orders DISABLE TRIGGER orders_truncate_trg;</code></pre>
+<pre><code class="language-sql">SELECT c.relname AS table_name, t.tgname AS trigger_name
+FROM pg_trigger AS t
+JOIN pg_class AS c ON c.oid = t.tgrelid
+WHERE NOT t.tgisinternal AND t.tgenabled = 'D'
+ORDER BY c.relname, t.tgname;</code></pre>
+<pre><code class="language-text">+------------+---------------------+
+| table_name |    trigger_name     |
++------------+---------------------+
+| orders     | orders_audit_trg    |
+| orders     | orders_truncate_trg |
++------------+---------------------+</code></pre>
+<p>Соединение с <code>pg_class</code> нужно, чтобы вместо внутреннего номера таблицы
+получить её имя: <code>tgrelid</code> хранит тот же идентификатор, к которому в главе
+приводили строку через <code>'orders'::regclass</code>. Условие <code>NOT t.tgisinternal</code>
+обязательно и здесь — иначе в ответ попадут служебные триггеры внешних
+ключей.</p>
+<p>Запрос нарочно не ограничен таблицей <code>orders</code>: вопрос был «в своей базе»,
+и такой обход имеет смысл делать по всей базе — забытый выключенный триггер
+опаснее всего там, где его не ищут.</p>
+<p>Возвращаем оба на место и убеждаемся, что выключенных не осталось:</p>
+<pre><code class="language-sql">ALTER TABLE orders ENABLE TRIGGER orders_audit_trg;
+ALTER TABLE orders ENABLE TRIGGER orders_truncate_trg;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS still_disabled
+FROM pg_trigger AS t
+WHERE NOT t.tgisinternal AND t.tgenabled = 'D';</code></pre>
+<pre><code class="language-text">+----------------+
+| still_disabled |
++----------------+
+|              0 |
++----------------+</code></pre>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: все три просьбы закрыты триггерами, но журнал и счётчик очисток откат
+не переживают; сверка даёт 20 оплаченных заказов и 0 записей об оплате,
+и оплаты при выключенном журнале среди них не отличить от оплат до него.</p>
+<p>Письмо руководителю платформы по пунктам тикета MER-2266.</p>
+<p><strong>1. Журнал изменений статусов — сделано.</strong> Таблица <code>order_audit</code> и триггер
+<code>orders_audit_trg</code> (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#731-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B9-%D0%BF%D0%B5%D1%80%D0%B2%D0%B0%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.1</a>) пишут вставку, удаление и каждую смену статуса
+заказа: событие, старый и новый статус, роль и момент. Функция одна на три
+события, различает их по <code>TG_OP</code>. Цена — построчный триггер на <code>orders</code>: вызов
+функции и вставка строки в журнал на каждую строку, у которой меняли статус, и
+объём журнала растёт быстрее, чем сами заказы. Вопрос «кто» отвечается пока
+формально: все четыре приложения ходят под одной ролью, и в журнале у всех
+записей один <code>changed_by</code>. Разделение ролей — работа части «Безопасность».</p>
+<p><strong>2. <code>updated_at</code> — сделано.</strong> Триггер <code>orders_touch_trg</code> с функцией
+<code>set_updated_at</code> (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#737-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.3.7</a>) правит <code>NEW.updated_at</code> в <code>BEFORE UPDATE</code>, до записи
+строки. Договариваться с четырьмя командами не нужно: колонка проставляется
+независимо от того, что прислало приложение. Цена у этого двойная. Во-первых,
+триггер построчный и висит на всяком <code>UPDATE</code> таблицы <code>orders</code>, а не только на
+смене статуса: любое обновление заказа теперь проходит через вызов функции.
+Во-вторых, функция присваивает <code>NEW.updated_at</code> безусловно, и отметка времени,
+присланная приложением, затирается без предупреждения: своё значение приложению
+больше не провести, даже когда это осмысленно — перенос данных, исправление
+задним числом. Отдельно стоит подчеркнуть, чего делать было нельзя: тот же
+результат «в лоб», вторым <code>UPDATE</code> внутри триггера, даёт бесконечную рекурсию и
+падение на исчерпании стека — сервер от этого не защищает.</p>
+<p><strong>3. Отменённый заказ не станет доставленным — сделано.</strong> Триггер
+<code>orders_guard_trg</code> с функцией <code>guard_order_status</code> (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#733-%D1%81%D1%82%D1%80%D0%B0%D0%B6-%D0%BF%D0%B5%D1%80%D0%B5%D1%85%D0%BE%D0%B4%D0%B0-%D1%82%D1%80%D0%B5%D1%82%D1%8C%D1%8F-%D0%BF%D1%80%D0%BE%D1%81%D1%8C%D0%B1%D0%B0-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">7.3.3</a>, дополнена в задаче 1)
+прерывает недопустимый переход с кодом <code>MER01</code> или <code>MER02</code> и сообщением на языке
+предметной области. Ограничением <code>CHECK</code> это правило не выражается: <code>CHECK</code>
+видит только новую строку, а запрет описывает связь старого статуса с новым.
+Цена — не столько проверка на каждом изменении заказа, сколько место, где запрет
+живёт. Ограничение — часть схемы, и, чтобы его обойти, придётся его удалить:
+переключить существующий <code>CHECK</code> в невыполняемый сервер отказывается (<code>42809</code>).
+Триггер же выключается одной штатной командой перед массовой загрузкой (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>),
+и, пока он выключен, отменённый заказ станет доставленным без единой ошибки. Об
+этом — абзац «Ещё одна дыра» ниже: он про журнал, но выключается страж ровно так
+же.</p>
+<p><strong>Что из этого не переживёт отката.</strong> Не переживёт весь журнал: триггер
+работает внутри той же транзакции, что и изменение, и <code>ROLLBACK</code> забирает
+запись вместе с изменением (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#732-%D1%87%D0%B5%D0%B3%D0%BE-%D1%8D%D1%82%D0%BE%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB-%D0%BD%D0%B5-%D0%BF%D0%B5%D1%80%D0%B5%D0%B6%D0%B8%D0%B2%D1%91%D1%82">7.3.2</a>). Отменённая попытка не оставляет следов
+вообще — а именно попытка перевести отменённый заказ в доставленные и есть
+то, о чём спрашивал третий пункт. Не переживает отката и счётчик очисток
+из задачи 2. Журнал, обязанный переживать откат, строится вне базы; это
+узел <a class="xref" href="../book/9-sec/9.5-pgaudit.html">9.5</a>.</p>
+<p><strong>Ещё одна дыра, о которой стоит знать заранее.</strong> Триггер аудита выключается
+одной командой (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>), и, пока он выключен, данные меняются без следа.
+В самой главе это уже случилось: четыре заказа перешли в <code>paid</code> при выключенном
+<code>orders_audit_trg</code> (<a class="xref" href="../book/7-dev/7.3-triggers-practice.html#734-%D0%B2%D1%8B%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%BD%D1%8B%D0%B9-%D1%82%D1%80%D0%B8%D0%B3%D0%B3%D0%B5%D1%80">7.3.4</a>). Разрыв виден только сверкой счётчиков:</p>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM orders)                            AS orders_total,
+       (SELECT count(*) FROM order_audit)                       AS audit_rows,
+       (SELECT count(*) FROM orders WHERE status = 'paid')      AS paid_now,
+       (SELECT count(*) FROM order_audit WHERE new_status = 'paid') AS paid_logged;</code></pre>
+<pre><code class="language-text">+--------------+------------+----------+-------------+
+| orders_total | audit_rows | paid_now | paid_logged |
++--------------+------------+----------+-------------+
+|          439 |         23 |       20 |           0 |
++--------------+------------+----------+-------------+</code></pre>
+<p>Двадцать оплаченных заказов и ноль записей о переходе в оплату. Шестнадцать из
+них обходятся без записи законно: они были оплачены раньше, чем появился журнал.
+Четыре — разрыв, и отличить их от шестнадцати по самому журналу нельзя: никакой
+запрос не покажет строк, которых нет. Их выдаёт показание, записанное до
+выключения. Здесь выручает и случайность: загрузка перевела заказы в оплату,
+не тронув платежей, и платежи этих четырёх по-прежнему ждут подтверждения
+(<code>pending</code>) — по ним их и находит уборка ниже. Рассчитывать на такую соседнюю
+таблицу нельзя, поэтому выключение триггера аудита и считается операцией с
+двумя обязательными частями.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Узел изменил две таблицы шаблона — заказы и каталог, — оставил на <code>orders</code>
+четыре триггера и завёл свои функции и журналы; уборка возвращает таблицы
+к исходным значениям и удаляет остальное. Триггеры удаляем первыми: иначе
+<code>orders_touch_trg</code> перепишет <code>updated_at</code> в каждом возвращаемом заказе, а журнал
+запишет саму уборку. Вместе с ними — триггеры каталога из задачи 3: задача
+удаляет их сама, но у того, кто бросил её на середине, они остались бы и не дали
+удалить свою функцию. Статусы, которые меняли массовые команды, возвращаем по
+содержимому, а не по списку номеров: заказ в пути узнаётся по доставке, которая
+ещё в полёте (<code>in_flight</code>), а неоплаченный — по платежу, который ждёт
+подтверждения (<code>pending</code>). <code>IF EXISTS</code> пропускает то, чего уже нет, без ошибки,
+остальные значения заданы явно, поэтому блок безопасен и при повторе, и после
+любой одной задачи. Если задачи вы не решаете, выполните её сразу после главы.</p>
+<pre><code class="language-sql">DROP TRIGGER IF EXISTS orders_touch_trg ON orders;
+DROP TRIGGER IF EXISTS orders_guard_trg ON orders;
+DROP TRIGGER IF EXISTS orders_audit_trg ON orders;
+DROP TRIGGER IF EXISTS orders_truncate_trg ON orders;
+DROP TRIGGER IF EXISTS c1_before_insert ON neuromodules;
+DROP TRIGGER IF EXISTS c2_after_insert ON neuromodules;
+DROP TRIGGER IF EXISTS c3_after_update ON neuromodules;
+
+UPDATE orders SET status = 'in_transit'
+WHERE status = 'delivered'
+  AND order_id IN (SELECT order_id FROM deliveries WHERE status = 'in_flight');
+UPDATE orders SET status = 'created'
+WHERE status = 'paid'
+  AND order_id IN (SELECT order_id FROM payments WHERE status = 'pending');
+UPDATE orders SET status = 'delivered', updated_at = '2026-01-10 03:00:00+00'
+WHERE order_id = 1;
+UPDATE orders SET status = 'delivered', updated_at = '2026-02-20 20:00:00+00'
+WHERE order_id = 12;
+
+DELETE FROM neuromodules WHERE module_id IN (301, 911);</code></pre>
+<p>Функции и журналы узла удаляются последними, когда на них уже не ссылается
+ни один триггер.</p>
+<pre><code class="language-sql">DROP FUNCTION IF EXISTS set_updated_at();
+DROP FUNCTION IF EXISTS guard_order_status();
+DROP FUNCTION IF EXISTS audit_orders();
+DROP FUNCTION IF EXISTS note_truncate();
+DROP FUNCTION IF EXISTS bump_counter();
+
+DROP TABLE IF EXISTS order_audit;
+DROP TABLE IF EXISTS truncate_audit;
+DROP TABLE IF EXISTS upsert_counters;</code></pre>
+<pre><code class="language-sql">SELECT (SELECT count(*) FROM neuromodules)                        AS modules,
+       (SELECT count(*) FROM orders WHERE status = 'paid')        AS paid,
+       (SELECT count(*) FROM orders WHERE status = 'in_transit')  AS in_transit,
+       (SELECT count(*) FROM pg_trigger
+         WHERE tgrelid = 'orders'::regclass AND NOT tgisinternal) AS order_triggers;</code></pre>
+<pre><code class="language-text">+---------+------+------------+----------------+
+| modules | paid | in_transit | order_triggers |
++---------+------+------------+----------------+
+|      24 |   16 |         21 |              0 |
++---------+------+------------+----------------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.3-triggers-practice.html">← Глава 7.3 Триггеры в деле</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.3 Рамка окна: ROWS, RANGE, GROUPS — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="5.2-ranks.html">← 5.2 Ранги и смещения</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/5.3.html">Решения задач</a> <a class="next" href="5.4-funnels-cohorts.html">5.4 Воронки, когорты, LTV и CAC →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1588">Тикет MER-1588</a></li>
+<li><a href="#531-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E">5.3.1 Рамка по умолчанию</a></li>
+<li><a href="#532-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BD%D0%B0-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0">5.3.2 Как устроена рамка</a></li>
+<li><a href="#533-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-last_value">5.3.3 Ловушка last_value</a></li>
+<li><a href="#534-rows-range-%D0%B8-groups">5.3.4 ROWS, RANGE и GROUPS</a></li>
+<li><a href="#535-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.3.5 Разбор ошибок</a></li>
+<li><a href="#536-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">5.3.6 Проверьте себя</a></li>
+<li><a href="#537-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">5.3.7 Задачи</a></li>
+<li><a href="#538-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">5.3.8 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="53-рамка-окна-rows-range-groups">5.3 Рамка окна: ROWS, RANGE, GROUPS</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 5 · Аналитика → <strong>5.3</strong><br>
+<strong>Требует:</strong> <a href="5.2-ranks.html">5.2</a><br>
+<strong>Открывает:</strong> <a href="5.4-funnels-cohorts.html">5.4</a> Воронки, когорты, LTV и CAC<br>
+<strong>Навыки узла:</strong> рамка окна · <code>ROWS BETWEEN</code> · <code>RANGE</code> · <code>GROUPS</code> ·
+нарастающий итог · скользящее среднее</p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1588">Тикет MER-1588</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1588
+ОТ:         Финансовый контроль
+КОМУ:       Аналитик
+ПРИОРИТЕТ:  повышенный
+
+В месячном отчёте выручка скачет: март и май больше чем в полтора
+раза выше предыдущих месяцев, апрель и июнь снова проваливаются.
+Руководство спрашивает, растём мы или падаем, а по такому графику
+не видно.
+
+Нужно две колонки: нарастающий итог с начала года и скользящее
+среднее за три месяца — оно сгладит скачки.
+
+Ещё: аналитик пробовал вывести последнее значение ряда через
+last_value, получил ту же строку, что и текущая. Объясните.</code></pre>
+<p>Окно с <code>ORDER BY</code> из прошлого узла даёт строкам порядок. Но сколько строк
+функция при этом видит? Ответ задаётся <strong>рамкой</strong> окна (frame; отсюда и название
+узла) — не путать с рамкой из линий, в которой книга печатает вывод psql, — и по
+умолчанию она устроена не так, как ожидает большинство.</p>
+<h2 id="531-рамка-по-умолчанию">5.3.1 Рамка по умолчанию</h2>
+<p>Когда в окне есть <code>ORDER BY</code>, PostgreSQL подставляет рамку <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code> — «от начала окна до текущей строки
+включительно». Точнее — до последней строки, равной текущей по <code>ORDER BY</code> окна.
+Пока значения в <code>ORDER BY</code> не повторяются, как месяцы в нашем ряду, это и есть
+текущая строка; что меняют повторы, покажет раздел <a class="xref" href="#534-rows-range-%D0%B8-groups">5.3.4</a>.</p>
+<p>Именно поэтому обычный агрегат с <code>ORDER BY</code> в окне —
+<code>sum(выручка) OVER (ORDER BY месяц)</code> — даёт нарастающий итог, хотя про рамку
+в нём ни слова: сервер сам подставил рамку «от начала до текущей строки».
+Проверим это прямо и сразу добавим вторую колонку тикета:</p>
+<pre><code class="language-sql">WITH monthly AS (
+    SELECT date_trunc('month', o.placed_at)::date AS месяц,
+           sum(o.total_amount) AS выручка
+    FROM orders AS o
+    WHERE o.status = 'delivered'
+    GROUP BY 1
+)
+SELECT месяц, выручка,
+       sum(выручка) OVER (ORDER BY месяц) AS "нарастающий итог",
+       round(avg(выручка) OVER (ORDER BY месяц ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)) AS "среднее за 3 мес"
+FROM monthly
+ORDER BY месяц;</code></pre>
+<pre><code class="language-text">+------------+------------+------------------+------------------+
+|   месяц    |  выручка   | нарастающий итог | среднее за 3 мес |
++------------+------------+------------------+------------------+
+| 2026-01-01 | 2793250.00 |       2793250.00 |          2793250 |
+| 2026-02-01 | 2305660.00 |       5098910.00 |          2549455 |
+| 2026-03-01 | 4028435.00 |       9127345.00 |          3042448 |
+| 2026-04-01 | 3149120.00 |      12276465.00 |          3161072 |
+| 2026-05-01 | 4979880.00 |      17256345.00 |          4052478 |
+| 2026-06-01 | 3621220.00 |      20877565.00 |          3916740 |
+| 2026-07-01 | 4325505.00 |      25203070.00 |          4308868 |
+| 2026-08-01 | 1816430.00 |      27019500.00 |          3254385 |
++------------+------------+------------------+------------------+</code></pre>
+<p>Обе колонки тикета готовы одним запросом.</p>
+<p><strong>Нарастающий итог</strong> — <code>sum(...) OVER (ORDER BY месяц)</code> без явной рамки:
+каждая строка суммирует всё от начала до себя. В августе набежало 27 019 500 ₽
+за год.</p>
+<p><strong>Скользящее среднее</strong> — та же функция, но с рамкой <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code>: две строки назад плюс текущая, то есть три месяца. Скачки
+сгладились: майский всплеск 4 979 880 превратился в 4 052 478, и линия стала
+читаемой.</p>
+<p>Сравните первые строки: в январе среднее равно самой выручке, в феврале —
+среднему за два месяца. Рамка не «дотягивается» за пределы окна и просто берёт
+то, что есть. Для скользящих средних это нормально, но помните: первые точки
+такого ряда посчитаны по меньшему числу наблюдений и потому менее надёжны.</p>
+<p>Весь ряд — на рисунке 1: столбцы — выручка месяца, линия — скользящее среднее.</p>
+<figure><a href="../img/frames-revenue.svg"><img src="../img/frames-revenue.svg" alt="Столбцы выручки с января по август в миллионах рублей и линия скользящего среднего за три месяца; августовский столбец помечен звёздочкой как неполный"></a><figcaption>Рисунок 1. Выручка по месяцам и скользящее среднее за три месяца; август неполный.</figcaption></figure>
+<p>Последний месяц на рисунке помечен звёздочкой: он неполный. Вот заказы
+августа по статусам:</p>
+<pre><code class="language-sql">SELECT status, count(*) AS заказов, max(placed_at)::date AS "последний заказ"
+FROM orders
+WHERE placed_at &gt;= DATE '2026-08-01'
+GROUP BY status
+ORDER BY status;</code></pre>
+<pre><code class="language-text">+------------+---------+-----------------+
+|   status   | заказов | последний заказ |
++------------+---------+-----------------+
+| created    |       2 | 2026-08-20      |
+| paid       |       8 | 2026-08-20      |
+| assembling |       4 | 2026-08-18      |
+| in_transit |      15 | 2026-08-15      |
+| delivered  |      26 | 2026-08-20      |
++------------+---------+-----------------+</code></pre>
+<p>Заказы в данных кончаются 20 августа, и доставлена из них меньше половины:
+остальные ещё в работе, а выручка считается только по доставленным. Поэтому
+низкий августовский столбец о спаде не говорит, и сравнивать его с полными
+месяцами нельзя. Последнюю точку скользящего среднего он тоже тянет вниз.</p>
+<h2 id="532-как-устроена-рамка">5.3.2 Как устроена рамка</h2>
+<p>Общая запись такая:</p>
+<pre><code class="language-sql">функция() OVER (
+    ORDER BY колонка
+    ROWS BETWEEN нижняя_граница AND верхняя_граница
+)</code></pre>
+<p>Границы задаются из пяти вариантов:</p>
+<table>
+<thead>
+<tr><th>граница</th><th>значение</th></tr>
+</thead>
+<tbody>
+<tr><td><code>UNBOUNDED PRECEDING</code></td><td>начало окна</td></tr>
+<tr><td><code>N PRECEDING</code></td><td>на N строк назад</td></tr>
+<tr><td><code>CURRENT ROW</code></td><td>текущая строка</td></tr>
+<tr><td><code>N FOLLOWING</code></td><td>на N строк вперёд</td></tr>
+<tr><td><code>UNBOUNDED FOLLOWING</code></td><td>конец окна</td></tr>
+</tbody>
+</table>
+<p>Отсюда набор типовых рамок:</p>
+<table>
+<thead>
+<tr><th>задача</th><th>рамка</th></tr>
+</thead>
+<tbody>
+<tr><td>нарастающий итог</td><td><code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code></td></tr>
+<tr><td>скользящее среднее за 3</td><td><code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code></td></tr>
+<tr><td>центрированное среднее за 3</td><td><code>ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING</code></td></tr>
+<tr><td>итог по всему окну</td><td><code>ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING</code></td></tr>
+<tr><td>остаток до конца</td><td><code>ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING</code></td></tr>
+</tbody>
+</table>
+<p>Рамка живёт <strong>внутри</strong> секции окна: если в окне есть <code>PARTITION BY</code>, рамка
+никогда не пересекает границу секции. Скользящее среднее по хабам не подмешает
+данные соседнего хаба.</p>
+<p>И правило, которое стоит запомнить: <strong>рамку пишут только вместе с <code>ORDER BY</code>
+в окне</strong>. Формально <code>ROWS</code> без порядка сервер примет, но «две строки назад»
+будет означать «две строки в том порядке, в каком они пришли», а он не
+гарантирован. Разберём это в разборе ошибок — там же увидим, почему <code>RANGE</code>
+со смещением (<code>1 PRECEDING</code> и подобными) в такой ситуации отказывается работать
+вовсе. Без смещения <code>RANGE</code> и без порядка работает: от <code>UNBOUNDED PRECEDING</code>
+до <code>CURRENT ROW</code> он захватывает всё окно, потому что без <code>ORDER BY</code> все строки
+для него равны текущей.</p>
+<h2 id="533-ловушка-last_value">5.3.3 Ловушка last_value</h2>
+<p>Третий вопрос тикета. Аналитик написал <code>last_value</code> и получил текущую строку —
+и это не ошибка, а прямое следствие рамки по умолчанию:</p>
+<pre><code class="language-sql">WITH monthly AS (
+    SELECT date_trunc('month', o.placed_at)::date AS месяц,
+           sum(o.total_amount) AS выручка
+    FROM orders AS o
+    WHERE o.status = 'delivered'
+    GROUP BY 1
+)
+SELECT месяц, выручка,
+       last_value(выручка) OVER (ORDER BY месяц) AS "last_value по умолчанию",
+       last_value(выручка) OVER (
+           ORDER BY месяц
+           ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+       ) AS "last_value с рамкой"
+FROM monthly
+ORDER BY месяц;</code></pre>
+<pre><code class="language-text">+------------+------------+-------------------------+---------------------+
+|   месяц    |  выручка   | last_value по умолчанию | last_value с рамкой |
++------------+------------+-------------------------+---------------------+
+| 2026-01-01 | 2793250.00 |              2793250.00 |          1816430.00 |
+| 2026-02-01 | 2305660.00 |              2305660.00 |          1816430.00 |
+| 2026-03-01 | 4028435.00 |              4028435.00 |          1816430.00 |
+| 2026-04-01 | 3149120.00 |              3149120.00 |          1816430.00 |
+| 2026-05-01 | 4979880.00 |              4979880.00 |          1816430.00 |
+| 2026-06-01 | 3621220.00 |              3621220.00 |          1816430.00 |
+| 2026-07-01 | 4325505.00 |              4325505.00 |          1816430.00 |
+| 2026-08-01 | 1816430.00 |              1816430.00 |          1816430.00 |
++------------+------------+-------------------------+---------------------+</code></pre>
+<p>Третья колонка в точности повторяет вторую. Логика безупречна: рамка по
+умолчанию заканчивается на текущей строке (месяцы в ряду не повторяются), значит
+последняя строка рамки — и есть текущая. Функция вернула последнее, что видела.</p>
+<p>Четвёртая колонка с явной рамкой до конца окна даёт то, чего ждал аналитик:
+1 816 430 — выручку августа — во всех строках.</p>
+<p>Запомните асимметрию: <strong><code>first_value</code> работает «сама собой», <code>last_value</code>
+почти всегда требует явной рамки</strong>. Причина — та же рамка по умолчанию:
+её начало совпадает с началом окна, а конец — нет.</p>
+<h2 id="534-rows-range-и-groups">5.3.4 ROWS, RANGE и GROUPS</h2>
+<p>Слово перед <code>BETWEEN</code> определяет, в чём измеряются границы. Разница видна
+только при одинаковых значениях в <code>ORDER BY</code>:</p>
+<pre><code class="language-sql">SELECT m.title AS модуль, m.generation AS поколение,
+       count(*) OVER (ORDER BY m.generation, m.title
+                               ROWS   BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS "ROWS",
+       count(*) OVER (ORDER BY m.generation RANGE  BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS "RANGE",
+       count(*) OVER (ORDER BY m.generation GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) AS "GROUPS 1 PRECEDING"
+FROM neuromodules AS m
+WHERE m.category_id IN (2, 7)
+ORDER BY m.generation, m.title;</code></pre>
+<pre><code class="language-text">+------------------+-----------+------+-------+--------------------+
+|      модуль      | поколение | ROWS | RANGE | GROUPS 1 PRECEDING |
++------------------+-----------+------+-------+--------------------+
+| Эхо-2 Шумодав    |         2 |    1 |     1 |                  1 |
+| Синапс-3 Базовый |         3 |    2 |     3 |                  3 |
+| Эхо-3 Диапазон   |         3 |    3 |     3 |                  3 |
+| Синапс-4 Базовый |         4 |    4 |     5 |                  4 |
+| Синапс-4 Лайт    |         4 |    5 |     5 |                  4 |
++------------------+-----------+------+-------+--------------------+</code></pre>
+<p>Смотрите на строки третьего поколения. <code>ROWS</code> даёт 2 и 3: границу рамки он
+проводит по <strong>физическим строкам</strong>, у каждой она своя. <code>RANGE</code> даёт 3 и 3:
+границу он проводит по <strong>значению</strong> <code>ORDER BY</code>, поэтому обе строки третьего
+поколения попадают в рамку друг друга и считают одни и те же три строки.
+Строки с одинаковым значением <code>ORDER BY</code> окна называют <strong>равными</strong>
+(в документации — peers); здесь это модули одного поколения. Сама функция
+во всех трёх случаях считает строки — <code>count(*)</code> иначе не умеет; режим меняет
+лишь то, где рамка заканчивается.</p>
+<p>У третьей колонки рамка другая — со смещением <code>1 PRECEDING</code>. С <code>UNBOUNDED PRECEDING</code> разницы бы не вышло: конец рамки <code>GROUPS</code> тянет до последней из
+равных строк так же, как <code>RANGE</code>, и колонка повторила бы соседнюю строка
+в строку. Своя мера видна только на смещении: <code>1 PRECEDING</code> у <code>GROUPS</code> — это
+предыдущая группа равных строк целиком. Поэтому обе строки четвёртого поколения
+дают 4: две строки своего поколения плюс две строки третьего, а одинокая строка
+второго поколения в рамку уже не попадает. У <code>ROWS</code> то же <code>1 PRECEDING</code>
+означало бы ровно одну строку назад, сколько бы равных строк ни стояло рядом.</p>
+<p>Порядок окна у <code>ROWS</code> на одну колонку длиннее: после поколения идёт название
+(одноимённых модулей в каталоге нет, хотя схема их не запрещает).
+Числа, которые насчитает <code>ROWS</code>, второй ключ не меняет — строки третьего
+поколения всё равно получат 2 и 3, — он решает только, какой строке достанется
+меньшее число. Без него это решал бы сервер, как ему удобнее, и у вас числа
+могли бы встать наоборот: та же ловушка, что с <code>row_number</code> в узле <a class="xref" href="5.2-ranks.html">5.2</a>. <code>RANGE</code>
+и <code>GROUPS</code> второй ключ не нужен и даже вреден: равные строки у них получают
+одинаковый результат, а с названием в порядке окна равных строк не осталось бы
+вовсе. <code>RANGE</code> тогда повторил бы <code>ROWS</code>, а группой для <code>GROUPS</code> стала бы каждая
+отдельная строка, и <code>1 PRECEDING</code> означал бы одну строку назад, а не поколение.</p>
+<p>Три режима рядом — на рисунке 2: для строки «Синапс-4 Базовый» рамка <code>ROWS</code>
+кончается на ней самой, <code>RANGE</code> — на последней равной строке, а <code>GROUPS</code> берёт
+её поколение и предыдущее целиком. <code>ROWS</code> предсказуем и нужен скользящим
+средним; <code>RANGE</code> — режим по умолчанию.</p>
+<figure><a href="../img/frames-modes.svg"><img src="../img/frames-modes.svg" alt="Пять модулей по поколениям; для текущей строки закрашены рамки трёх режимов: ROWS кончается на ней самой, RANGE на последней равной, GROUPS берёт и предыдущее поколение"></a><figcaption>Рисунок 2. Рамки ROWS, RANGE и GROUPS для одной текущей строки.</figcaption></figure>
+<p>Практический вывод: <strong>если в <code>ORDER BY</code> окна возможны повторы, а вам нужен
+именно счёт строк — пишите <code>ROWS</code> явно и добавьте в порядок окна уникальную
+колонку</strong>. Умолчание <code>RANGE</code> даст нарастающий итог со ступеньками, и на графике
+это будет выглядеть как ошибка данных, а <code>ROWS</code> без уникального ключа расставит
+равные строки как придётся.</p>
+<p>У <code>RANGE</code> есть и вторая форма — с интервалом вместо числа: <code>RANGE BETWEEN INTERVAL '7 days' PRECEDING AND CURRENT ROW</code>. Она считает по значению времени,
+а не по числу строк, и потому не сбивается, если в каком-то дне записей нет.
+Для рядов с пропусками это правильный инструмент.</p>
+<h2 id="535-разбор-ошибок">5.3.5 Разбор ошибок</h2>
+<p><strong>Рамка <code>ROWS</code> без порядка: ошибки нет, а смысла нет.</strong></p>
+<pre><code class="language-sql">SELECT title,
+       sum(price) OVER (ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM neuromodules;</code></pre>
+<p>Запрос выполняется. Сервер берёт «предыдущую строку» в том порядке,
+в каком строки к нему пришли, — а этот порядок, как мы знаем с узла <a class="xref" href="../1-core/1.1-order-limit.html">1.1</a>,
+не гарантирован. Сумма «с предыдущей» у каждого модуля зависит от того, кто
+оказался перед ним, и может измениться от запуска к запуску — ошибки при этом
+не будет. Это опаснее отказа: неверный отчёт выглядит как верный.</p>
+<p><strong>Рамка <code>RANGE</code> со смещением требует ровно одной колонки порядка.</strong></p>
+<pre><code class="language-sql">SELECT title,
+       count(*) OVER (ORDER BY price, title RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">ERROR:  42P20: RANGE with offset PRECEDING/FOLLOWING requires exactly one ORDER BY column</code></pre>
+<p>Причина в природе <code>RANGE</code>: чтобы понять, что значит «на единицу меньше»,
+серверу нужна ровно одна величина, от которой отсчитывать. По двум колонкам это
+не определено. Та же ошибка появится, если <code>ORDER BY</code> в окне вовсе отсутствует.</p>
+<p><strong>Отрицательное смещение.</strong></p>
+<pre><code class="language-sql">SELECT title,
+       count(*) OVER (ORDER BY price ROWS BETWEEN -1 PRECEDING AND CURRENT ROW)
+FROM neuromodules;</code></pre>
+<pre><code class="language-text">ERROR:  22013: frame starting offset must not be negative</code></pre>
+<p>Код <code>22013</code>. Смещение задаётся неотрицательным числом; «на строку вперёд»
+записывается через <code>FOLLOWING</code>, а не через минус.</p>
+<h2 id="536-проверьте-себя">5.3.6 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/5.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Нарастающий счёт заказов по дням написан без явной рамки.
+Предскажите, что покажет колонка «заказов с начала» у заказов последнего дня
+выборки: будет ли она расти на единицу от строки к строке?</p>
+<pre><code class="language-sql">SELECT o.order_id, o.placed_at::date AS день,
+       count(*) OVER (ORDER BY o.placed_at::date) AS "заказов с начала"
+FROM orders AS o
+WHERE o.placed_at &lt; DATE '2026-01-14'
+ORDER BY o.placed_at, o.order_id;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/5.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Скользящее среднее выручки хаба <code>SPB-NORTH</code> за три месяца
+посчитано рамкой в строках. Найдите ошибку: какие месяцы на самом деле попали
+в рамку июльской строки и как записать рамку, чтобы она мерила месяцы,
+а не строки?</p>
+<pre><code class="language-sql">WITH monthly AS (
+    SELECT date_trunc('month', o.placed_at)::date AS месяц,
+           sum(o.total_amount) AS выручка
+    FROM orders AS o
+    JOIN hubs AS h ON h.hub_id = o.hub_id
+    WHERE o.status = 'delivered' AND h.code = 'SPB-NORTH'
+    GROUP BY 1
+)
+SELECT месяц, выручка,
+       round(avg(выручка) OVER (ORDER BY месяц ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)) AS "среднее за 3 мес"
+FROM monthly
+ORDER BY месяц;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/5.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Правлению нужны только летние месяцы, и аналитик отобрал их тем
+же запросом, в котором считается скользящее среднее. Совпадёт ли среднее июня
+со средним того же месяца в разделе <a class="xref" href="#531-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E">5.3.1</a>? Какое правило узла <a class="xref" href="5.1-windows.html">5.1</a> решает исход?</p>
+<pre><code class="language-sql">WITH monthly AS (
+    SELECT date_trunc('month', o.placed_at)::date AS месяц,
+           sum(o.total_amount) AS выручка
+    FROM orders AS o
+    WHERE o.status = 'delivered'
+    GROUP BY 1
+)
+SELECT месяц, выручка,
+       round(avg(выручка) OVER (ORDER BY месяц ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)) AS "среднее за 3 мес"
+FROM monthly
+WHERE месяц &gt;= DATE '2026-06-01'
+ORDER BY месяц;</code></pre>
+<p><a href="../../solutions/5.3.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="537-задачи">5.3.7 Задачи</h2>
+<ol>
+<li>Постройте нарастающий итог заказов по каждому хабу отдельно. Контроль:
+у заказа 85 нарастающий итог хаба — 707 950,00.</li>
+<li>Посчитайте скользящее среднее заряда каждого дрона за пять последних замеров.
+Контроль: у <code>2026-08-18 04:43:00+00</code> — 73 и 81,0.</li>
+<li>Выведите для каждого месяца долю его выручки в нарастающем итоге
+из раздела <a class="xref" href="#531-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E">5.3.1</a>. Контроль: 8 строк; у <code>2026-05-01</code> — 28,9.</li>
+<li>Постройте центрированное скользящее среднее выручки за три месяца
+и объясните, чем оно отличается от обычного.</li>
+<li>Выведите для каждого заказа сумму первого и последнего заказа его клиента.
+Не забудьте про рамку для <code>last_value</code>. Контроль: у заказа 147 —
+87 480,00 и 93 450,00.</li>
+<li>Постройте нарастающий итог цен по каталогу, упорядочив по поколению,
+сначала с <code>ROWS</code>, затем с <code>RANGE</code>. Объясните, почему числа разошлись
+и почему окну с <code>ROWS</code> нужен второй ключ порядка.</li>
+<li>Для каждого заказа посчитайте, сколько заказов размещено за семь дней
+до него включительно, через <code>RANGE BETWEEN INTERVAL '7 days' PRECEDING AND CURRENT ROW</code> по <code>placed_at</code>. Рядом посчитайте то же окном
+<code>ROWS BETWEEN 6 PRECEDING AND CURRENT ROW</code> и объясните, почему числа
+расходятся.</li>
+<li>В отчёте коллеги рядом с каждым модулем стоит название самого дорогого
+модуля его категории: <code>last_value</code> от названия в окне по категории
+с порядком по цене. Но колонка повторяет название самой строки. Найдите
+причину и исправьте окно; проверьте на категориях 2 и 7.</li>
+</ol>
+<h2 id="538-коротко">5.3.8 Коротко</h2>
+<ul>
+<li>Агрегат с <code>ORDER BY</code> в окне и без явной рамки даёт нарастающий итог: сервер
+подставляет рамку <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>
+(разделы <a class="xref" href="#531-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E">5.3.1</a> и <a class="xref" href="#534-rows-range-%D0%B8-groups">5.3.4</a>).</li>
+<li>Скользящее среднее — та же функция с рамкой в строках:
+<code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code> берёт текущую строку и две перед
+ней, а первые точки ряда посчитаны по меньшему числу строк (раздел <a class="xref" href="#531-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E">5.3.1</a>).</li>
+<li>Рамку пишут только вместе с порядком в окне, и границу секции окна она
+не пересекает (раздел <a class="xref" href="#532-%D0%BA%D0%B0%D0%BA-%D1%83%D1%81%D1%82%D1%80%D0%BE%D0%B5%D0%BD%D0%B0-%D1%80%D0%B0%D0%BC%D0%BA%D0%B0">5.3.2</a>).</li>
+<li><code>last_value</code> без явной рамки возвращает текущую строку, а при повторах —
+последнюю из равных ей (раздел <a class="xref" href="#534-rows-range-%D0%B8-groups">5.3.4</a>); до конца окна рамку дотягивает
+<code>ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING</code> (раздел <a class="xref" href="#533-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-last_value">5.3.3</a>).</li>
+<li><code>ROWS</code> меряет рамку строками, <code>RANGE</code> — значением порядка, <code>GROUPS</code> —
+группами равных строк. Если в порядке окна возможны повторы, а нужен счёт
+строк, пишут <code>ROWS</code> и добавляют в порядок уникальную колонку (раздел <a class="xref" href="#534-rows-range-%D0%B8-groups">5.3.4</a>).</li>
+<li>Для ряда с пропусками рамку меряют значением: <code>RANGE</code> с интервалом
+не сбивается, если за какой-то день записей нет (раздел <a class="xref" href="#534-rows-range-%D0%B8-groups">5.3.4</a>).</li>
+<li><code>RANGE</code> со смещением принимает ровно одну колонку порядка, иначе сервер
+отвечает <code>42P20</code> (раздел <a class="xref" href="#535-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">5.3.5</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Набор оконных инструментов собран: агрегаты без потери строк, ранги, соседние
+строки, скользящие расчёты. Узел <strong><a class="xref" href="5.4-funnels-cohorts.html">5.4</a> Воронки, когорты, LTV и CAC</strong> применит
+его к продуктовой аналитике — конверсии по этапам и удержание по месяцам первого
+заказа, а узел <a class="xref" href="5.5-revenue-dashboard.html">5.5</a> соберёт эти расчёты в панель для правления.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="5.2-ranks.html">← 5.2 Ранги и смещения</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/5.3.html">Решения задач</a> <a class="next" href="5.4-funnels-cohorts.html">5.4 Воронки, когорты, LTV и CAC →</a></nav>
+</body>
+</html>

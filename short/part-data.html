@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Коротко: Часть 6 · Инженерия данных — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#61-%D0%B8%D0%B5%D1%80%D0%B0%D1%80%D1%85%D0%B8%D0%B8-with-recursive">6.1 Иерархии: WITH RECURSIVE</a></li>
+<li><a href="#62-jsonb-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B-%D0%B8-unnest">6.2 JSONB, массивы и UNNEST</a></li>
+<li><a href="#63-lateral-%D0%B8-json_table-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.3 LATERAL и JSON_TABLE: документ в строки</a></li>
+<li><a href="#64-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA">6.4 Поиск по тексту: регулярные выражения и полнотекстовый поиск</a></li>
+<li><a href="#65-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-copy-upsert-%D0%B8-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD">6.5 Загрузка данных: COPY, UPSERT и обновление витрин</a></li>
+<li><a href="#66-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86-range-list-hash">6.6 Секционирование таблиц: RANGE, LIST, HASH</a></li>
+<li><a href="#67-%D0%BA%D0%BE%D0%BD%D0%B2%D0%B5%D0%B9%D0%B5%D1%80-etl-%D0%BE%D1%82-%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B0-%D1%81%D0%BE%D0%B1%D1%8B%D1%82%D0%B8%D0%B9-%D0%B4%D0%BE-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B">6.7 Конвейер ETL: от журнала событий до витрины</a></li>
+</ol>
+</details>
+<main>
+<h1 id="коротко-часть-6--инженерия-данных">Коротко: Часть 6 · Инженерия данных</h1>
+<p>Итоги узлов части — разделы «Коротко» глав в порядке чтения. Каждый пункт — правило узла и раздел, где оно показано; ссылка под итогом ведёт в главу.</p>
+<h2 id="61-иерархии-with-recursive">6.1 Иерархии: WITH RECURSIVE</h2>
+<ul>
+<li><code>WITH RECURSIVE</code> состоит из двух частей: якорная выполняется один раз
+и задаёт начало обхода, рекурсивная присоединяет к строкам прошлого шага
+следующий уровень; обход кончается, когда шаг ничего не нашёл (раздел <a class="xref" href="../book/6-data/6.1-recursive.html#612-%D1%80%D0%B5%D0%BA%D1%83%D1%80%D1%81%D0%B8%D0%B2%D0%BD%D1%8B%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D1%8F%D0%BA%D0%BE%D1%80%D1%8C-%D0%B8-%D1%88%D0%B0%D0%B3">6.1.2</a>).</li>
+<li>Путь и уровень накапливают в колонках по ходу обхода, а надёжный порядок
+обхода в глубину даёт оговорка <code>SEARCH DEPTH FIRST BY</code>, а не сортировка
+по строке пути (раздел <a class="xref" href="../book/6-data/6.1-recursive.html#613-%D0%BF%D1%83%D1%82%D1%8C-%D0%BE%D1%82-%D0%BA%D0%BE%D1%80%D0%BD%D1%8F">6.1.3</a>).</li>
+<li>Откуда начать, решает якорь: любой узел в нём даёт своё поддерево;
+куда идти — вниз или вверх, — решает только условие соединения
+в рекурсивной части (разделы <a class="xref" href="../book/6-data/6.1-recursive.html#614-%D0%BF%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D0%BE-%D0%BE%D0%B1%D1%85%D0%BE%D0%B4-%D0%BD%D0%B5-%D0%BE%D1%82-%D0%BA%D0%BE%D1%80%D0%BD%D1%8F">6.1.4</a> и <a class="xref" href="../book/6-data/6.1-recursive.html#615-%D0%BF%D1%83%D1%82%D1%8C-%D0%BD%D0%B0%D0%B2%D0%B5%D1%80%D1%85">6.1.5</a>).</li>
+<li>Свёртку по поддереву строят из пар «предок — потомок», где каждый узел —
+предок самому себе; данные присоединяют <code>LEFT JOIN</code> снаружи рекурсии,
+а строки такого отчёта между собой не складывают (раздел <a class="xref" href="../book/6-data/6.1-recursive.html#616-%D1%81%D0%B2%D1%91%D1%80%D1%82%D0%BA%D0%B0-%D0%BF%D0%BE-%D0%BF%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D1%83">6.1.6</a>).</li>
+<li>Цикл в данных делает обход бесконечным: условие на уровень обрывает его
+грубо, <code>UNION</code> спасает лишь от одинаковых строк, а <code>CYCLE</code> останавливает
+обход и показывает круг (раздел <a class="xref" href="../book/6-data/6.1-recursive.html#617-%D0%BA%D0%BE%D0%B3%D0%B4%D0%B0-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%81%D1%8F">6.1.7</a>).</li>
+<li>Без слова <code>RECURSIVE</code> имя не видно из собственного тела, и сервер отвечает
+<code>42P01</code>; агрегат в рекурсивной части и рекурсивное имя на дополняемой
+стороне внешнего соединения дают <code>42P19</code> (раздел <a class="xref" href="../book/6-data/6.1-recursive.html#618-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.1.8</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.1-recursive.html#6111-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.1.11 в главе</a></p>
+<h2 id="62-jsonb-массивы-и-unnest">6.2 JSONB, массивы и UNNEST</h2>
+<ul>
+<li><code>-&gt;</code> отдаёт значение документом, <code>-&gt;&gt;</code> — текстом: для показа и сравнения
+со строкой берут <code>-&gt;&gt;</code>, для шага внутрь документа — <code>-&gt;</code>; элементы
+массива в документе считают с нуля (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#622-%D1%87%D1%82%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B4%D0%B2%D0%B5-%D1%81%D1%82%D1%80%D0%B5%D0%BB%D0%BA%D0%B8-%D0%B8-%D0%BE%D0%BD%D0%B8-%D1%80%D0%B0%D0%B7%D0%BD%D1%8B%D0%B5">6.2.2</a>).</li>
+<li>Поле, которого нет, и поле с опечаткой в имени дают <code>NULL</code> без ошибки;
+<code>null</code> внутри документа от отсутствия ключа отличает <code>jsonb_typeof</code>, а что
+в колонке бывает, показывает карта ключей (разделы <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#623-%D0%BF%D0%BE%D0%BB%D1%8F-%D0%BD%D0%B5%D1%82--%D0%B8-%D1%8D%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BE%D1%88%D0%B8%D0%B1%D0%BA%D0%B0">6.2.3</a> и <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a>).</li>
+<li>Число из <code>-&gt;&gt;</code> — текст и сравнивается по алфавиту: условие на число пишут
+на языке путей (<code>@?</code>, <code>@@</code>), если карта ключей показала, что поле — число;
+для арифметики значение приводят к числу (разделы <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a> и <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>).</li>
+<li><code>@&gt;</code> проверяет, что документ содержит фрагмент, и для массива внутри
+документа это вхождение, а не равенство; <code>?</code>, <code>?&amp;</code> и <code>?|</code> спрашивают
+о ключах (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#626-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D0%BF%D0%BE-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%83">6.2.6</a>).</li>
+<li>Массив собирает <code>array_agg</code> с <code>ORDER BY</code> внутри, разбирает <code>unnest</code>; номера
+элементов идут с единицы, число элементов надёжно даёт <code>cardinality</code>,
+а перечень одним значением проверяют через <code>= ANY</code> (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>).</li>
+<li>Самые дорогие ошибки с документами не дают ошибки, поэтому результат
+сверяют с общим числом строк (раздел <a class="xref" href="../book/6-data/6.2-jsonb-arrays.html#628-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.2.8</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.2-jsonb-arrays.html#6211-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.2.11 в главе</a></p>
+<h2 id="63-lateral-и-json_table-документ-в-строки">6.3 LATERAL и JSON_TABLE: документ в строки</h2>
+<ul>
+<li>Подзапрос в <code>FROM</code> по умолчанию не видит соседей слева; слово <code>LATERAL</code>
+выполняет его для каждой строки левой части и открывает ему её колонки
+(раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li>Функция в <code>FROM</code> неявно считается <code>LATERAL</code>, и слово перед ней ничего
+не меняет; явно его требует только подзапрос (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li>«Последние N на каждый объект» — подзапрос с <code>ORDER BY</code> и <code>LIMIT</code> под
+<code>CROSS JOIN LATERAL</code>; если справа может не найтись ничего, а строку слева
+терять нельзя, пишут <code>LEFT JOIN LATERAL</code> с <code>ON TRUE</code> (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li><code>JSON_TABLE</code> раскладывает документ соседа слева в строки и колонки
+с настоящими типами; массив разворачивает <code>NESTED PATH</code>, номер элемента
+даёт <code>FOR ORDINALITY</code> (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#632-json_table-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%B8-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">6.3.2</a>).</li>
+<li>Без <code>LATERAL</code> ссылка подзапроса на соседа слева даёт <code>42P01</code>, и лекарство
+называет строка <code>HINT</code> (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>).</li>
+<li>Значение, которое не легло в тип колонки, <code>JSON_TABLE</code> молча заменяет
+пустотой; громкий отказ даёт <code>ERROR ON ERROR</code> у самой колонки, а число
+непустых значений всё равно сверяют с числом строк (раздел <a class="xref" href="../book/6-data/6.3-lateral-json-table.html#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.3-lateral-json-table.html#636-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.3.6 в главе</a></p>
+<h2 id="64-поиск-по-тексту-регулярные-выражения-и-полнотекстовый-поиск">6.4 Поиск по тексту: регулярные выражения и полнотекстовый поиск</h2>
+<ul>
+<li><code>~</code> различает регистр, <code>~*</code> — нет; <code>^</code> и <code>$</code> привязывают шаблон к началу
+и концу строки, без них он найдёт кусок посередине (разделы <a class="xref" href="../book/6-data/6.4-text-search.html#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a> и <a class="xref" href="../book/6-data/6.4-text-search.html#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li><code>regexp_match</code> возвращает массив групп шаблона; строка другой формы даёт
+пустое значение, а не кусок, разрезанный не там (раздел <a class="xref" href="../book/6-data/6.4-text-search.html#641-%D1%80%D0%B5%D0%B3%D1%83%D0%BB%D1%8F%D1%80%D0%BD%D1%8B%D0%B5-%D0%B2%D1%8B%D1%80%D0%B0%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%84%D0%BE%D1%80%D0%BC%D0%B0-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8">6.4.1</a>).</li>
+<li>Полнотекстовый поиск сравнивает основы слов: <code>to_tsvector</code> разбирает текст,
+<code>plainto_tsquery</code> — запрос, <code>@@</code> проверяет совпадение, а конфигурация языка
+решает, к какой основе сведётся слово (разделы <a class="xref" href="../book/6-data/6.4-text-search.html#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> и <a class="xref" href="../book/6-data/6.4-text-search.html#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li>Строку из поисковой формы отдают <code>websearch_to_tsquery</code>: она понимает минус,
+<code>or</code> и кавычки и не падает, а <code>to_tsquery</code> ждёт выражение с операторами
+и на обычной фразе отвечает <code>42601</code> (разделы <a class="xref" href="../book/6-data/6.4-text-search.html#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a> и <a class="xref" href="../book/6-data/6.4-text-search.html#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li>Вес <code>ts_rank</code> сравнивают только между строками одного запроса, а строкам
+с равным весом нужен второй ключ сортировки (раздел <a class="xref" href="../book/6-data/6.4-text-search.html#642-%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D1%82%D0%B5%D0%BA%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA-%D1%81%D0%BB%D0%BE%D0%B2%D0%BE-%D0%B2-%D0%BB%D1%8E%D0%B1%D0%BE%D0%B9-%D1%84%D0%BE%D1%80%D0%BC%D0%B5">6.4.2</a>).</li>
+<li>Индекс GIN строят по тому же выражению, что стоит в условии, и после него
+собирают статистику <code>ANALYZE</code>; выражение без конфигурации — другое, и индекс
+по нему сервер не построит: <code>42P17</code> (разделы <a class="xref" href="../book/6-data/6.4-text-search.html#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> и <a class="xref" href="../book/6-data/6.4-text-search.html#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+<li>Вектор под индекс хранят колонкой <code>STORED</code>: виртуальную колонку сервер
+не индексирует. Метки <code>setweight</code> нужны, когда вектор собран из нескольких
+полей (разделы <a class="xref" href="../book/6-data/6.4-text-search.html#643-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%B4%D0%BB%D1%8F-%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0-gin-%D0%BF%D0%BE-%D0%B2%D0%B5%D0%BA%D1%82%D0%BE%D1%80%D1%83">6.4.3</a> и <a class="xref" href="../book/6-data/6.4-text-search.html#644-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.4.4</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.4-text-search.html#648-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.4.8 в главе</a></p>
+<h2 id="65-загрузка-данных-copy-upsert-и-обновление-витрин">6.5 Загрузка данных: COPY, UPSERT и обновление витрин</h2>
+<ul>
+<li><code>COPY … FROM STDIN</code> грузит поток одной командой с одной фиксацией, а
+<code>HEADER match</code> сверяет заголовок файла с перечисленными колонками и при
+перестановке колонок отказывает (разделы <a class="xref" href="../book/6-data/6.5-batch-load.html#651-copy-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BC">6.5.1</a> и <a class="xref" href="../book/6-data/6.5-batch-load.html#657-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.5.7</a>).</li>
+<li><code>COPY</code> выполняется целиком или никак: негодная строка роняет всю команду;
+<code>ON_ERROR ignore</code> пропускает только строки с неразборчивым значением,
+а <code>REJECT_LIMIT</code> ставит пропускам предел (раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#652-%D0%B2%D1%81%D1%91-%D0%B8%D0%BB%D0%B8-%D0%BD%D0%B8%D1%87%D0%B5%D0%B3%D0%BE">6.5.2</a>).</li>
+<li>Повторяемую загрузку строят на <code>ON CONFLICT … DO UPDATE</code>, а условие <code>WHERE</code>
+с <code>IS DISTINCT FROM</code> не даёт переписывать неизменившиеся строки
+(разделы <a class="xref" href="../book/6-data/6.5-batch-load.html#653-upsert-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%83%D1%8E-%D0%BC%D0%BE%D0%B6%D0%BD%D0%BE-%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8%D1%82%D1%8C">6.5.3</a> и <a class="xref" href="../book/6-data/6.5-batch-load.html#654-%D0%BD%D0%B5-%D1%82%D1%80%D0%BE%D0%B3%D0%B0%D1%82%D1%8C-%D1%82%D0%BE-%D1%87%D1%82%D0%BE-%D0%BD%D0%B5-%D0%BC%D0%B5%D0%BD%D1%8F%D0%BB%D0%BE%D1%81%D1%8C">6.5.4</a>).</li>
+<li>Загрузка ничего не знает о витринах: <code>REFRESH MATERIALIZED VIEW</code> ставят
+последним шагом задания, один раз после последней пачки (раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>).</li>
+<li>Снимок, созданный <code>WITH NO DATA</code>, до первого <code>REFRESH</code> отвечает <code>55000</code>,
+а не пустым результатом (раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#655-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.5.5</a>).</li>
+<li><code>COPY</code> с путём читает файл на сервере (<code>58P01</code>); файл со своей машины
+читает метакоманда <code>\copy</code> и кладёт во временную промежуточную таблицу,
+откуда строки идут в каталог одной командой (раздел <a class="xref" href="../book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.5-batch-load.html#6510-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.5.10 в главе</a></p>
+<h2 id="66-секционирование-таблиц-range-list-hash">6.6 Секционирование таблиц: RANGE, LIST, HASH</h2>
+<ul>
+<li>Секционированная таблица строк не хранит: сервер кладёт строку в секцию
+по значению ключа, а строку без подходящей секции отвергает с <code>23514</code>
+(разделы <a class="xref" href="../book/6-data/6.6-partitioning.html#661-%D0%B7%D0%B0%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B1%D0%B5%D0%B7-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B9">6.6.1</a> и <a class="xref" href="../book/6-data/6.6-partitioning.html#663-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D1%80%D0%B0%D0%B7%D1%8A%D0%B5%D0%B7%D0%B6%D0%B0%D1%8E%D1%82%D1%81%D1%8F-%D1%81%D0%B0%D0%BC%D0%B8">6.6.3</a>).</li>
+<li>Нижняя граница секции входит в неё, верхняя — нет: <code>FROM</code> следующей секции
+дословно повторяет <code>TO</code> предыдущей (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#662-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D0%B8-%D0%B8%D1%85-%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D1%8B">6.6.2</a>).</li>
+<li>Секция по умолчанию принимает всё, что не подошло другим, но мешает завести
+секцию задним числом и попадает в план запроса, чьё условие выходит
+за объявленные границы (разделы <a class="xref" href="../book/6-data/6.6-partitioning.html#665-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE-%D1%83%D0%BC%D0%BE%D0%BB%D1%87%D0%B0%D0%BD%D0%B8%D1%8E-%D0%B8-%D0%B5%D1%91-%D1%86%D0%B5%D0%BD%D0%B0">6.6.5</a> и <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>).</li>
+<li><code>PARTITION BY LIST</code> раскладывает строки по перечисленным значениям,
+<code>HASH</code> — примерно поровну по остатку от хеша (разделы <a class="xref" href="../book/6-data/6.6-partitioning.html#666-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%81%D0%BF%D0%B8%D1%81%D0%BA%D1%83">6.6.6</a> и <a class="xref" href="../book/6-data/6.6-partitioning.html#667-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D0%BF%D0%BE-%D1%85%D0%B5%D1%88%D1%83">6.6.7</a>).</li>
+<li><code>DETACH PARTITION</code> одной командой выводит секцию из таблицы, и её строки
+живут дальше обычной таблицей; <code>ATTACH PARTITION</code> возвращает её
+с границами, названными заново (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#669-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B0%D1%80%D0%BE%D0%B3%D0%BE-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%BE%D0%B9">6.6.9</a>).</li>
+<li>Отсечение секций работает, только когда условие стоит на самом ключе:
+приведение <code>recorded_at::date</code> над ключом его отключает (раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6610-%D0%BA%D0%B0%D0%BA%D0%B8%D0%B5-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%B8-%D1%87%D0%B8%D1%82%D0%B0%D0%B5%D1%82-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">6.6.10</a>).</li>
+<li>Первичный ключ секционированной таблицы обязан включать колонку разрезания,
+а индекс, объявленный на родителе, сервер строит в каждой секции сам
+(раздел <a class="xref" href="../book/6-data/6.6-partitioning.html#6611-%D0%BA%D0%BB%D1%8E%D1%87%D0%B8-%D0%B8-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%BD%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B">6.6.11</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.6-partitioning.html#6616-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.6.16 в главе</a></p>
+<h2 id="67-конвейер-etl-от-журнала-событий-до-витрины">6.7 Конвейер ETL: от журнала событий до витрины</h2>
+<ul>
+<li>Дефекты считают до загрузки: <code>?</code> спрашивает, есть ли ключ, а <code>jsonb_typeof</code> —
+какого типа значение; отсутствующий ключ она не ловит (раздел <a class="xref" href="../book/6-data/6.7-etl.html#672-%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C-%D0%BA%D0%B0%D1%87%D0%B5%D1%81%D1%82%D0%B2%D0%B0-%D0%B4%D0%BE-%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8">6.7.2</a>).</li>
+<li>Негодное кладут в отдельную таблицу сырым документом с причиной, а проверку
+типа в правиле годности оборачивают в <code>coalesce</code>: пустота не проходит ни
+фильтр, ни его отрицание, и строка выпала бы из обоих потоков (раздел <a class="xref" href="../book/6-data/6.7-etl.html#674-%D0%BE%D1%82%D0%B1%D1%80%D0%B0%D0%BA%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE-%D0%BD%D0%B5%D0%B3%D0%BE%D0%B4%D0%BD%D0%BE%D0%B5-%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE">6.7.4</a>).</li>
+<li>Повторы выгрузок снимает <code>DISTINCT ON (event_id)</code>, а порядок
+<code>ORDER BY event_id, batch_no DESC</code> оставляет позднюю версию (раздел <a class="xref" href="../book/6-data/6.7-etl.html#675-%D0%B4%D0%B5%D0%B4%D1%83%D0%BF%D0%BB%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D1%8F-%D0%BF%D0%BE%D1%82%D0%BE%D0%BA%D0%B0">6.7.5</a>).</li>
+<li><code>NOT EXISTS</code> догружает только новые ключи; исправленное и пропавшее сверяет
+<code>MERGE</code> с <code>IS DISTINCT FROM</code> в первой ветке и окном пачки в условии ветки
+<code>BY SOURCE</code> (раздел <a class="xref" href="../book/6-data/6.7-etl.html#676-%D0%B8%D0%B4%D0%B5%D0%BC%D0%BF%D0%BE%D1%82%D0%B5%D0%BD%D1%82%D0%BD%D0%B0%D1%8F-%D0%B4%D0%BE%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B0">6.7.6</a>).</li>
+<li>Правило годности — одно представление, и потоки пересобирают его окно;
+у хранилища ключ <code>PRIMARY KEY (event_id, occurred_at)</code>, а после загрузки
+сверяют счёт на швах и строки через <code>EXCEPT</code> в обе стороны (раздел <a class="xref" href="../book/6-data/6.7-etl.html#677-%D0%BF%D1%80%D0%B8%D1%91%D0%BC%D0%BD%D0%B8%D0%BA-%D1%81-%D1%81%D0%B5%D0%BA%D1%86%D0%B8%D1%8F%D0%BC%D0%B8-%D0%B8-%D1%81%D0%B2%D0%B5%D1%80%D0%BA%D0%B0">6.7.7</a>).</li>
+<li>Документ витрины собирают <code>jsonb_build_object</code>, <code>jsonb_object_agg</code> и
+<code>jsonb_agg</code>; пустоту агрегата заменяет <code>coalesce</code> (разделы <a class="xref" href="../book/6-data/6.7-etl.html#678-%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82">6.7.8</a> и <a class="xref" href="../book/6-data/6.7-etl.html#6710-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.7.10</a>).</li>
+<li>Цикл — одна транзакция под <code>pg_advisory_xact_lock</code>: упавшая ступень
+откатывает его весь; выгрузка идёт от отметки минус окно опоздания,
+хранилище правит <code>MERGE</code> по окну (разделы <a class="xref" href="../book/6-data/6.7-etl.html#679-%D0%BF%D0%BE%D0%BB%D0%BD%D1%8B%D0%B9-%D1%86%D0%B8%D0%BA%D0%BB">6.7.9</a> и <a class="xref" href="../book/6-data/6.7-etl.html#6710-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.7.10</a>).</li>
+</ul>
+<p><a href="../book/6-data/6.7-etl.html#6713-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">Раздел 6.7.13 в главе</a></p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="../index.html">Содержание</a> <a href="../%D0%9A%D0%9E%D0%A0%D0%9E%D0%A2%D0%9A%D0%9E.html">Коротко: все страницы</a></nav>
+</body>
+</html>

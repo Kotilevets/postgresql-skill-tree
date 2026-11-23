@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6.3 LATERAL и JSON_TABLE: документ в строки — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="6.2-jsonb-arrays.html">← 6.2 JSONB, массивы и UNNEST</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.3.html">Решения задач</a> <a class="next" href="6.4-text-search.html">6.4 Поиск по тексту →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-1830">Тикет MER-1830</a></li>
+<li><a href="#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1 LATERAL: подзапрос, который смотрит влево</a></li>
+<li><a href="#632-json_table-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%B8-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">6.3.2 JSON_TABLE: документ в строки и колонки</a></li>
+<li><a href="#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3 Разбор ошибок</a></li>
+<li><a href="#634-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">6.3.4 Проверьте себя</a></li>
+<li><a href="#635-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">6.3.5 Задачи</a></li>
+<li><a href="#636-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">6.3.6 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="63-lateral-и-json_table-документ-в-строки">6.3 LATERAL и JSON_TABLE: документ в строки</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 6 · Инженерия данных → <strong>6.3</strong><br>
+<strong>Требует:</strong> <a href="6.2-jsonb-arrays.html">6.2</a><br>
+<strong>Открывает:</strong> <a href="6.5-batch-load.html">6.5</a> Загрузка данных; <a href="../8-admin/8.1-explain-analyze.html">8.1</a> Глубокий разбор плана<br>
+<strong>Навыки узла:</strong> <code>CROSS JOIN LATERAL</code> · <code>LEFT JOIN LATERAL … ON TRUE</code> ·
+<code>JSON_TABLE</code>: <code>NESTED PATH</code>, <code>FOR ORDINALITY</code>, <code>ERROR ON ERROR</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-1830">Тикет MER-1830</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-1830
+ОТ:         Отдел эксплуатации
+КОМУ:       Инженер данных
+ПРИОРИТЕТ:  повышенный
+
+Две просьбы операторов к карточке дрона.
+
+В карточке нужны три последние записи телеметрии, а не одна.
+Сейчас приложение делает для этого отдельный запрос на каждый
+дрон.
+
+Саму телеметрию нужно видеть таблицей: показатели колонками,
+обороты — по строке на мотор, а не документом.
+
+Нужно: «последние N записей на каждый объект» одним запросом;
+документ — таблицей с настоящими типами колонок.</code></pre>
+<p>Узел <a class="xref" href="6.2-jsonb-arrays.html">6.2</a> научил работать со значениями, внутри которых лежит много: документом
+и массивом. Дважды там функция в <code>FROM</code> сослалась на соседа слева, и дважды
+объяснение откладывалось. Этот узел с него начинает: слово <code>LATERAL</code> разрешает
+подзапросу в <code>FROM</code> смотреть влево, и просьба операторов «последние N записей
+на каждый объект» решается одним запросом. Тем же правом пользуется
+<code>JSON_TABLE</code>: она стоит в <code>FROM</code> и раскладывает документ соседа слева в строки
+и колонки с настоящими типами.</p>
+<p>Узел ничего не создаёт и не меняет: все запросы идут по исходным таблицам
+«Меридиана», и начинает он с той базы, какой её оставил узел <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>.</p>
+<h2 id="631-lateral-подзапрос-который-смотрит-влево">6.3.1 LATERAL: подзапрос, который смотрит влево</h2>
+<p>Элементы списка <code>FROM</code> по умолчанию независимы: каждый вычисляется сам по себе,
+и правый не знает о левом. Поэтому подзапрос в <code>FROM</code> не может сослаться
+на соседа по <code>FROM</code> — сервер откажет (разбор в <a class="xref" href="#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>). Коррелированный
+подзапрос из узла <a class="xref" href="../2-sql/2.3-subqueries-cte.html">2.3</a> внешнюю строку видит, но стоит в <code>SELECT</code> или <code>WHERE</code>
+и возвращает одно значение. <code>LATERAL</code> нужен, когда на каждую строку слева надо
+получить несколько строк или колонок — как три последние записи телеметрии
+ниже.</p>
+<p>Слово <code>LATERAL</code> снимает запрет смотреть влево: помеченный им подзапрос
+вычисляется <strong>для каждой строки</strong> левой части и видит её колонки.</p>
+<p>Для функции в <code>FROM</code> это слово подразумевается всегда: <code>unnest(b.codes)</code>
+в разделе <a class="xref" href="6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a> и <code>jsonb_object_keys(e.payload)</code> в разделе <a class="xref" href="6.2-jsonb-arrays.html#624-%D0%BA%D0%B0%D1%80%D1%82%D0%B0-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0">6.2.4</a> видели колонки
+соседа именно потому, что функция в <code>FROM</code> неявно считается <code>LATERAL</code>. Написать
+слово можно, но оно ничего не изменит. Вот запрос из раздела <a class="xref" href="6.2-jsonb-arrays.html#627-%D0%BC%D0%B0%D1%81%D1%81%D0%B8%D0%B2%D1%8B">6.2.7</a>, где слово
+написано явно:</p>
+<pre><code class="language-sql">WITH by_city AS (
+    SELECT city, array_agg(code ORDER BY code) AS codes
+    FROM hubs
+    GROUP BY city
+)
+SELECT b.city, c.code
+FROM by_city AS b
+CROSS JOIN LATERAL unnest(b.codes) AS c(code)
+WHERE c.code LIKE 'SPB%'
+ORDER BY c.code;</code></pre>
+<pre><code class="language-text">+-----------------+-------------+
+|      city       |    code     |
++-----------------+-------------+
+| Санкт-Петербург | SPB-NEVSKY  |
+| Санкт-Петербург | SPB-NORTH   |
+| Санкт-Петербург | SPB-VASILEO |
++-----------------+-------------+</code></pre>
+<p>Ответ тот же, что в узле <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>, строка в строку. Явно слово требуется только
+подзапросу.</p>
+<p>Классическое применение — «топ-N внутри каждой группы». Три последние записи
+телеметрии по каждому дрону, который сейчас в полёте, — та самая просьба
+операторов из тикета:</p>
+<pre><code class="language-sql">SELECT d.serial_no,
+       last3.recorded_at,
+       last3.battery_pct,
+       last3.altitude_m
+FROM drones AS d
+CROSS JOIN LATERAL (
+    SELECT t.recorded_at, t.battery_pct, t.altitude_m
+    FROM drone_telemetry AS t
+    WHERE t.drone_id = d.drone_id
+    ORDER BY t.recorded_at DESC
+    LIMIT 3
+) AS last3
+WHERE d.status = 'in_flight'
+ORDER BY d.serial_no, last3.recorded_at DESC;</code></pre>
+<pre><code class="language-text">+-------------+------------------------+-------------+------------+
+|  serial_no  |      recorded_at       | battery_pct | altitude_m |
++-------------+------------------------+-------------+------------+
+| DR-EKB-0002 | 2026-08-18 10:17:00+00 |          65 |     111.00 |
+| DR-EKB-0002 | 2026-08-18 10:00:00+00 |          69 |      88.00 |
+| DR-EKB-0002 | 2026-08-18 09:43:00+00 |          73 |      65.00 |
+| DR-MSK-0002 | 2026-08-18 10:07:00+00 |          95 |      41.00 |
+| DR-MSK-0002 | 2026-08-18 09:50:00+00 |          99 |      18.00 |
+| DR-MSK-0002 | 2026-08-18 09:33:00+00 |           2 |     135.00 |
+| DR-MSK-0005 | 2026-08-18 10:10:00+00 |          86 |      62.00 |
+| DR-MSK-0005 | 2026-08-18 09:53:00+00 |          90 |      39.00 |
+| DR-MSK-0005 | 2026-08-18 09:36:00+00 |          94 |      16.00 |
+| DR-SPB-0002 | 2026-08-18 10:13:00+00 |          77 |      83.00 |
+| DR-SPB-0002 | 2026-08-18 09:56:00+00 |          81 |      60.00 |
+| DR-SPB-0002 | 2026-08-18 09:39:00+00 |          85 |      37.00 |
++-------------+------------------------+-------------+------------+</code></pre>
+<p>Четыре дрона, по три записи на каждый. Подзапрос со своим <code>ORDER BY</code> и <code>LIMIT</code>
+выполнился четыре раза — по разу на строку слева. Выигрыш перед запросом
+на каждый дрон из тикета — один запрос вместо четырёх: один путь до сервера
+и обратно и один план. Сам подзапрос всё равно выполняется на каждый дрон,
+и быстро — только с индексом «дрон, время»: составной индекс разбирает
+узел <a class="xref" href="../4-tx/4.3-indexes-explain.html">4.3</a> части «Транзакции и индексы», повторы в плане (<code>loops</code>) — он же.</p>
+<p>Кстати, о данных: у <code>DR-MSK-0002</code> заряд идёт 2 → 99 → 95. Это не опечатка
+учебника, а настоящий скачок в наборе — тот самый случай, ради которого
+и смотрят последние записи телеметрии.</p>
+<p>Вторая форма — <code>LEFT JOIN LATERAL ... ON TRUE</code>. Она нужна, когда справа
+может не найтись ничего, а строку слева терять нельзя:</p>
+<pre><code class="language-sql">SELECT c.code,
+       top2.article,
+       top2.title,
+       top2.price
+FROM module_categories AS c
+LEFT JOIN LATERAL (
+    SELECT m.article, m.title, m.price
+    FROM neuromodules AS m
+    WHERE m.category_id = c.category_id
+    ORDER BY m.price DESC
+    LIMIT 2
+) AS top2 ON TRUE
+WHERE c.code LIKE 'power%' OR c.code LIKE 'gear%'
+ORDER BY c.code, top2.price DESC;</code></pre>
+<pre><code class="language-text">+-------------+---------+---------------------------+----------+
+|    code     | article |           title           |  price   |
++-------------+---------+---------------------------+----------+
+| gear        |         |                           |          |
+| gear-mount  | NM-9002 | Крепление КР-5 Височное   |  6150.00 |
+| gear-mount  | NM-9001 | Крепление КР-2 Затылочное |  4700.00 |
+| power       |         |                           |          |
+| power-cells | NM-7003 | Ячейка-А48 Экстрим        | 27600.00 |
+| power-cells | NM-7002 | Ячейка-А24 Долгая         | 15400.00 |
+| power-conv  | NM-8001 | Преобразователь ПК-9      | 12300.00 |
++-------------+---------+---------------------------+----------+</code></pre>
+<p>Категории <code>gear</code> и <code>power</code> — верхние узлы дерева категорий, модулей
+непосредственно в них нет. С <code>CROSS JOIN LATERAL</code> они бы просто исчезли
+из отчёта; <code>LEFT JOIN ... ON TRUE</code> сохраняет их с пустыми колонками справа.
+Условие <code>ON TRUE</code> пишется потому, что настоящее условие соединения уже
+находится внутри подзапроса.</p>
+<p>Правило выбора простое и совпадает с узлом <a class="xref" href="../1-core/1.6-joins.html">1.6</a>: <strong><code>CROSS JOIN LATERAL</code> —
+когда пустая правая часть означает «строка не нужна», <code>LEFT JOIN LATERAL</code> —
+когда «строка нужна, данных нет»</strong>.</p>
+<h2 id="632-json_table-документ-в-строки-и-колонки">6.3.2 JSON_TABLE: документ в строки и колонки</h2>
+<p>Вторая просьба операторов — телеметрия таблицей. В узле <a class="xref" href="6.2-jsonb-arrays.html">6.2</a> такую таблицу
+пришлось бы собирать по полю: <code>-&gt;&gt;</code> на каждый показатель (и в ответе текст),
+<code>-&gt; 0</code>, <code>-&gt; 1</code> и так далее — на каждый элемент массива. Стандарт SQL/JSON даёт
+для этого одну конструкцию — <code>JSON_TABLE</code>. Стоит она в <code>FROM</code> и, как функции
+там, неявно считается <code>LATERAL</code> (раздел <a class="xref" href="#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>): видит документ строки слева.</p>
+<pre><code class="language-sql">SELECT t.telemetry_id, t.drone_id,
+       jt.temp_c, jt.wind_ms, jt.gps_fix, jt.motor, jt.rpm
+FROM drone_telemetry AS t
+CROSS JOIN JSON_TABLE(
+    t.metrics, '$'
+    COLUMNS (
+        temp_c  numeric PATH '$.temp_c',
+        wind_ms numeric PATH '$.wind_ms',
+        gps_fix boolean PATH '$.gps_fix',
+        NESTED PATH '$.motors_rpm[*]' COLUMNS (
+            motor FOR ORDINALITY,
+            rpm   integer PATH '$'
+        )
+    )
+) AS jt
+WHERE t.telemetry_id &lt;= 2
+ORDER BY t.telemetry_id, jt.motor;</code></pre>
+<pre><code class="language-text">+--------------+----------+--------+---------+---------+-------+------+
+| telemetry_id | drone_id | temp_c | wind_ms | gps_fix | motor | rpm  |
++--------------+----------+--------+---------+---------+-------+------+
+|            1 |        1 |    7.0 |     1.9 | t       |     1 | 3204 |
+|            1 |        1 |    7.0 |     1.9 | t       |     2 | 3206 |
+|            1 |        1 |    7.0 |     1.9 | t       |     3 | 3208 |
+|            1 |        1 |    7.0 |     1.9 | t       |     4 | 3212 |
+|            2 |        2 |   12.0 |     2.0 | t       |     1 | 3205 |
+|            2 |        2 |   12.0 |     2.0 | t       |     2 | 3207 |
+|            2 |        2 |   12.0 |     2.0 | t       |     3 | 3209 |
+|            2 |        2 |   12.0 |     2.0 | t       |     4 | 3213 |
++--------------+----------+--------+---------+---------+-------+------+</code></pre>
+<p>Два замера 18 августа дали восемь строк. Первый аргумент <code>JSON_TABLE</code> —
+документ, второй — путь <code>jsonpath</code> из узла <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>, который задаёт строки: <code>'$'</code> —
+сам документ, одна строка на замер. <code>COLUMNS</code> перечисляет колонки, у каждой
+свой тип и свой путь от этой строки. <code>NESTED PATH</code> разворачивает массив: каждый
+элемент <code>motors_rpm</code> становится строкой, а колонки уровнем выше в ней
+повторяются. <code>FOR ORDINALITY</code> нумерует элементы с единицы — номера мотора
+в документе нет, его даёт место в массиве.</p>
+<p>Главное отличие от стрелок видно по результату: температура и ветер прижаты
+вправо, это числа, а не текст, как у <code>-&gt;&gt;</code> в разделе <a class="xref" href="6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a>. Их можно сложить и
+усреднить. Но тип колонки — обещание, которое сервер по умолчанию проверяет
+молча; что бывает, если оно не сходится с документом, показывает раздел <a class="xref" href="#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>.</p>
+<h2 id="633-разбор-ошибок">6.3.3 Разбор ошибок</h2>
+<p>Ошибки этого узла делятся так же, как в узле <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>: одни сервер называет сам
+и даже подсказывает лекарство, другие молча дают неверный ответ.</p>
+<p><strong>Главная ошибка узла: подзапрос без <code>LATERAL</code>.</strong></p>
+<pre><code class="language-sql">SELECT o.order_id, s.qty
+FROM orders AS o
+CROSS JOIN (SELECT sum(oi.qty) AS qty FROM order_items AS oi WHERE oi.order_id = o.order_id) AS s
+ORDER BY o.order_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">ERROR:  42P01: invalid reference to FROM-clause entry for table "o"
+DETAIL:  There is an entry for table "o", but it cannot be referenced from this part of the query.
+HINT:  To reference that table, you must mark this subquery with LATERAL.</code></pre>
+<p>Это лучшая ошибка в главе, потому что сервер сам дописывает решение —
+но только если прочитать её целиком.</p>
+<p><code>ERROR</code> даёт код <code>42P01</code>, знакомый по узлам <a class="xref" href="../1-core/1.0-data-model.html">1.0</a> и <a class="xref" href="../2-sql/2.3-subqueries-cte.html">2.3</a> как «таблица не
+существует», — и первая мысль всегда неверная: «опечатка в имени». <code>DETAIL</code> эту
+мысль снимает: таблица <code>o</code> существует, но <strong>на неё нельзя сослаться из этого
+места</strong>. <code>HINT</code> называет лекарство дословно.</p>
+<p>Добавляем одно слово — и тот же запрос работает:</p>
+<pre><code class="language-sql">SELECT o.order_id, s.qty
+FROM orders AS o
+CROSS JOIN LATERAL (SELECT sum(oi.qty) AS qty FROM order_items AS oi WHERE oi.order_id = o.order_id) AS s
+ORDER BY o.order_id
+LIMIT 5;</code></pre>
+<pre><code class="language-text">+----------+-----+
+| order_id | qty |
++----------+-----+
+|        1 |   4 |
+|        2 |   6 |
+|        3 |   2 |
+|        4 |   4 |
+|        5 |   6 |
++----------+-----+</code></pre>
+<p>Разница между двумя запросами — ровно одно слово. Разница в смысле:
+без него подзапрос в <code>FROM</code> не видит соседей, с ним — видит.</p>
+<p><strong>Тип колонки не подходит к значению — тихий <code>NULL</code>.</strong> Температура
+в документе выглядит целой — <code>7.0</code>, <code>12.0</code>, — и колонку объявляют <code>integer</code>:</p>
+<pre><code class="language-sql">SELECT count(*)         AS readings,
+       count(jt.temp_c) AS with_temp
+FROM drone_telemetry AS t
+CROSS JOIN JSON_TABLE(
+    t.metrics, '$'
+    COLUMNS (temp_c integer PATH '$.temp_c')
+) AS jt;</code></pre>
+<pre><code class="language-text">+----------+-----------+
+| readings | with_temp |
++----------+-----------+
+|    12000 |         0 |
++----------+-----------+</code></pre>
+<p>Ни одной температуры из двенадцати тысяч — и ни слова жалобы. Значение,
+которое не укладывается в тип колонки, <code>JSON_TABLE</code> по умолчанию заменяет
+на <code>NULL</code>; у этого умолчания есть имя — <code>NULL ON ERROR</code>. Громким отказ делает
+оговорка <code>ERROR ON ERROR</code> у самой колонки:</p>
+<pre><code class="language-sql">SELECT t.telemetry_id, jt.temp_c
+FROM drone_telemetry AS t
+CROSS JOIN JSON_TABLE(
+    t.metrics, '$'
+    COLUMNS (temp_c integer PATH '$.temp_c' ERROR ON ERROR)
+) AS jt
+WHERE t.telemetry_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  22P02: invalid input syntax for type integer: "7.0"</code></pre>
+<p>Значение <code>7.0</code> записано с дробной частью, и как целое сервер его не принимает.
+Оговорку ставят у колонки: та же <code>ERROR ON ERROR</code> после скобки <code>COLUMNS</code>
+относится к пути строк, а ошибку в колонке по-прежнему прячет. Проверка та же,
+что в узле <a class="xref" href="6.2-jsonb-arrays.html">6.2</a>: число непустых значений сравнивают с числом строк.</p>
+<p>Приведение из раздела <a class="xref" href="6.2-jsonb-arrays.html#625-%D1%87%D0%B8%D1%81%D0%BB%D0%B0-%D0%B2-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B5-%D0%B8%D0%BD%D1%86%D0%B8%D0%B4%D0%B5%D0%BD%D1%82-%D0%B8%D0%B7-%D1%82%D0%B8%D0%BA%D0%B5%D1%82%D0%B0">6.2.5</a> на том же значении молчать не стало бы:
+<code>(metrics -&gt;&gt; 'temp_c')::int</code> падает на первом же <code>7.0</code> с тем же кодом.
+Громкий отказ у приведения — поведение по умолчанию, у колонки <code>JSON_TABLE</code> —
+оговорка, которую надо не забыть написать.</p>
+<h2 id="634-проверьте-себя">6.3.4 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/6.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Запрос ниже ищет у каждого хаба последний отменённый заказ.
+Все ли хабы попадут в ответ? Если нет — какие выпадут и что поменять
+в запросе, чтобы в отчёте остались все хабы?</p>
+<pre><code class="language-sql">SELECT h.code, last1.order_id
+FROM hubs AS h
+CROSS JOIN LATERAL (
+    SELECT o.order_id
+    FROM orders AS o
+    WHERE o.hub_id = h.hub_id
+      AND o.status = 'cancelled'
+    ORDER BY o.placed_at DESC, o.order_id DESC
+    LIMIT 1
+) AS last1
+ORDER BY h.code;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Запрос ниже проверяет, у всех ли замеров есть ветер. Колонка
+объявлена с оговоркой <code>ERROR ON ERROR</code>, отказа нет, а непустых значений
+ни одного. Где ошибка и почему оговорка её не поймала?</p>
+<pre><code class="language-sql">SELECT count(*)          AS readings,
+       count(jt.wind_ms) AS with_wind
+FROM drone_telemetry AS t
+CROSS JOIN JSON_TABLE(
+    t.metrics, '$'
+    COLUMNS (wind_ms numeric PATH '$.wind' ERROR ON ERROR)
+) AS jt;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/6.3.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> Обе колонки запроса ищут наибольшую задержку событий.
+Разойдутся ли они, и какое правило узла <a class="xref" href="6.2-jsonb-arrays.html">6.2</a> это объясняет?</p>
+<pre><code class="language-sql">SELECT max(e.payload -&gt;&gt; 'latency_ms') AS max_text,
+       max(jt.latency_ms)              AS max_num
+FROM events AS e
+CROSS JOIN JSON_TABLE(
+    e.payload, '$'
+    COLUMNS (latency_ms integer PATH '$.latency_ms')
+) AS jt;</code></pre>
+<p><a href="../../solutions/6.3.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="635-задачи">6.3.5 Задачи</h2>
+<ol>
+<li>Выведите для каждого дрона в полёте первый и последний обороты моторов
+из массива <code>motors_rpm</code> его самой свежей записи телеметрии. Контроль:
+4 строки; у «DR-MSK-0002» — 3277 и 3477.</li>
+<li>Через <code>LATERAL</code> выведите для каждого хаба два самых дорогих доставленных
+заказа. Хабы без заказов должны остаться в отчёте. Контроль: 18 строк,
+в сумме <code>total_amount</code> — 8 126 760,00.</li>
+<li>Операторам нужна сводка по дронам в полёте за 18 августа: число замеров,
+средняя температура, самый сильный ветер и число замеров без сигнала GPS.
+Разложите документ <code>metrics</code> через <code>JSON_TABLE</code>. Первый вариант сводки
+объявил температуру <code>integer</code> и вернул пустую колонку без единой ошибки.
+Почему, и как сделать, чтобы такой запрос падал, а не молчал?</li>
+<li>Для каждого дрона в полёте найдите в его самой свежей записи телеметрии
+мотор с наибольшими оборотами: номер мотора и обороты. Решите без
+<code>JSON_TABLE</code>: функция в <code>FROM</code>, которая разворачивает массив документа,
+нумерует свои строки с единицы, если после её вызова написать
+<code>WITH ORDINALITY</code>. Контроль: 4 строки; у «DR-SPB-0002» — 3483.</li>
+<li>Операторы подозревают, что дрон <code>DR-MSK-0002</code> нагружает моторы
+неравномерно. Разложите его телеметрию за 18 августа через <code>JSON_TABLE</code>
+по строке на мотор и выведите для каждого мотора число замеров, средние,
+наименьшие и наибольшие обороты. Номер мотора возьмите из места
+в массиве. Подтверждают ли числа подозрение — именно про этот дрон?</li>
+</ol>
+<h2 id="636-коротко">6.3.6 Коротко</h2>
+<ul>
+<li>Подзапрос в <code>FROM</code> по умолчанию не видит соседей слева; слово <code>LATERAL</code>
+выполняет его для каждой строки левой части и открывает ему её колонки
+(раздел <a class="xref" href="#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li>Функция в <code>FROM</code> неявно считается <code>LATERAL</code>, и слово перед ней ничего
+не меняет; явно его требует только подзапрос (раздел <a class="xref" href="#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li>«Последние N на каждый объект» — подзапрос с <code>ORDER BY</code> и <code>LIMIT</code> под
+<code>CROSS JOIN LATERAL</code>; если справа может не найтись ничего, а строку слева
+терять нельзя, пишут <code>LEFT JOIN LATERAL</code> с <code>ON TRUE</code> (раздел <a class="xref" href="#631-lateral-%D0%BF%D0%BE%D0%B4%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D1%81%D0%BC%D0%BE%D1%82%D1%80%D0%B8%D1%82-%D0%B2%D0%BB%D0%B5%D0%B2%D0%BE">6.3.1</a>).</li>
+<li><code>JSON_TABLE</code> раскладывает документ соседа слева в строки и колонки
+с настоящими типами; массив разворачивает <code>NESTED PATH</code>, номер элемента
+даёт <code>FOR ORDINALITY</code> (раздел <a class="xref" href="#632-json_table-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82-%D0%B2-%D1%81%D1%82%D1%80%D0%BE%D0%BA%D0%B8-%D0%B8-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">6.3.2</a>).</li>
+<li>Без <code>LATERAL</code> ссылка подзапроса на соседа слева даёт <code>42P01</code>, и лекарство
+называет строка <code>HINT</code> (раздел <a class="xref" href="#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>).</li>
+<li>Значение, которое не легло в тип колонки, <code>JSON_TABLE</code> молча заменяет
+пустотой; громкий отказ даёт <code>ERROR ON ERROR</code> у самой колонки, а число
+непустых значений всё равно сверяют с числом строк (раздел <a class="xref" href="#633-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">6.3.3</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Подзапрос в <code>FROM</code> научился смотреть влево, а документ — раскладываться в строки
+и колонки с настоящими типами. В одной из задач узла <strong><a class="xref" href="6.5-batch-load.html">6.5</a> Загрузка данных</strong>
+<code>JSON_TABLE</code> проверяет загруженные документы, узел <a class="xref" href="6.7-etl.html">6.7</a> раскладывает их по
+колонкам настоящей таблицы, а в фактических планах узла <a class="xref" href="../8-admin/8.1-explain-analyze.html">8.1</a> <code>LATERAL</code> виден по
+числу повторов подзапроса.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="6.2-jsonb-arrays.html">← 6.2 JSONB, массивы и UNNEST</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/6.3.html">Решения задач</a> <a class="next" href="6.4-text-search.html">6.4 Поиск по тексту →</a></nav>
+</body>
+</html>

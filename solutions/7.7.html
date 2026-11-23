@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.7 «Пул, тест без следа и миграции» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.7-app-pool.html">← Глава 7.7 Пул, тест без следа и миграции</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-77-пул-тест-без-следа-и-миграции">Решения к узлу 7.7 «Пул, тест без следа и миграции»</h1>
+<p>Каждое решение — законченная программа, как в главе: сохраните её в файл и
+запустите интерпретатором окружения с драйвером и пулом (предисловие, раздел
+«<a class="xref doc" href="../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%BE%D0%B4-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%83%D0%B7%D0%BB%D1%8B-76-%D0%B8-77">Код приложения (узлы 7.6 и 7.7)</a>»). Под программой — то, что она выводит.
+Программы решений, как и программы главы, возвращают базу такой, какой нашли:
+то, что вставляют, они откатывают сами, поэтому раздела «Уборка» здесь нет.
+Задачи не опираются друг на друга, их можно решать в любом порядке.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.7-app-pool.html#775-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.7.5</a>. Вопросы — запросы для psql, а не программы:
+запрос каждого повторён здесь вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>statement_timeout</code> = 0 — предела нет; тот же ноль после первого
+<code>RESET ALL</code> получит и заёмщик пула, а базовый предел из <code>configure</code> пропадёт.</p>
+<pre><code class="language-sql">SHOW statement_timeout;</code></pre>
+<pre><code class="language-text">+-------------------+
+| statement_timeout |
++-------------------+
+| 0                 |
++-------------------+</code></pre>
+<p>Ноль у <code>statement_timeout</code> означает «без предела». <code>RESET ALL</code> возвращает
+каждую настройку к значению, с которым сеанс начался, а крючок <code>configure</code>
+выполняет обычный <code>SET</code> уже после начала сеанса — для сервера такой же, как
+у любого заёмщика, и <code>RESET ALL</code> его снимает. Заёмщик получает то же, что ваш
+psql: долгий запрос сервиса займёт соединение пула сколько угодно, сервер
+его не снимет, и ни одна ошибка об этом не скажет. Поэтому базовые настройки
+задают ключом <code>options</code>: его значение сервер получает при подключении
+и считает значением начала сеанса. Перечитать: раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: клиентам 25 и 30 запрос насчитал по одному заказу, а заказов у них нет;
+если считать ключ правой таблицы, у них 0.</p>
+<pre><code class="language-sql">SELECT cl.client_id, count(*) AS orders
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+GROUP BY cl.client_id
+ORDER BY cl.client_id;</code></pre>
+<pre><code class="language-text">+-----------+--------+
+| client_id | orders |
++-----------+--------+
+|         1 |      4 |
+|        25 |      1 |
+|        30 |      1 |
++-----------+--------+</code></pre>
+<p>Цикл считал строки клиента в <code>orders</code> и для клиента без заказов получал ноль.
+После <code>LEFT JOIN</code> у такого клиента остаётся одна строка с пустыми колонками
+заказа, и <code>count(*)</code> считает её как заказ. Считать нужно колонку правой
+таблицы: пустой номер заказа <code>count</code> пропускает (узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>).</p>
+<pre><code class="language-sql">SELECT cl.client_id, count(o.order_id) AS orders
+FROM clients AS cl
+LEFT JOIN orders AS o ON o.client_id = cl.client_id
+WHERE cl.client_id IN (1, 25, 30)
+GROUP BY cl.client_id
+ORDER BY cl.client_id;</code></pre>
+<pre><code class="language-text">+-----------+--------+
+| client_id | orders |
++-----------+--------+
+|         1 |      4 |
+|        25 |      0 |
+|        30 |      0 |
++-----------+--------+</code></pre>
+<p>Поэтому один запрос вместо цикла проверяют на элементе без пары: его ответ
+обязан совпасть с ответом цикла. Перечитать: узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: <code>last_value</code> = 300, <code>max_id</code> = 300 — совпадут; без <code>setval</code> следующий
+клиент получил бы номер через один после наибольшего.</p>
+<pre><code class="language-sql">SELECT (SELECT last_value FROM pg_sequences
+        WHERE sequencename = 'clients_client_id_seq') AS last_value,
+       max(client_id) AS max_id
+FROM clients;</code></pre>
+<pre><code class="language-text">+------------+--------+
+| last_value | max_id |
++------------+--------+
+|        300 |    300 |
++------------+--------+</code></pre>
+<p>Первая программа задала номера фикстуры явно, а колонка
+<code>GENERATED BY DEFAULT AS IDENTITY</code> такой номер принимает и счётчик не трогает.
+Вторая взяла номер у счётчика, и откат убрал строку, но не номер: счётчик
+живёт вне транзакций (узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>). Без <code>setval</code> счётчик остался бы на номере
+фикстуры, и следующий клиент получил бы номер с пропуском. Перечитать:
+раздел <a class="xref" href="../book/7-dev/7.7-app-pool.html#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: с <code>executemany</code> — 1 вызов и 3 результата сервера, по одному на клиента;
+с одним <code>INSERT</code> — 1 вызов и 1 результат на всех.</p>
+<p>Обёртка курсора из раздела <a class="xref" href="../book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a> считает вызовы методов курсора, а вторая
+функция программы — результаты, которые вернул сервер, и строки в них.</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=partner-import"
+
+ADD_ONE = ("INSERT INTO clients (client_id, external_ref, display_name, email, city, registered_at) "
+           "VALUES (%s, %s, %s, %s, %s, %s) RETURNING client_id")
+ADD_THREE = ("INSERT INTO clients (client_id, external_ref, display_name, email, city, registered_at) "
+             "VALUES (%s, %s, %s, %s, %s, %s), (%s, %s, %s, %s, %s, %s), "
+             "(%s, %s, %s, %s, %s, %s) RETURNING client_id")
+COUNT = "SELECT count(*) FROM clients"
+AT = "2026-08-25 12:00:00+00"
+ROWS = [(900101, "PRT-900101", "Клиент партнёра 1", "prt-900101@example.test", "Казань", AT),
+        (900102, "PRT-900102", "Клиент партнёра 2", "prt-900102@example.test", "Казань", AT),
+        (900103, "PRT-900103", "Клиент партнёра 3", "prt-900103@example.test", "Казань", AT)]
+
+
+class CountingCursor(psycopg.Cursor):
+    calls = 0
+
+    def execute(self, query, params=None, **kwargs):
+        CountingCursor.calls += 1
+        return super().execute(query, params, **kwargs)
+
+    def executemany(self, query, params_seq, **kwargs):
+        CountingCursor.calls += 1
+        return super().executemany(query, params_seq, **kwargs)
+
+
+def results_of(cur):
+    """Сколько результатов вернул сервер и сколько в них строк."""
+    sets, rows = 0, 0
+    while True:
+        sets += 1
+        rows += len(cur.fetchall())
+        if not cur.nextset():
+            return sets, rows
+
+
+with psycopg.connect(DSN, cursor_factory=CountingCursor) as conn:
+    print("клиентов до:", conn.execute(COUNT).fetchone()[0])
+    with conn.transaction(force_rollback=True):
+        CountingCursor.calls = 0
+        cur = conn.cursor()
+        cur.executemany(ADD_ONE, ROWS, returning=True)
+        print("executemany: вызовов %d, результатов %d, строк %d"
+              % ((CountingCursor.calls,) + results_of(cur)))
+    with conn.transaction(force_rollback=True):
+        CountingCursor.calls = 0
+        cur = conn.execute(ADD_THREE, [value for row in ROWS for value in row])
+        print("один INSERT: вызовов %d, результатов %d, строк %d"
+              % ((CountingCursor.calls,) + results_of(cur)))
+    print("клиентов после:", conn.execute(COUNT).fetchone()[0])</code></pre>
+<pre><code class="language-text">клиентов до: 300
+executemany: вызовов 1, результатов 3, строк 3
+один INSERT: вызовов 1, результатов 1, строк 3
+клиентов после: 300</code></pre>
+<p><code>executemany</code> — один вызов Python, но сервер выполнил команду трижды: три
+результата, в каждом по строке. Один <code>INSERT</code> с тремя строками <code>VALUES</code> — одна
+команда и один результат с тремя строками. Оба способа передают значения
+параметрами. Ключ <code>returning=True</code> велит драйверу сохранить результат каждого
+выполнения, а <code>nextset()</code> переходит к следующему.</p>
+<p>В обёртке переопределён и <code>executemany</code>: внутри себя он <code>execute</code>
+не вызывает (иначе вызовов было бы больше одного), и считать его приходится
+отдельно. Какой способ выбрать: <code>executemany</code> —
+когда строк заранее неизвестно сколько и текст команды должен оставаться
+постоянным; одна команда с несколькими <code>VALUES</code> — когда строк немного и их
+число известно. Обе вставки шли в транзакциях с <code>force_rollback=True</code>,
+а номера клиентов заданы явно, поэтому счётчик не тронут: клиентов после
+программы снова 300.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: у следующего заёмщика <code>statement_timeout</code> — <code>5s</code>, а не <code>30s</code> отчёта.</p>
+<p>Базовое значение — в <code>options</code> (ключ <code>kwargs</code> пула), крючок — <code>RESET ALL</code>
+с <code>commit()</code>, как в разделе <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>.</p>
+<pre><code class="language-python">from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=reports"
+
+SHOW_STATEMENT = "SHOW statement_timeout"
+SHOW_LOCK = "SHOW lock_timeout"
+
+
+def clean(conn):
+    conn.execute("RESET ALL")
+    conn.commit()
+
+
+def timeouts(conn):
+    return (conn.execute(SHOW_STATEMENT).fetchone()[0], conn.execute(SHOW_LOCK).fetchone()[0])
+
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="reports",
+                    kwargs={"options": "-c statement_timeout=5s"}, reset=clean) as pool:
+    with pool.connection() as conn:
+        print("в начале сеанса: statement_timeout %s, lock_timeout %s" % timeouts(conn))
+        conn.execute("SET statement_timeout = '30s'")
+        conn.execute("SET lock_timeout = '200ms'")
+        first = conn.info.backend_pid
+        print("отчёт поставил:  statement_timeout %s, lock_timeout %s" % timeouts(conn))
+    with pool.connection() as conn:
+        print("следующий:       statement_timeout %s, lock_timeout %s" % timeouts(conn))
+        print("то же соединение сервера:", conn.info.backend_pid == first)</code></pre>
+<pre><code class="language-text">в начале сеанса: statement_timeout 5s, lock_timeout 0
+отчёт поставил:  statement_timeout 30s, lock_timeout 200ms
+следующий:       statement_timeout 5s, lock_timeout 0
+то же соединение сервера: True</code></pre>
+<p>Первая строка — значения начала сеанса: <code>5s</code> из <code>options</code> и <code>0</code> у <code>lock_timeout</code>
+(без предела). Отчёт поставил свои значения обычным <code>SET</code>, как в тикете. Крючок
+<code>clean</code> выполнил <code>RESET ALL</code> и зафиксировал, и следующий заёмщик того же
+соединения получил значения начала сеанса: <code>statement_timeout</code> — снова <code>5s</code> из
+<code>options</code>, а не <code>0</code> сервера, <code>lock_timeout</code> — снова <code>0</code>. Значение из <code>options</code>
+для сервера — значение начала сеанса, к нему <code>RESET ALL</code> и возвращает (раздел
+<a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>). <code>commit()</code> в крючке нужен потому, что без автофиксации <code>RESET ALL</code>
+открывает транзакцию, а соединение, которое крючок оставил в транзакции, пул
+выбрасывает.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: цикл делает 3 запроса, <code>= ANY(%s)</code> — один, а числа заказов те же; кортеж
+в <code>IN %s</code> даёт код <code>42601</code>.</p>
+<p>Обёртка курсора — та же, что в разделе <a class="xref" href="../book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>.</p>
+<blockquote>
+<p><strong>Справка на месте: параметры запроса.</strong> Драйвер отправляет серверу текст
+запроса с пронумерованными местами для значений — <code>$1</code>, <code>$2</code>, — а сами
+значения отдельным сообщением; psycopg пишет такое место в тексте <code>%s</code>
+и заменяет на <code>$1</code> сам. Сервер разбирает текст раньше, чем видит значения,
+поэтому каждое значение занимает ровно одно отведённое место. Подробно —
+узел <a class="xref" href="../book/9-sec/9.3-injections.html">9.3</a> части «Безопасность».</p>
+</blockquote>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=hub-report"
+
+ONE_HUB = "SELECT count(*) FROM orders WHERE hub_id = %s"
+ALL_HUBS = ("SELECT hub_id, count(*) FROM orders WHERE hub_id = ANY(%s) "
+            "GROUP BY hub_id ORDER BY hub_id")
+IN_TUPLE = ("SELECT hub_id, count(*) FROM orders WHERE hub_id IN %s "
+            "GROUP BY hub_id ORDER BY hub_id")
+HUBS = [1, 2, 3]
+
+
+class CountingCursor(psycopg.Cursor):
+    calls = 0
+
+    def execute(self, query, params=None, **kwargs):
+        CountingCursor.calls += 1
+        return super().execute(query, params, **kwargs)
+
+
+with psycopg.connect(DSN, cursor_factory=CountingCursor, autocommit=True) as conn:
+    loop = [(hub, conn.execute(ONE_HUB, (hub,)).fetchone()[0]) for hub in HUBS]
+    print("цикл:     запросов %d, %s" % (CountingCursor.calls, loop))
+    CountingCursor.calls = 0
+    rows = conn.execute(ALL_HUBS, (HUBS,)).fetchall()
+    print("= ANY:    запросов %d, %s" % (CountingCursor.calls, rows))
+    try:
+        conn.execute(IN_TUPLE, (tuple(HUBS),))
+    except psycopg.errors.SyntaxError as e:
+        print("IN %s:  ", type(e).__name__, e.sqlstate, e.diag.message_primary)</code></pre>
+<pre><code class="language-text">цикл:     запросов 3, [(1, 85), (2, 36), (3, 40)]
+= ANY:    запросов 1, [(1, 85), (2, 36), (3, 40)]
+IN %s:   SyntaxError 42601 syntax error at or near "$1"</code></pre>
+<p>Цикл — три запроса, <code>= ANY(%s)</code> — один, ответ тот же: 85, 36 и 40 заказов.
+Список Python драйвер передаёт серверу одним значением, и <code>= ANY(…)</code>
+сравнивает <code>hub_id</code> с каждым элементом списка. <code>GROUP BY</code> с <code>ORDER BY</code> дают
+по строке на хаб в предсказуемом порядке. Одно отличие от цикла: хаб без
+заказов в ответ <code>= ANY</code> не попадёт вовсе, а цикл дал бы ему ноль; если ноль
+нужен, считают от <code>hubs</code> через <code>LEFT JOIN</code>, как в разделе <a class="xref" href="../book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>. Кортеж
+в <code>IN %s</code> psycopg 3 тоже передаёт одним параметром, и сервер получает
+<code>IN $1</code> — синтаксическую ошибку (раздел <a class="xref" href="../book/7-dev/7.6-app-sql.html#768-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.6.8</a>).</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: тест проходит: у списания 1 — 1 строка, у списания 2 — 0 строк, остаток
+в минус не ушёл; следа нет.</p>
+<p>Проверяемый код — функция списания со своей транзакцией, как отмена заказа
+в разделе <a class="xref" href="../book/7-dev/7.7-app-pool.html#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2</a>.</p>
+<pre><code class="language-python">import psycopg
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-tests"
+
+ADD_MODULE = ("INSERT INTO neuromodules (module_id, category_id, article, title, generation, "
+              "price, stock_qty, is_certified, released_at) "
+              "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)")
+TAKE = ("UPDATE neuromodules SET stock_qty = stock_qty - %s "
+        "WHERE article = %s AND stock_qty &gt;= %s")
+STOCK = "SELECT stock_qty FROM neuromodules WHERE article = %s"
+STATE = ("SELECT count(*), (SELECT last_value FROM pg_sequences "
+         "WHERE sequencename = 'neuromodules_module_id_seq') FROM neuromodules")
+
+
+def take(conn, article, qty):
+    """Проверяемый код: списать qty штук, если хватает; вернуть число строк."""
+    with conn.transaction():
+        return conn.execute(TAKE, (qty, article, qty)).rowcount
+
+
+with psycopg.connect(DSN) as conn:
+    print("до теста: модулей %d, счётчик %d" % conn.execute(STATE).fetchone())
+    with conn.transaction(force_rollback=True):
+        conn.execute(ADD_MODULE, (900001, 10, "QA-0001", "Тестовый модуль", 4, 1000.00, 1,
+                                  True, "2026-08-01"))
+        for attempt, want in ((1, 1), (2, 0)):
+            n = take(conn, "QA-0001", 1)
+            left = conn.execute(STOCK, ("QA-0001",)).fetchone()[0]
+            print("списание %d: строк %d, остаток %d — %s"
+                  % (attempt, n, left, "ПРОЙДЕН" if n == want and left == 0 else "ПРОВАЛЕН"))
+    print("после теста: модулей %d, счётчик %d" % conn.execute(STATE).fetchone())</code></pre>
+<pre><code class="language-text">до теста: модулей 24, счётчик 24
+списание 1: строк 1, остаток 0 — ПРОЙДЕН
+списание 2: строк 0, остаток 0 — ПРОЙДЕН
+после теста: модулей 24, счётчик 24</code></pre>
+<p>Схема та же, что в разделе <a class="xref" href="../book/7-dev/7.7-app-pool.html#772-%D1%82%D0%B5%D1%81%D1%82-%D0%BA%D0%BE%D1%82%D0%BE%D1%80%D1%8B%D0%B9-%D0%BD%D0%B5-%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D0%BB%D1%8F%D0%B5%D1%82-%D1%81%D0%BB%D0%B5%D0%B4%D0%B0">7.7.2</a>: фикстура и проверки внутри
+<code>force_rollback=True</code>, а <code>take</code> открывает свой блок, который внутри теста
+становится точкой сохранения. Первое списание нашло остаток 1 и списало
+штуку; во втором условие <code>stock_qty &gt;= 1</code> не пропустило строку — ноль строк,
+и остаток не ушёл в минус. Это и есть ответ «не хватило товара» из
+раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#743-%D0%BF%D0%BE%D1%82%D0%B5%D1%80%D1%8F%D0%BD%D0%BD%D0%BE%D0%B5-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5">7.4.3</a>, теперь проверенный тестом. Номер модуля задан явно, 900001,
+поэтому счётчик модулей остался на 24, как и их число: тест не оставил следа
+ни в данных, ни в счётчике. Категория 10 и прочие значения фикстуры — те же,
+что у модулей раздела <a class="xref" href="../book/7-dev/7.4-robust-crud.html#742-merge-%D0%BF%D0%BE%D0%B4-%D0%BE%D0%B4%D0%BD%D0%BE%D0%B2%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D0%BE%D0%B9-%D0%B2%D1%81%D1%82%D0%B0%D0%B2%D0%BA%D0%BE%D0%B9">7.4.2</a>.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: без <code>check</code> заёмщик получает <code>OperationalError</code>, а следующий — новое
+соединение; с <code>check</code> пул сам заменяет мёртвое, и соединение новое: <code>True</code>.</p>
+<p>Предел молчания — в <code>options</code> (ключ <code>kwargs</code> пула), как базовый
+<code>statement_timeout</code> в разделе <a class="xref" href="../book/7-dev/7.7-app-pool.html#771-%D0%BF%D1%83%D0%BB-%D0%BD%D0%B0-%D1%81%D1%82%D0%BE%D1%80%D0%BE%D0%BD%D0%B5-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F">7.7.1</a>. Два пула одного устройства: первый без
+<code>check</code>, второй с ним.</p>
+<pre><code class="language-python">import time
+
+import psycopg
+from psycopg_pool import ConnectionPool
+
+DSN = "host=localhost port=55438 dbname=meridian user=postgres application_name=orders-service"
+
+IDLE = {"options": "-c idle_session_timeout=1000"}
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders", kwargs=IDLE) as pool:
+    with pool.connection() as conn:
+        conn.execute("SELECT 1")
+    time.sleep(1.5)
+    try:
+        with pool.connection() as conn:
+            conn.execute("SELECT 1")
+            print("без check: соединение живое")
+    except psycopg.OperationalError:
+        print("без check: заёмщик получил мёртвое соединение — OperationalError")
+    with pool.connection() as conn:
+        print("без check, следующий заёмщик:", conn.execute("SELECT 1").fetchone()[0])
+
+with ConnectionPool(DSN, min_size=1, max_size=1, name="orders", kwargs=IDLE,
+                    check=ConnectionPool.check_connection) as pool:
+    with pool.connection() as conn:
+        first = conn.info.backend_pid
+        conn.execute("SELECT 1")
+    time.sleep(1.5)
+    with pool.connection() as conn:
+        print("с check:", conn.execute("SELECT 1").fetchone()[0],
+              "| соединение новое:", conn.info.backend_pid != first)</code></pre>
+<pre><code class="language-text">без check: заёмщик получил мёртвое соединение — OperationalError
+без check, следующий заёмщик: 1
+с check: 1 | соединение новое: True</code></pre>
+<p>Соединение пролежало в пуле полторы секунды при пределе в одну, и сервер его
+закрыл. Без <code>check</code> пул об этом не знал и выдал его следующему заёмщику: тот
+узнал о смерти соединения на первой команде, ошибкой соединения
+<code>OperationalError</code> (какой именно её подкласс, зависит от того, дошло ли
+до клиента сообщение сервера, — как с <code>25P03</code> в разделе <a class="xref" href="../book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a>). Испорченное
+соединение пул при возврате выбросил, написав в журнал предупреждение
+<code>discarding closed connection</code>, и следующему заёмщику открыл новое. Ошибка
+досталась одному запросу пользователя — тому, кому не повезло.</p>
+<p>С <code>check</code> пул проверил соединение перед выдачей, нашёл его мёртвым и заменил
+новым, и заёмщик ничего не заметил: другой номер процесса сервера говорит, что
+соединение новое. Цена — одно короткое обращение к серверу на каждую выдачу.
+Предупреждения в журнале здесь нет: замена при проверке — штатная работа пула.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.7-app-pool.html">← Глава 7.7 Пул, тест без следа и миграции</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

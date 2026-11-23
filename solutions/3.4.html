@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 3.4 «Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/3-write/3.4-constraints.html">← Глава 3.4 Ограничения</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-9">Задача 9</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-10">Задача 10</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-11">Задача 11</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-34-ограничения-primary-key-foreign-key-unique-check">Решения к узлу 3.4 «Ограничения: PRIMARY KEY, FOREIGN KEY, UNIQUE, CHECK»</h1>
+<p>Решайте на базе в том виде, в каком её оставила вся глава, раздел <a class="xref" href="../book/3-write/3.4-constraints.html#3410-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">3.4.10</a>
+«Уборка» включительно. Справочник <code>suppliers</code> с поставщиками <code>supplier-a</code>,
+<code>supplier-b</code> и <code>supplier-c</code>, таблицы <code>supplier_contacts</code>, <code>supply_batches</code>,
+<code>supply_orders</code>, тип <code>supply_status</code> и домен <code>positive_money</code> существуют,
+остальные таблицы главы и её последовательность уборка удалила. Задача 2
+добавляет колонку в таблицу задачи 1, задача 9 заводит акты на поставку,
+вставленную в задаче 1; остальные берутся отдельно. Всё, что создают задачи,
+вместе с объектами главы, на которых они построены, удаляет раздел «Уборка»
+в конце файла.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/3-write/3.4-constraints.html#3411-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">3.4.11</a>. Запрос каждого вопроса повторён здесь
+вместе с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: 2 строки; у «supplier_contacts_supplier_code_fkey» — «NO ACTION»,
+у «supply_orders_supplier_code_fkey» — «RESTRICT».</p>
+<pre><code class="language-sql">SELECT constraint_name, delete_rule
+FROM information_schema.referential_constraints
+WHERE constraint_name IN ('supplier_contacts_supplier_code_fkey',
+                          'supply_orders_supplier_code_fkey')
+ORDER BY constraint_name;</code></pre>
+<pre><code class="language-text">+--------------------------------------+-------------+
+|           constraint_name            | delete_rule |
++--------------------------------------+-------------+
+| supplier_contacts_supplier_code_fkey | NO ACTION   |
+| supply_orders_supplier_code_fkey     | RESTRICT    |
++--------------------------------------+-------------+</code></pre>
+<p>Ключ, который раздел <a class="xref" href="../book/3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a> навесил на контакты командой <code>ALTER TABLE</code>, объявлен
+без режима удаления, а без режима действует <code>NO ACTION</code>; у таблицы поставок
+режим написан явно. Поставок в базе нет, поэтому удаление <code>supplier-a</code> остановит
+ключ контактов, и отказ придёт кодом <code>23503</code>, а не <code>23001</code>: так два режима
+различает таблица раздела <a class="xref" href="../book/3-write/3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>. Перечитать: раздел <a class="xref" href="../book/3-write/3.4-constraints.html#345-foreign-key-%D1%81%D0%B2%D1%8F%D0%B7%D0%B8-%D0%BC%D0%B5%D0%B6%D0%B4%D1%83-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B0%D0%BC%D0%B8">3.4.5</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: код <code>23514</code>: условие домена проверяется у всякого значения этого типа, а
+не только у записанного в таблицу.</p>
+<pre><code class="language-sql">SELECT CAST(-1 AS positive_money) AS refund;</code></pre>
+<pre><code class="language-text">ERROR:  23514: value for domain positive_money violates check constraint "positive_money_check"</code></pre>
+<p>Домен — это тип, и условие входит в сам тип: <code>CAST</code> создаёт значение типа
+<code>positive_money</code>, и проверка <code>VALUE &gt; 0</code> срабатывает тут же, хотя запрос ничего
+не пишет. Имя условия в сообщении сервер придумал сам: в <code>CREATE DOMAIN</code>
+своего имени у условия не было. Перечитать: раздел <a class="xref" href="../book/3-write/3.4-constraints.html#347-%D1%81%D0%B2%D0%BE%D0%B8-%D1%82%D0%B8%D0%BF%D1%8B-enum-%D0%B8-%D0%B4%D0%BE%D0%BC%D0%B5%D0%BD%D1%8B">3.4.7</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: запрос пройдёт; 3 строки, у <code>supplier-a</code> — 1, у <code>supplier-b</code> — 0.</p>
+<pre><code class="language-sql">SELECT s.supplier_code, s.supplier_name, count(c.contact_id) AS contacts
+FROM suppliers AS s
+LEFT JOIN supplier_contacts AS c ON c.supplier_code = s.supplier_code
+GROUP BY s.supplier_code
+ORDER BY s.supplier_code;</code></pre>
+<pre><code class="language-text">+---------------+--------------------+----------+
+| supplier_code |   supplier_name    | contacts |
++---------------+--------------------+----------+
+| supplier-a    | Нейротех           |        1 |
+| supplier-b    | Сибирские импланты |        0 |
+| supplier-c    | Балтийские модули  |        0 |
++---------------+--------------------+----------+</code></pre>
+<p><code>supplier_code</code> — первичный ключ <code>suppliers</code>, поэтому название поставщика сервер
+выводит из группы сам: у строки с таким ключом оно одно. Это исключение из
+правила группировки, о котором шла речь в разделе <a class="xref" href="../book/3-write/3.4-constraints.html#344-unique">3.4.4</a>. Ноль поставщику без
+контактов даёт счёт ключа правой таблицы: после <code>LEFT JOIN</code> у такого
+поставщика одна строка с пустыми колонками контакта, и <code>count(*)</code> насчитал бы
+ему единицу. Перечитать: узел <a class="xref" href="../book/1-core/1.6-joins.html">1.6</a>, раздел <a class="xref" href="../book/1-core/1.6-joins.html#165-%D0%BB%D0%BE%D0%B2%D1%83%D1%88%D0%BA%D0%B0-count-%D0%BF%D0%BE%D1%81%D0%BB%D0%B5-left-join">1.6.5</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: 1 строка; у <code>INV-2026-0001</code> признак оплаты — <code>f</code>: «не оплачен» подставило
+значение по умолчанию.</p>
+<p>Счёт — постоянная таблица, поэтому у неё суррогатный ключ через <code>IDENTITY</code>.
+Номер счёта уникален, но ключом его делать не стоит: номера приходят снаружи
+и могут поменять формат. Ссылка на поставку — внешний ключ на <code>supply_orders</code>
+с <code>RESTRICT</code>: поставку с выставленным счётом удалять нельзя. Положительность
+суммы даёт домен <code>positive_money</code> из главы, повторять <code>CHECK</code> не нужно.
+Признак оплаты — <code>boolean NOT NULL DEFAULT false</code>. В <code>supply_orders</code> после
+главы строк нет, поэтому сначала заводим поставку, на которую будет ссылаться
+счёт.</p>
+<pre><code class="language-sql">CREATE TABLE supply_invoices (
+    invoice_id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    invoice_no text    NOT NULL UNIQUE,
+    supply_id  integer NOT NULL REFERENCES supply_orders (supply_id) ON DELETE RESTRICT,
+    amount     positive_money NOT NULL,
+    issued_on  date    NOT NULL,
+    is_paid    boolean NOT NULL DEFAULT false
+);
+
+INSERT INTO supply_orders (hub_id, module_id, supplier_code, qty, unit_cost)
+VALUES (1, 1, 'supplier-a', 10, 1500.00);
+
+INSERT INTO supply_invoices (invoice_no, supply_id, amount, issued_on)
+VALUES ('INV-2026-0001', 1, 15000.00, '2026-08-20')
+RETURNING invoice_id, invoice_no, supply_id, amount, issued_on, is_paid;</code></pre>
+<pre><code class="language-text">+------------+---------------+-----------+----------+------------+---------+
+| invoice_id |  invoice_no   | supply_id |  amount  | issued_on  | is_paid |
++------------+---------------+-----------+----------+------------+---------+
+|          1 | INV-2026-0001 |         1 | 15000.00 | 2026-08-20 | f       |
++------------+---------------+-----------+----------+------------+---------+</code></pre>
+<p>Домен работает и в новой таблице: попытка вставить счёт с суммой <code>-100</code>
+отвергается с кодом <code>23514</code>, и в сообщении назван домен, а не таблица —
+<code>value for domain positive_money violates check constraint "positive_money_check"</code>.</p>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: у <code>INV-2026-0001</code> — <code>pickup</code>: колонка нового типа встала с <code>NOT NULL</code> и
+значением по умолчанию, и уже вставленный счёт его получил.</p>
+<p>Тип создаётся один раз, значения — латиницей, как <code>supply_status</code> в главе:
+в коде приложения их удобнее сравнивать, а перевод для интерфейса — забота
+интерфейса. Таблица из задачи 1 уже существует, поэтому колонку добавляем
+через <code>ALTER TABLE</code>; у неё <code>NOT NULL</code> и значение по умолчанию, иначе для уже
+вставленного счёта колонку заполнить было бы нечем.</p>
+<pre><code class="language-sql">CREATE TYPE supply_delivery_method AS ENUM ('pickup', 'carrier', 'supplier_courier');
+
+ALTER TABLE supply_invoices
+    ADD COLUMN delivery_method supply_delivery_method NOT NULL DEFAULT 'pickup';
+
+SELECT invoice_no, delivery_method FROM supply_invoices;</code></pre>
+<pre><code class="language-text">+---------------+-----------------+
+|  invoice_no   | delivery_method |
++---------------+-----------------+
+| INV-2026-0001 | pickup          |
++---------------+-----------------+</code></pre>
+<p>Произвольная строка в колонку не попадёт: вставка со значением <code>'post'</code>
+падает с сообщением <code>invalid input value for enum supply_delivery_method: "post"</code>. Заметьте код — <code>22P02</code>: это не нарушение ограничения (<code>23xxx</code>),
+а ошибка преобразования значения. Строка не является значением типа, и отказ
+происходит ещё до проверки ограничений таблицы.</p>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: 1 строка — партия ровно в 10 000 проходит, граница включительная.</p>
+<p>Ограничение на существующую таблицу — приём из <a class="xref" href="../book/3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>. <code>supply_batches</code> после
+главы пуста, так что проверять старые строки серверу нечего, и команда
+проходит сразу. Граница включительная: 10 000 принимается.</p>
+<pre><code class="language-sql">ALTER TABLE supply_batches
+    ADD CONSTRAINT supply_batches_qty_max_chk CHECK (qty &lt;= 10000);
+
+INSERT INTO supply_batches (hub_id, module_id, qty)
+VALUES (1, 1, 10000)
+RETURNING batch_id, hub_id, module_id, qty;</code></pre>
+<pre><code class="language-text">+----------+--------+-----------+-------+
+| batch_id | hub_id | module_id |  qty  |
++----------+--------+-----------+-------+
+|        1 |      1 |         1 | 10000 |
++----------+--------+-----------+-------+</code></pre>
+<p>Партия в 10 001 единицу уже не пройдёт:</p>
+<pre><code class="language-sql">INSERT INTO supply_batches (hub_id, module_id, qty)
+VALUES (1, 1, 10001);</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "supply_batches" violates check constraint "supply_batches_qty_max_chk"
+DETAIL:  Failing row contains (2, 1, 1, 10001).</code></pre>
+<p>Обратите внимание на <code>batch_id</code> = 2 в отклонённой строке: номер выдан и уже не
+вернётся — та самая дырка из <a class="xref" href="../book/3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>.</p>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: код <code>23001</code>: хаб держат ключи с запретом удаления; с каскадом ушли бы его
+сотрудник, дрон и 48 заказов со всем, что к ним привязано.</p>
+<p>Хаб 9 — районный, дочерних хабов у него нет, но на него ссылаются <code>drones</code>,
+<code>employees</code> и <code>orders</code>, и все три ключа объявлены с <code>ON DELETE RESTRICT</code>.
+Удаление остановит первое проверенное ограничение — здесь это
+<code>employees_hub_id_fkey</code>; код <code>23001</code>, как в разборе ошибок.</p>
+<pre><code class="language-sql">DELETE FROM hubs WHERE hub_id = 9;</code></pre>
+<pre><code class="language-text">ERROR:  23001: update or delete on table "hubs" violates RESTRICT setting of foreign key constraint "employees_hub_id_fkey" on table "employees"
+DETAIL:  Key (hub_id)=(9) is referenced from table "employees".</code></pre>
+<p>Будь эти ключи объявлены с <code>ON DELETE CASCADE</code>, вслед за хабом ушли бы его
+сотрудник, его дрон и все его заказы, а за заказами — их позиции, доставки
+и платежи, потому что ключи на <code>orders</code> в «Меридиане» каскадные. Сколько
+заказов у хаба 9, покажет запрос, который ничего не меняет:</p>
+<pre><code class="language-sql">SELECT count(*) AS orders_of_hub_9 FROM orders WHERE hub_id = 9;</code></pre>
+<pre><code class="language-text">+-----------------+
+| orders_of_hub_9 |
++-----------------+
+|              48 |
++-----------------+</code></pre>
+<p>На деле каскад споткнулся бы раньше. Дрон 16 — единственный, приписанный
+к хабу 9, — ушёл бы вслед за хабом, а ключ <code>deliveries.drone_id</code> объявлен
+с <code>ON DELETE SET NULL</code>. Дрон возил и заказы других хабов: такие доставки
+каскад от заказов не удалил бы, а ссылку на дрон в них обнулил бы, и доставка
+в статусе <code>handed_over</code> без курьера перестала бы проходить
+<code>deliveries_carrier_chk</code> — тот же механизм, что в разделе <a class="xref" href="../book/3-write/3.4-constraints.html#349-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">3.4.9</a> и в задаче 8
+этого файла, только пришёл бы он не из <code>DELETE FROM drones</code>, а по цепочке
+от хаба. Пройди каскад до конца, одна строка <code>DELETE</code> стёрла бы историю
+работы целого хаба, поэтому в схеме справочника стоит <code>RESTRICT</code>: сначала
+переведите людей, технику и заказы в другой хаб, потом удаляйте. Где каскад
+уместен, показывает задача 6: скидки <code>supplier_discounts</code> без своего
+поставщика или модуля смысла не имеют.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: 5 строк; среди них <code>deliveries_dates_order_chk</code>: у вручённой доставки 1
+пустое время отправки он пропускает, а новая проверка пары отвергает такую
+строку кодом <code>23514</code>.</p>
+<p>Колонки, на которые опираются проверки, перечисляет
+<code>information_schema.constraint_column_usage</code>, сами проверки —
+<code>information_schema.check_constraints</code>, а обязательность колонки — <code>is_nullable</code>
+в <code>information_schema.columns</code> из узла <a class="xref" href="../book/3-write/3.3-ddl.html">3.3</a>:</p>
+<pre><code class="language-sql">SELECT u.table_name, u.column_name, u.constraint_name
+FROM information_schema.constraint_column_usage AS u
+JOIN information_schema.check_constraints AS k
+  ON k.constraint_name = u.constraint_name
+JOIN information_schema.columns AS c
+  ON c.table_name = u.table_name AND c.column_name = u.column_name
+WHERE c.is_nullable = 'YES'
+ORDER BY u.table_name, u.column_name;</code></pre>
+<pre><code class="language-text">+---------------+---------------+----------------------------+
+|  table_name   |  column_name  |      constraint_name       |
++---------------+---------------+----------------------------+
+| deliveries    | courier_id    | deliveries_carrier_chk     |
+| deliveries    | delivered_at  | deliveries_dates_order_chk |
+| deliveries    | dispatched_at | deliveries_dates_order_chk |
+| deliveries    | drone_id      | deliveries_carrier_chk     |
+| subscriptions | ended_at      | subscriptions_period_chk   |
++---------------+---------------+----------------------------+</code></pre>
+<p>Все три проверки называют пустоту в условии сами — их печатает <code>\d</code> таблицы, —
+и у двух это замысел: подписка без даты окончания действует, а доставку
+в очереди может пока не везти никто. У третьей — дыра:
+<code>deliveries_dates_order_chk</code> сравнивает даты, только когда известны обе,
+и вручённая доставка без времени отправки проходит:</p>
+<pre><code class="language-sql">UPDATE deliveries SET dispatched_at = NULL
+WHERE delivery_id = 1
+RETURNING delivery_id, status, old.dispatched_at AS было, delivered_at;</code></pre>
+<pre><code class="language-text">+-------------+-------------+------------------------+------------------------+
+| delivery_id |   status    |          было          |      delivered_at      |
++-------------+-------------+------------------------+------------------------+
+|           1 | handed_over | 2026-01-09 04:00:00+00 | 2026-01-09 07:00:00+00 |
++-------------+-------------+------------------------+------------------------+</code></pre>
+<p>Лекарство из раздела <a class="xref" href="../book/3-write/3.4-constraints.html#346-check-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5-%D1%83%D1%81%D0%BB%D0%BE%D0%B2%D0%B8%D0%B5">3.4.6</a> — <code>NOT NULL</code> — здесь не годится: у доставок в очереди
+времени отправки ещё нет, и <code>SET NOT NULL</code> упал бы на них с кодом <code>23502</code>.
+Правило другое — «вручённая доставка была отправлена», — и оно связывает две
+колонки строки, то есть это <code>CHECK</code>. Сначала возвращаем время: новая проверка,
+как в разделе <a class="xref" href="../book/3-write/3.4-constraints.html#348-%D0%BE%D0%B3%D1%80%D0%B0%D0%BD%D0%B8%D1%87%D0%B5%D0%BD%D0%B8%D1%8F-%D0%BD%D0%B0-%D1%81%D1%83%D1%89%D0%B5%D1%81%D1%82%D0%B2%D1%83%D1%8E%D1%89%D0%B5%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5">3.4.8</a>, проверит и все старые строки.</p>
+<pre><code class="language-sql">UPDATE deliveries SET dispatched_at = TIMESTAMPTZ '2026-01-09 04:00:00+00'
+WHERE delivery_id = 1;
+
+ALTER TABLE deliveries
+    ADD CONSTRAINT deliveries_dispatch_required_chk
+    CHECK (delivered_at IS NULL OR dispatched_at IS NOT NULL);</code></pre>
+<pre><code class="language-sql">UPDATE deliveries SET dispatched_at = NULL WHERE delivery_id = 1;</code></pre>
+<pre><code class="language-text">ERROR:  23514: new row for relation "deliveries" violates check constraint "deliveries_dispatch_required_chk"
+DETAIL:  Failing row contains (1, 1, 4, null, handed_over, 4.10, null, 2026-01-09 07:00:00+00).</code></pre>
+<p>Пустота здесь снова «неизвестно», но условие теперь спрашивает о ней прямо —
+<code>IS NOT NULL</code>, — и неизвестного ответа у него не бывает. Проверку снимает,
+а время отправки доставки 1 возвращает раздел «Уборка» ниже — на случай, если
+до возврата времени вы не дошли.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: 2 строки: у <code>supplier-a</code> — 15, у <code>supplier-b</code> — 0: граница диапазона
+входит в домен.</p>
+<p>Домен строится как <code>positive_money</code> в главе: базовый тип и условие над
+<code>VALUE</code>. <code>BETWEEN</code> включает обе границы, так что 0 и 100 допустимы. Скидка
+привязана к поставщику и модулю — обе ссылки настоящие, на справочник
+<code>suppliers</code> и на каталог; пара уникальна, чтобы у одного поставщика на один
+модуль не было двух скидок.</p>
+<pre><code class="language-sql">CREATE DOMAIN percent AS smallint CHECK (VALUE BETWEEN 0 AND 100);
+
+CREATE TABLE supplier_discounts (
+    discount_id   integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    supplier_code text    NOT NULL REFERENCES suppliers (supplier_code) ON DELETE CASCADE,
+    module_id     integer NOT NULL REFERENCES neuromodules (module_id) ON DELETE CASCADE,
+    discount_pct  percent NOT NULL,
+    CONSTRAINT supplier_discounts_supplier_module_uniq UNIQUE (supplier_code, module_id)
+);
+
+INSERT INTO supplier_discounts (supplier_code, module_id, discount_pct)
+VALUES ('supplier-a', 1, 15), ('supplier-b', 1, 0)
+RETURNING discount_id, supplier_code, module_id, discount_pct;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-----------+--------------+
+| discount_id | supplier_code | module_id | discount_pct |
++-------------+---------------+-----------+--------------+
+|           1 | supplier-a    |         1 |           15 |
+|           2 | supplier-b    |         1 |            0 |
++-------------+---------------+-----------+--------------+</code></pre>
+<p>Здесь <code>CASCADE</code> уместен: скидка на снятый с каталога модуль или от ушедшего
+поставщика не имеет смысла.
+Скидка 120 % не пройдёт — код <code>23514</code>, <code>value for domain percent violates check constraint "percent_check"</code>. Имя <code>percent_check</code> сервер придумал сам,
+потому что в <code>CREATE DOMAIN</code> явного не было.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: 3 строки: у «Анна Ливанова» и «Пётр Сомов» телефон пуст, и ограничение их
+пропустило — пустые значения друг другу не равны.</p>
+<p>Ничего специального делать не надо: обычный <code>UNIQUE</code> уже так работает.
+Уникальность проверяется через равенство, а <code>NULL</code> не равен ничему, включая
+другой <code>NULL</code> (узел <a class="xref" href="../book/1-core/1.3-like-null.html">1.3</a>), — поэтому две строки с одинаковым <code>supplier_code</code>
+и пустым <code>phone</code> не считаются дубликатами. В <code>supplier_contacts</code> телефон
+необязателен — подходящее место.</p>
+<pre><code class="language-sql">ALTER TABLE supplier_contacts
+    ADD CONSTRAINT supplier_contacts_supplier_phone_uniq UNIQUE (supplier_code, phone);
+
+INSERT INTO supplier_contacts (supplier_code, contact_name, phone)
+VALUES ('supplier-b', 'Анна Ливанова', NULL),
+       ('supplier-b', 'Пётр Сомов', NULL),
+       ('supplier-b', 'Ольга Реут', '+7 383 200-11-22')
+RETURNING supplier_code, contact_name, phone;</code></pre>
+<pre><code class="language-text">+---------------+---------------+------------------+
+| supplier_code | contact_name  |      phone       |
++---------------+---------------+------------------+
+| supplier-b    | Анна Ливанова |                  |
+| supplier-b    | Пётр Сомов    |                  |
+| supplier-b    | Ольга Реут    | +7 383 200-11-22 |
++---------------+---------------+------------------+</code></pre>
+<p>Две строки с пустым телефоном прошли. Как только обе колонки заполнены,
+сравнение даёт истину, и повтор отклоняется: ещё один контакт <code>supplier-b</code>
+с телефоном <code>+7 383 200-11-22</code> упадёт с кодом <code>23505</code>, <code>duplicate key value violates unique constraint "supplier_contacts_supplier_phone_uniq"</code>.</p>
+<p>Если такое поведение не нужно и пустые значения должны считаться
+одинаковыми, у <code>UNIQUE</code> есть форма <code>NULLS NOT DISTINCT</code>; по умолчанию
+действует <code>NULLS DISTINCT</code>, показанное выше.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: условие запрещает доставку без дрона и без курьера в любом статусе, кроме
+очереди; оба перевозчика сразу оно допускает.</p>
+<p>Метакоманда <code>\d</code> печатает ограничения таблицы в отдельных разделах;
+интересующее нас — в <code>Check constraints</code>:</p>
+<pre><code class="language-text">meridian=# \d deliveries
+Check constraints:
+    "deliveries_carrier_chk" CHECK (drone_id IS NOT NULL OR courier_id IS NOT NULL OR status = 'queued'::delivery_status)
+    "deliveries_dates_order_chk" CHECK (delivered_at IS NULL OR dispatched_at IS NULL OR delivered_at &gt;= dispatched_at)</code></pre>
+<p>Условие — три варианта через <code>OR</code>, строка проходит, если верен хотя бы один:
+назначен дрон, назначен курьер или доставка ещё в очереди. Иначе говоря,
+ограничение запрещает доставку <strong>без перевозчика в любом статусе, кроме
+<code>queued</code></strong>: раз доставка отправлена, в пути или вручена, у неё обязан быть
+либо дрон, либо курьер. Оба сразу условие допускает — это уже дело
+приложения. Именно это ограничение остановило <code>DELETE FROM drones</code> в разборе
+ошибок: <code>SET NULL</code> обнулил бы <code>drone_id</code> у доставки в статусе <code>handed_over</code>
+без курьера, и строка перестала бы проходить проверку.</p>
+<h2 id="задача-9">Задача 9</h2>
+<p>Ответ: номера не повторяются — приёмка получила 4501, возврат 4502, — но идут с
+пропусками: один номер сгорел на отказе с кодом <code>23503</code>, и следующий акт приёмки
+получил 4504.</p>
+<p>Первое, что просится, — <code>IDENTITY</code> в каждой таблице. Не годится: счётчик
+<code>IDENTITY</code> принадлежит своей таблице, обе начнут с единицы, и номер 1
+достанется и акту приёмки, и акту возврата. Общий номер требует общего
+счётчика, а счётчик, не привязанный к одной таблице, — это отдельная
+последовательность из <a class="xref" href="../book/3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a>. Обе таблицы берут из неё значение
+по умолчанию. Бумажная нумерация кончилась на 4500, поэтому счётчик
+стартует с 4501. Номер документа — первичный ключ журнала, поставка —
+внешний ключ на <code>supply_orders</code> с <code>RESTRICT</code>: акт на стёртую поставку
+бессмыслен.</p>
+<pre><code class="language-sql">CREATE SEQUENCE supply_act_no_seq START 4501;
+
+CREATE TABLE supply_acceptance_acts (
+    act_no       integer PRIMARY KEY DEFAULT nextval('supply_act_no_seq'),
+    supply_id    integer NOT NULL REFERENCES supply_orders (supply_id) ON DELETE RESTRICT,
+    accepted_qty integer NOT NULL,
+    CONSTRAINT supply_acceptance_acts_qty_positive_chk CHECK (accepted_qty &gt; 0)
+);
+
+CREATE TABLE supply_return_acts (
+    act_no    integer PRIMARY KEY DEFAULT nextval('supply_act_no_seq'),
+    supply_id integer NOT NULL REFERENCES supply_orders (supply_id) ON DELETE RESTRICT,
+    reason    text    NOT NULL
+);</code></pre>
+<p>Значение по умолчанию вычисляется в момент вставки, поэтому номер достаётся
+не таблице, а строке, которую вставляют. Заведём акт приёмки на поставку
+из задачи 1:</p>
+<pre><code class="language-sql">INSERT INTO supply_acceptance_acts (supply_id, accepted_qty)
+VALUES (1, 10)
+RETURNING act_no, supply_id, accepted_qty;</code></pre>
+<pre><code class="language-text">+--------+-----------+--------------+
+| act_no | supply_id | accepted_qty |
++--------+-----------+--------------+
+|   4501 |         1 |           10 |
++--------+-----------+--------------+</code></pre>
+<p>Теперь возврат по той же поставке — запись уходит в другую таблицу:</p>
+<pre><code class="language-sql">INSERT INTO supply_return_acts (supply_id, reason)
+VALUES (1, 'Повреждена упаковка')
+RETURNING act_no, supply_id, reason;</code></pre>
+<pre><code class="language-text">+--------+-----------+---------------------+
+| act_no | supply_id |       reason        |
++--------+-----------+---------------------+
+|   4502 |         1 | Повреждена упаковка |
++--------+-----------+---------------------+</code></pre>
+<p>Номер 4501 второй раз не выдан: счётчик у журналов один, и <code>nextval</code>
+никогда не возвращает одно значение дважды — ради этого последовательность
+и заводилась отдельно от таблиц. С <code>IDENTITY</code> оба акта получили бы номер 1.</p>
+<p>Непрерывной нумерация не будет, и видно это на первой же неудаче. Акт
+на несуществующую поставку не проходит внешний ключ — это код <code>23503</code>
+из узла <a class="xref" href="../book/3-write/3.1-dml.html">3.1</a>:</p>
+<pre><code class="language-sql">INSERT INTO supply_acceptance_acts (supply_id, accepted_qty)
+VALUES (99, 5);</code></pre>
+<pre><code class="language-text">ERROR:  23503: insert or update on table "supply_acceptance_acts" violates foreign key constraint "supply_acceptance_acts_supply_id_fkey"
+DETAIL:  Key (supply_id)=(99) is not present in table "supply_orders".</code></pre>
+<p>Значение по умолчанию вычислено раньше, чем проверен внешний ключ, поэтому
+номер 4503 израсходован, а строки нет. Следующий акт приёмки получит 4504:</p>
+<pre><code class="language-sql">INSERT INTO supply_acceptance_acts (supply_id, accepted_qty) VALUES (1, 4);
+
+SELECT act_no, supply_id, accepted_qty
+FROM supply_acceptance_acts
+ORDER BY act_no;</code></pre>
+<pre><code class="language-text">+--------+-----------+--------------+
+| act_no | supply_id | accepted_qty |
++--------+-----------+--------------+
+|   4501 |         1 |           10 |
+|   4504 |         1 |            4 |
++--------+-----------+--------------+</code></pre>
+<p>Ответ на вопрос задачи: номера не повторяются, но идут с пропусками.
+В журнале приёмки между 4501 и 4504 нет ничего: 4502 ушёл в журнал
+возвратов, 4503 сгорел на отклонённой вставке. Это то самое свойство
+из <a class="xref" href="../book/3-write/3.4-constraints.html#342-primary-key-%D0%B8-identity">3.4.2</a> — выданные номера не возвращаются. Если бухгалтерии нужна
+непрерывная нумерация, последовательность не подходит: она устроена так,
+чтобы выдавать номера быстро и независимо друг от друга, а непрерывность
+этому прямо противоречит.</p>
+<p>И оговорка, без которой узел про ограничения был бы неполным: общий
+счётчик — не ограничение. Он гарантирует, что <strong>выданные им</strong> номера
+не повторятся, и ничего больше. Одним ограничением запрет на одно и то же
+значение сразу в двух таблицах не записать: <code>UNIQUE</code> и <code>PRIMARY KEY</code>
+действуют внутри своей таблицы. Собрать такой запрет можно из нескольких.
+Нужна общая таблица номеров: первичный ключ <code>act_no</code>, колонка вида журнала
+и составной <code>UNIQUE</code> по обеим. Оба журнала ссылаются на неё составным внешним
+ключом «номер плюс вид», а <code>CHECK</code> в каждом журнале закрепляет его вид.
+Журналы из этой задачи так не устроены. Вставьте номер руками —
+<code>INSERT INTO supply_return_acts (act_no, supply_id, reason) VALUES (4501, 1, 'проба')</code> — и он пройдёт, хотя 4501 уже занят в журнале приёмки. Эти журналы
+полагаются не на запрет, а на то, что номер всегда проставляется значением
+по умолчанию.</p>
+<p>Где обычно ошибаются. Имя последовательности в <code>nextval</code> передаётся
+строкой: <code>DEFAULT nextval(supply_act_no_seq)</code> без кавычек сервер разбирает
+как ссылку на колонку и отвечает <code>cannot use column reference in DEFAULT expression</code>, код <code>0A000</code>. Второе место — уборка. Последовательность,
+созданная отдельной командой, — самостоятельный объект: она не исчезнет
+вместе с таблицами, которые из неё читают, и после <code>DROP TABLE</code> обоих
+журналов продолжит счёт с того же места. Убирают её отдельно, командой
+<code>DROP SEQUENCE</code>.</p>
+<h2 id="задача-10">Задача 10</h2>
+<p>Ответ: виртуальная колонка здесь не встанет — код <code>0A000</code>, подходит <code>STORED</code>:
+сумма 110 000,00 после изменения количества сама стала 99 000,00.</p>
+<p>Сумма зависит только от колонок своей строки — случай для вычисляемой колонки
+из <a class="xref" href="../book/3-write/3.4-constraints.html#343-%D0%B2%D1%8B%D1%87%D0%B8%D1%81%D0%BB%D1%8F%D0%B5%D0%BC%D1%8B%D0%B5-%D0%BA%D0%BE%D0%BB%D0%BE%D0%BD%D0%BA%D0%B8">3.4.3</a>. Первым просится вид по умолчанию, <code>VIRTUAL</code>. Но цена за единицу
+объявлена доменом <code>positive_money</code>, а домен — такой же собственный тип базы,
+как перечисление <code>drone_status</code> в разборе ошибок главы:</p>
+<pre><code class="language-sql">ALTER TABLE supply_orders
+    ADD COLUMN total_cost numeric(12,2) GENERATED ALWAYS AS (qty * unit_cost);</code></pre>
+<pre><code class="language-text">ERROR:  0A000: generation expression uses user-defined type
+DETAIL:  Virtual generated columns that make use of user-defined types are not yet supported.</code></pre>
+<p>Подходит <code>STORED</code>: сумма вычисляется при каждой записи строки и хранится рядом
+с остальными колонками. Заводим колонку и новую поставку:</p>
+<pre><code class="language-sql">ALTER TABLE supply_orders
+    ADD COLUMN total_cost numeric(12,2) GENERATED ALWAYS AS (qty * unit_cost) STORED;
+
+INSERT INTO supply_orders (hub_id, module_id, supplier_code, qty, unit_cost)
+VALUES (2, 5, 'supplier-b', 40, 2750.00)
+RETURNING supplier_code, qty, unit_cost, total_cost;</code></pre>
+<pre><code class="language-text">+---------------+-----+-----------+------------+
+| supplier_code | qty | unit_cost | total_cost |
++---------------+-----+-----------+------------+
+| supplier-b    |  40 |   2750.00 |  110000.00 |
++---------------+-----+-----------+------------+</code></pre>
+<p>Поставщик привёз меньше, чем обещал, — правим только количество:</p>
+<pre><code class="language-sql">UPDATE supply_orders SET qty = 36
+WHERE hub_id = 2 AND module_id = 5 AND supplier_code = 'supplier-b'
+RETURNING supplier_code, qty, unit_cost, total_cost;</code></pre>
+<pre><code class="language-text">+---------------+-----+-----------+------------+
+| supplier_code | qty | unit_cost | total_cost |
++---------------+-----+-----------+------------+
+| supplier-b    |  36 |   2750.00 |   99000.00 |
++---------------+-----+-----------+------------+</code></pre>
+<p>Сумму сервер пересчитал сам. Записать её руками не выйдет: <code>UPDATE supply_orders SET total_cost = 0</code> отвергается кодом <code>428C9</code> — <code>column "total_cost" can only be updated to DEFAULT</code>. Ответ на вопрос задачи: здесь
+годится только <code>STORED</code>, потому что выражение опирается на домен. Будь
+цена обычным <code>numeric(12,2)</code>, хватило бы и <code>VIRTUAL</code>: сумма не хранилась
+бы, а вычислялась при чтении. Колонка уйдёт вместе с <code>supply_orders</code> в уборке
+ниже.</p>
+<h2 id="задача-11">Задача 11</h2>
+<p>Ответ: 2 строки, у обеих номер «Д-12»: уникальна пара из поставщика и номера,
+а не номер; повтор модуля в договоре отвергает составной первичный ключ.</p>
+<p>Договор — строка, на которую будут ссылаться позиции, поэтому у него свой
+номер <code>contract_id</code> через <code>IDENTITY</code>. Номер, который дал поставщик, ключом
+не годится: уникален он только в паре с поставщиком — это
+<code>UNIQUE (supplier_code, contract_no)</code>, — и приходит он снаружи. Поставщик —
+ссылка на справочник с <code>RESTRICT</code>: поставщика, с которым есть договоры,
+удалять нельзя. Срок действия проверяет <code>CHECK</code> над двумя колонками строки.</p>
+<p>Позиция договора связывает договор с модулем. Строку называет пара «договор +
+модуль», и своего номера ей не нужно: на позицию никто не ссылается. Значит,
+пара и есть первичный ключ — составной, и он же не пустит модуль в договор
+дважды. Позиция без договора смысла не имеет — <code>ON DELETE CASCADE</code>; модуль,
+который есть в договорах, из каталога удалять нельзя — <code>RESTRICT</code>. Цена
+положительна — это домен <code>positive_money</code> из главы.</p>
+<pre><code class="language-sql">CREATE TABLE supplier_contracts (
+    contract_id   integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    supplier_code text NOT NULL REFERENCES suppliers (supplier_code) ON DELETE RESTRICT,
+    contract_no   text NOT NULL,
+    signed_on     date NOT NULL,
+    valid_until   date NOT NULL,
+    CONSTRAINT supplier_contracts_no_uniq UNIQUE (supplier_code, contract_no),
+    CONSTRAINT supplier_contracts_period_chk CHECK (valid_until &gt;= signed_on)
+);
+
+CREATE TABLE supplier_contract_items (
+    contract_id integer NOT NULL REFERENCES supplier_contracts (contract_id) ON DELETE CASCADE,
+    module_id   integer NOT NULL REFERENCES neuromodules (module_id) ON DELETE RESTRICT,
+    unit_cost   positive_money NOT NULL,
+    PRIMARY KEY (contract_id, module_id)
+);
+
+INSERT INTO supplier_contracts (supplier_code, contract_no, signed_on, valid_until)
+VALUES ('supplier-a', 'Д-12', '2026-01-15', '2026-12-31'),
+       ('supplier-b', 'Д-12', '2026-03-01', '2027-02-28')
+RETURNING contract_id, supplier_code, contract_no;</code></pre>
+<pre><code class="language-text">+-------------+---------------+-------------+
+| contract_id | supplier_code | contract_no |
++-------------+---------------+-------------+
+|           1 | supplier-a    | Д-12        |
+|           2 | supplier-b    | Д-12        |
++-------------+---------------+-------------+</code></pre>
+<p>Номер «Д-12» есть у обоих поставщиков, и ограничение это пропустило:
+уникальна пара, а не номер. В первый договор входят два модуля:</p>
+<pre><code class="language-sql">INSERT INTO supplier_contract_items (contract_id, module_id, unit_cost)
+VALUES (1, 1, 7200.00), (1, 2, 250000.00);</code></pre>
+<p>Повтор модуля 1 в том же договоре останавливает первичный ключ:</p>
+<pre><code class="language-sql">INSERT INTO supplier_contract_items (contract_id, module_id, unit_cost)
+VALUES (1, 1, 6900.00);</code></pre>
+<pre><code class="language-text">ERROR:  23505: duplicate key value violates unique constraint "supplier_contract_items_pkey"
+DETAIL:  Key (contract_id, module_id)=(1, 1) already exists.</code></pre>
+<p>Тот же модуль во втором договоре пройдёт: ключ — пара, и пара <code>(2, 1)</code>
+новая. А договор, который кончается раньше, чем подписан, отвергнет <code>CHECK</code>
+с кодом <code>23514</code>, и в сообщении будет имя ограничения, заданное выше.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Задачи оставляют в базе счета <code>supply_invoices</code> и тип <code>supply_delivery_method</code>
+(задачи 1 и 2), проверку <code>deliveries_dispatch_required_chk</code> и время отправки
+доставки 1 в <code>deliveries</code> (задача 5), скидки
+<code>supplier_discounts</code> и домен <code>percent</code> (задача 6), журналы актов
+<code>supply_acceptance_acts</code> и <code>supply_return_acts</code> с общей последовательностью
+<code>supply_act_no_seq</code> (задача 9), договоры <code>supplier_contracts</code> с позициями
+<code>supplier_contract_items</code> (задача 11); задачи 3 и 7 добавили строки и
+ограничения в таблицы главы, задача 10 — колонку и строку в <code>supply_orders</code>.
+Удаляем всё это вместе с объектами главы, на которых построены задачи. Если
+задачи вы не решаете, выполните эту уборку сразу после главы. Порядок задают
+зависимости: <code>supply_orders</code> — после счетов и журналов, которые на неё
+ссылаются; позиции договоров — раньше самих договоров; справочник <code>suppliers</code> —
+последним, после всех таблиц, которые на него ссылаются; тип и домен — после
+таблиц, в колонках которых они стоят; последовательность — после журналов,
+которые берут из неё номера. Благодаря <code>IF EXISTS</code> уборку можно выполнить и
+после любой одной задачи, и повторно.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS supply_acceptance_acts;
+DROP TABLE IF EXISTS supply_return_acts;
+DROP SEQUENCE IF EXISTS supply_act_no_seq;
+DROP TABLE IF EXISTS supply_invoices;
+DROP TYPE IF EXISTS supply_delivery_method;
+DROP TABLE IF EXISTS supplier_discounts;
+DROP DOMAIN IF EXISTS percent;
+UPDATE deliveries SET dispatched_at = TIMESTAMPTZ '2026-01-09 04:00:00+00'
+WHERE delivery_id = 1;
+ALTER TABLE deliveries DROP CONSTRAINT IF EXISTS deliveries_dispatch_required_chk;
+DROP TABLE IF EXISTS supplier_contract_items;
+DROP TABLE IF EXISTS supplier_contracts;
+DROP TABLE IF EXISTS supply_orders;
+DROP TYPE IF EXISTS supply_status;
+DROP DOMAIN IF EXISTS positive_money;
+DROP TABLE IF EXISTS supply_batches;
+DROP TABLE IF EXISTS supplier_contacts;
+DROP TABLE IF EXISTS suppliers;
+
+SELECT count(*) AS tables_left
+FROM information_schema.tables
+WHERE table_name IN ('suppliers', 'supplier_contacts', 'supply_batches',
+                     'supply_orders', 'supply_invoices',
+                     'supplier_discounts', 'supply_acceptance_acts',
+                     'supply_return_acts', 'supplier_contracts',
+                     'supplier_contract_items');</code></pre>
+<pre><code class="language-text">+-------------+
+| tables_left |
++-------------+
+|           0 |
++-------------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/3-write/3.4-constraints.html">← Глава 3.4 Ограничения</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решения к узлу 7.1 «Фикстуры, сброс стенда и проверки ссылочной целостности» — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.1-fixtures.html">← Глава 7.1 Фикстуры, сброс стенда и проверки ссылочной целостности</a> <a href="../index.html">Содержание</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Проверьте себя</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-1">Задача 1</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-2">Задача 2</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-3">Задача 3</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-4">Задача 4</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-5">Задача 5</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-6">Задача 6</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-7">Задача 7</a></li>
+<li><a href="#%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B0-8">Задача 8</a></li>
+<li><a href="#%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">Уборка</a></li>
+</ol>
+</details>
+<main>
+<h1 id="решения-к-узлу-71-фикстуры-сброс-стенда-и-проверки-ссылочной-целостности">Решения к узлу 7.1 «Фикстуры, сброс стенда и проверки ссылочной целостности»</h1>
+<p>Решайте на базе в том виде, в каком её оставила глава: схема <code>qa</code> с таблицей
+<code>qa.load_orders</code> и её снимком <code>qa.load_orders_ref</code> существует (копии <code>clients</code>
+убрал раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#718-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">7.1.8</a>), а у заказа 7 итог всё ещё на сто рублей больше суммы
+позиций (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>). Команда <code>TRUNCATE orders CASCADE</code> из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>
+стоит между <code>BEGIN</code> и <code>ROLLBACK</code>, поэтому <code>orders</code>, <code>deliveries</code> и <code>payments</code>
+на месте. Раздел «Уборка» в конце файла возвращает всё, что узел меняет
+в таблицах «Меридиана», к исходным значениям и удаляет схему <code>qa</code> со всем, что
+в неё положили глава и задачи.</p>
+<h2 id="проверьте-себя">Проверьте себя</h2>
+<p>Разборы вопросов раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#719-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">7.1.9</a>. Запрос каждого вопроса повторён здесь вместе
+с ответом сервера.</p>
+<h3 id="вопрос-1">Вопрос 1</h3>
+<p>Ответ: <code>orders_hit</code> = 20 — формула с множителем 9 обходит лишь треть отрезка.</p>
+<pre><code class="language-sql">SELECT count(DISTINCT (n * 9) % 60 + 1) AS orders_hit
+FROM generate_series(1, 60) AS g(n);</code></pre>
+<pre><code class="language-text">+------------+
+| orders_hit |
++------------+
+|         20 |
++------------+</code></pre>
+<p>Наибольший общий делитель 9 и 60 — три, поэтому формула возвращается
+к первому номеру уже через двадцать шагов и дальше идёт по тому же кругу.
+Множитель 7 с длиной отрезка взаимно прост и обходит все номера по разу.
+Прежде чем менять множитель фикстуры, проверьте его так же — одним счётом
+разных значений. Перечитать: раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#712-%D1%87%D1%82%D0%BE-%D0%B4%D0%B5%D0%BB%D0%B0%D0%B5%D1%82-%D0%BD%D0%B0%D0%B1%D0%BE%D1%80-%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%BE%D0%B9">7.1.2</a>.</p>
+<h3 id="вопрос-2">Вопрос 2</h3>
+<p>Ответ: проверка вернёт 1 строку — пустой телефон и <code>n</code> = 7; это не повторы,
+а клиенты без телефона.</p>
+<pre><code class="language-sql">SELECT c.phone, count(*) AS n
+FROM clients AS c
+GROUP BY c.phone
+HAVING count(*) &gt; 1;</code></pre>
+<pre><code class="language-text">+-------+---+
+| phone | n |
++-------+---+
+|       | 7 |
++-------+---+</code></pre>
+<p>Группировка складывает все пустые значения в одну группу (узел <a class="xref" href="../book/1-core/1.5-group-by.html">1.5</a>), хотя
+пустота не равна пустоте: у этих клиентов телефон неизвестен, а не одинаков.
+Проверка на необязательной колонке отбрасывает пустые значения до группировки,
+и тогда стенд снова зелёный: одинаковых телефонов у клиентов нет.</p>
+<pre><code class="language-sql">SELECT c.phone, count(*) AS n
+FROM clients AS c
+WHERE c.phone IS NOT NULL
+GROUP BY c.phone
+HAVING count(*) &gt; 1;</code></pre>
+<pre><code class="language-text">+-------+---+
+| phone | n |
++-------+---+
++-------+---+</code></pre>
+<p>Перечитать: узел <a class="xref" href="../book/1-core/1.5-group-by.html">1.5</a>, раздел <a class="xref" href="../book/1-core/1.5-group-by.html#152-%D0%B3%D1%80%D1%83%D0%BF%D0%BF%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0-%D0%BF%D0%BE-%D1%82%D0%B5%D0%BA%D1%81%D1%82%D1%83">1.5.2</a>.</p>
+<h3 id="вопрос-3">Вопрос 3</h3>
+<p>Ответ: у <code>orders_client_id_fkey</code> — <code>RESTRICT</code>, у ключа из схемы <code>qa</code> —
+<code>NO ACTION</code>: режимы разные.</p>
+<pre><code class="language-sql">SELECT constraint_schema, constraint_name, delete_rule
+FROM information_schema.referential_constraints
+WHERE unique_constraint_name = 'clients_pkey'
+ORDER BY constraint_schema, constraint_name;</code></pre>
+<pre><code class="language-text">+-------------------+--------------------------------+-------------+
+| constraint_schema |        constraint_name         | delete_rule |
++-------------------+--------------------------------+-------------+
+| public            | biometric_scans_client_id_fkey | CASCADE     |
+| public            | events_client_id_fkey          | CASCADE     |
+| public            | orders_client_id_fkey          | RESTRICT    |
+| public            | subscriptions_client_id_fkey   | CASCADE     |
+| qa                | load_orders_client_id_fkey     | NO ACTION   |
++-------------------+--------------------------------+-------------+</code></pre>
+<p>В разделе <a class="xref" href="../book/7-dev/7.1-fixtures.html#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a> ключ фикстуры объявлен без <code>ON DELETE</code>, а режим по умолчанию —
+<code>NO ACTION</code>. Удалить клиента, на которого ссылается фикстура, тоже нельзя, но
+отказ придёт с кодом <code>23503</code>, а не <code>23001</code>, как у клиента с заказами: код
+зависит от режима ключа (узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>). Тест, который ждёт код рабочей базы,
+на такой фикстуре покраснеет. А подписки, события и биосканы клиента, которого
+удалить можно, уйдут вместе с ним молча: у их ключей <code>CASCADE</code>. Перечитать:
+раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#717-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">7.1.7</a>.</p>
+<h2 id="задача-1">Задача 1</h2>
+<p>Ответ: 1000 замеров всех 16 дронов с номерами от 1 до 1000; у первых четырёх
+дронов по 62 и 63 замера, заряд от 0 до 100.</p>
+<p>Таблица строится по образцу <code>qa.load_orders</code>: те же ограничения, что
+у рабочей <code>drone_telemetry</code>, — внешний ключ на <code>drones</code>, <code>NOT NULL</code>, диапазон
+заряда. Дрон задаёт формула <code>(n * 7) % 16 + 1</code>: дронов в базе шестнадцать,
+а 7 и 16 взаимно просты, поэтому номера обходят все шестнадцать по кругу.
+Остальные значения не выдумываем, а берём из настоящей телеметрии, из 400
+замеров 18 августа (у них номера 1–400): каким образцом воспользоваться, тоже
+решает арифметика по <code>n</code>, так что фикстура воспроизводима до строки.</p>
+<pre><code class="language-sql">CREATE TABLE qa.load_telemetry (
+    load_id     integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    drone_id    integer      NOT NULL REFERENCES drones (drone_id),
+    recorded_at timestamptz  NOT NULL,
+    battery_pct smallint     NOT NULL CHECK (battery_pct BETWEEN 0 AND 100),
+    altitude_m  numeric(7,2)
+);
+
+INSERT INTO qa.load_telemetry (drone_id, recorded_at, battery_pct, altitude_m)
+SELECT (g.n * 7) % 16 + 1, t.recorded_at, t.battery_pct, t.altitude_m
+FROM generate_series(1, 1000) AS g(n)
+JOIN drone_telemetry AS t ON t.telemetry_id = (g.n * 13) % 400 + 1;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS rows, count(DISTINCT drone_id) AS drones,
+       min(load_id) AS first_id, max(load_id) AS last_id,
+       min(recorded_at) AS first_at, max(recorded_at) AS last_at
+FROM qa.load_telemetry;</code></pre>
+<pre><code class="language-text">+------+--------+----------+---------+------------------------+------------------------+
+| rows | drones | first_id | last_id |        first_at        |        last_at         |
++------+--------+----------+---------+------------------------+------------------------+
+| 1000 |     16 |        1 |    1000 | 2026-08-18 03:18:00+00 | 2026-08-18 10:21:00+00 |
++------+--------+----------+---------+------------------------+------------------------+</code></pre>
+<p>Тысяча строк, все шестнадцать дронов. Разброс по дронам ровный — по 62–63
+строки на каждого, и заряд в каждой группе гуляет по всему диапазону:</p>
+<pre><code class="language-sql">SELECT drone_id, count(*) AS rows, min(battery_pct) AS min_pct, max(battery_pct) AS max_pct
+FROM qa.load_telemetry
+GROUP BY drone_id
+ORDER BY drone_id
+LIMIT 4;</code></pre>
+<pre><code class="language-text">+----------+------+---------+---------+
+| drone_id | rows | min_pct | max_pct |
++----------+------+---------+---------+
+|        1 |   62 |       1 |      98 |
+|        2 |   63 |       0 |      97 |
+|        3 |   62 |       3 |     100 |
+|        4 |   63 |       2 |      99 |
++----------+------+---------+---------+</code></pre>
+<h2 id="задача-2">Задача 2</h2>
+<p>Ответ: вставка после сброса выдала номера 1, 2 и 3 — нумерация пошла
+с единицы.</p>
+<p>Таблица <code>qa.load_telemetry</code> создана и наполнена в задаче 1, без неё сбрасывать
+нечего. Сброс — <code>TRUNCATE ... RESTART IDENTITY</code>, как в разделе <a class="xref" href="../book/7-dev/7.1-fixtures.html#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>. Что
+нумерация пошла с единицы, проще всего увидеть через <code>RETURNING</code> у следующей
+вставки: без <code>RESTART IDENTITY</code> первая новая строка получила бы
+<code>load_id = 1001</code>.</p>
+<pre><code class="language-sql">TRUNCATE qa.load_telemetry RESTART IDENTITY;
+
+INSERT INTO qa.load_telemetry (drone_id, recorded_at, battery_pct, altitude_m)
+SELECT (g.n * 7) % 16 + 1, t.recorded_at, t.battery_pct, t.altitude_m
+FROM generate_series(1, 3) AS g(n)
+JOIN drone_telemetry AS t ON t.telemetry_id = (g.n * 13) % 400 + 1
+RETURNING load_id, drone_id, battery_pct;</code></pre>
+<pre><code class="language-text">+---------+----------+-------------+
+| load_id | drone_id | battery_pct |
++---------+----------+-------------+
+|       1 |        8 |          54 |
+|       2 |       15 |          59 |
+|       3 |        6 |          64 |
++---------+----------+-------------+</code></pre>
+<h2 id="задача-3">Задача 3</h2>
+<p>Ответ: 0 строк — доставок без заказа нет.</p>
+<p>Проверка на сирот из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>, только дочерняя таблица теперь
+<code>deliveries</code>, а родитель — <code>orders</code>: внешнее соединение и <code>IS NULL</code> со стороны
+родителя. Пустой результат — то, что и требовалось.</p>
+<pre><code class="language-sql">SELECT d.delivery_id, d.order_id
+FROM deliveries AS d
+LEFT JOIN orders AS o ON o.order_id = d.order_id
+WHERE o.order_id IS NULL;</code></pre>
+<pre><code class="language-text">+-------------+----------+
+| delivery_id | order_id |
++-------------+----------+
++-------------+----------+</code></pre>
+<h2 id="задача-4">Задача 4</h2>
+<p>Ответ: у заказа 7 — 274450.00 и 274350.00: итог на сто рублей больше
+списанного, это порча из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>.</p>
+<p>Списанный платёж — строка <code>payments</code> со статусом <code>captured</code>; такие есть у
+заказов в статусах <code>paid</code>, <code>assembling</code>, <code>in_transit</code> и <code>delivered</code>. Ожидающие,
+неудавшиеся и возвращённые платежи в сумму не входят. Инвариант «сумма платежей
+равна сумме заказа» — тот же приём, что в разделе <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>: <code>GROUP BY</code> по заказу и
+<code>HAVING</code> с неравенством.</p>
+<pre><code class="language-sql">SELECT o.order_id, o.status, o.total_amount, sum(p.amount) AS paid
+FROM orders AS o
+JOIN payments AS p ON p.order_id = o.order_id
+WHERE p.status = 'captured'
+GROUP BY o.order_id, o.status, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(p.amount)
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+------------+--------------+-----------+
+| order_id |   status   | total_amount |   paid    |
++----------+------------+--------------+-----------+
+|        7 | in_transit |    274450.00 | 274350.00 |
++----------+------------+--------------+-----------+</code></pre>
+<p>Расхождение есть, и оно настоящее: это следствие <code>UPDATE</code> из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>,
+где итог заказа 7 подняли на сто рублей, а позиции и платёж не тронули.
+На свежей базе проверка вернула бы ноль строк. Отбор по статусу заказа
+(<code>o.status = 'paid'</code>) вместо статуса платежа эту порчу бы пропустил: заказ 7
+уже в пути, <code>in_transit</code>, и из выборки выпал бы.</p>
+<h2 id="задача-5">Задача 5</h2>
+<p>Ответ: проверка ловит порчу — у заказа 10 — 391500.00 и 391000.00; сироты
+в <code>deliveries</code> не будет: вставка получает код <code>23503</code>, а удаление заказа уносит
+его доставку (<code>DELETE 1</code>, доставок 400 до отката).</p>
+<p>Сначала вернём стенд в известное состояние — починим заказ 7 и убедимся,
+что проверка зелёная. Иначе непонятно, кого она ловит: старую порчу или новую.</p>
+<pre><code class="language-sql">UPDATE orders SET total_amount = total_amount - 100 WHERE order_id = 7
+RETURNING order_id, total_amount;</code></pre>
+<pre><code class="language-text">+----------+--------------+
+| order_id | total_amount |
++----------+--------------+
+|        7 |    274350.00 |
++----------+--------------+</code></pre>
+<pre><code class="language-sql">SELECT o.order_id, o.status, o.total_amount, sum(p.amount) AS paid
+FROM orders AS o
+JOIN payments AS p ON p.order_id = o.order_id
+WHERE p.status = 'captured'
+GROUP BY o.order_id, o.status, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(p.amount)
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+--------+--------------+------+
+| order_id | status | total_amount | paid |
++----------+--------+--------------+------+
++----------+--------+--------------+------+</code></pre>
+<p>Теперь порча: у заказа 10 (статус <code>paid</code>) уменьшим платёж на пятьсот рублей.
+Ограничение <code>CHECK (amount &gt; 0)</code> такое значение пропускает — оно про одну
+строку, а не про согласованность двух таблиц.</p>
+<pre><code class="language-sql">UPDATE payments SET amount = amount - 500 WHERE order_id = 10
+RETURNING payment_id, order_id, status, amount;</code></pre>
+<pre><code class="language-text">+------------+----------+----------+-----------+
+| payment_id | order_id |  status  |  amount   |
++------------+----------+----------+-----------+
+|         10 |       10 | captured | 391000.00 |
++------------+----------+----------+-----------+</code></pre>
+<pre><code class="language-sql">SELECT o.order_id, o.status, o.total_amount, sum(p.amount) AS paid
+FROM orders AS o
+JOIN payments AS p ON p.order_id = o.order_id
+WHERE p.status = 'captured'
+GROUP BY o.order_id, o.status, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(p.amount)
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+--------+--------------+-----------+
+| order_id | status | total_amount |   paid    |
++----------+--------+--------------+-----------+
+|       10 | paid   |    391500.00 | 391000.00 |
++----------+--------+--------------+-----------+</code></pre>
+<p>Проверка красная ровно на том заказе, который испортили. Порчу тут же
+и убираем: стенд, на котором показывали проверку, обязан уйти из задачи
+в том же состоянии, в каком в неё вошёл.</p>
+<pre><code class="language-sql">UPDATE payments SET amount = amount + 500 WHERE order_id = 10
+RETURNING payment_id, order_id, status, amount;</code></pre>
+<pre><code class="language-text">+------------+----------+----------+-----------+
+| payment_id | order_id |  status  |  amount   |
++------------+----------+----------+-----------+
+|         10 |       10 | captured | 391500.00 |
++------------+----------+----------+-----------+</code></pre>
+<pre><code class="language-sql">SELECT o.order_id, o.status, o.total_amount, sum(p.amount) AS paid
+FROM orders AS o
+JOIN payments AS p ON p.order_id = o.order_id
+WHERE p.status = 'captured'
+GROUP BY o.order_id, o.status, o.total_amount
+HAVING o.total_amount &lt;&gt; sum(p.amount)
+ORDER BY o.order_id;</code></pre>
+<pre><code class="language-text">+----------+--------+--------------+------+
+| order_id | status | total_amount | paid |
++----------+--------+--------------+------+
++----------+--------+--------------+------+</code></pre>
+<p>Снова зелено — и дальше проверка ловит уже не старую порчу.</p>
+<p>Проверку из задачи 3 испортить не удастся, потому что сироту в <code>deliveries</code>
+некуда положить. У колонки <code>order_id</code> стоит <code>NOT NULL REFERENCES orders (order_id) ON DELETE CASCADE</code>, и это закрывает все три пути. Вставить доставку
+с несуществующим заказом нельзя:</p>
+<pre><code class="language-sql">INSERT INTO deliveries (order_id, status) VALUES (999, 'queued');</code></pre>
+<pre><code class="language-text">ERROR:  23503: insert or update on table "deliveries" violates foreign key constraint "deliveries_order_id_fkey"
+DETAIL:  Key (order_id)=(999) is not present in table "orders".</code></pre>
+<p>Переписать <code>order_id</code> существующей доставки на несуществующий — та же ошибка
+и тот же код. Остаётся третий путь, удаление родителя, — но у ключа стоит
+<code>ON DELETE CASCADE</code>: доставка уходит вместе с заказом, и сироты снова нет.
+Убедимся на заказе 60 — у него есть доставка 42. Показ разрушительный,
+поэтому он идёт внутри транзакции, которая тут же откатывается: тем же
+приёмом глава показывает <code>TRUNCATE orders CASCADE</code> (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#714-%D1%81%D0%B1%D1%80%D0%BE%D1%81-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D0%B0">7.1.4</a>). Сервер
+успевает сделать всё, что от него просили, а стенд после отката остаётся
+на месте. Набирайте сеанс целиком, с <code>BEGIN</code> и <code>ROLLBACK</code>: без них заказ 60
+уйдёт по-настоящему.</p>
+<p>Сколько доставок сейчас:</p>
+<pre><code class="language-sql">SELECT count(*) AS deliveries FROM deliveries;</code></pre>
+<pre><code class="language-text">+------------+
+| deliveries |
++------------+
+|        401 |
++------------+</code></pre>
+<pre><code class="language-text">meridian=# BEGIN;
+BEGIN
+
+meridian=*# DELETE FROM orders WHERE order_id = 60;
+DELETE 1
+
+meridian=*# SELECT count(*) AS deliveries FROM deliveries;
++------------+
+| deliveries |
++------------+
+|        400 |
++------------+
+
+meridian=*# ROLLBACK;
+ROLLBACK
+
+meridian=# SELECT count(*) AS deliveries FROM deliveries;
++------------+
+| deliveries |
++------------+
+|        401 |
++------------+</code></pre>
+<p>Звёздочка в приглашении — открытая транзакция: всё, что между <code>BEGIN</code>
+и <code>ROLLBACK</code>, видно только ей. Внутри было 401, стало 400 — доставку унёс
+каскад вместе с заказом; заодно ушли позиция заказа и платёж по нему. После
+отката снова 401: все трое на месте, и проверка из задачи 3 по-прежнему
+возвращает ноль строк:</p>
+<pre><code class="language-sql">SELECT d.delivery_id, d.order_id
+FROM deliveries AS d
+LEFT JOIN orders AS o ON o.order_id = d.order_id
+WHERE o.order_id IS NULL;</code></pre>
+<pre><code class="language-text">+-------------+----------+
+| delivery_id | order_id |
++-------------+----------+
++-------------+----------+</code></pre>
+<p>Новая сирота появится только там, где ключа нет вовсе: после
+<code>DROP CONSTRAINT</code> или в таблице, пересозданной через
+<code>CREATE TABLE ... AS SELECT</code>. Ключ, добавленный как <code>NOT VALID</code>, новые
+строки проверяет наравне с обычным и сирот через себя не пропускает; он лишь
+не ручается за то, что лежало в таблице до его создания, — эти строки
+и остаются незамеченными. Поэтому проверка нужна, хотя на этой базе она
+всегда зелёная.</p>
+<p>Стенд после задачи снова в известном состоянии: итог заказа 7 приведён
+к сумме позиций, платёж заказа 10 возвращён, заказ 60 с доставкой на месте —
+их спас откат. Сдвинут только счётчик доставок: неудавшаяся вставка выше
+всё равно взяла у него номер, и вернёт его раздел «Уборка». Дальше разбор
+рабочих таблиц не трогает: всё, что он создаёт, лежит в схеме <code>qa</code>.</p>
+<h2 id="задача-6">Задача 6</h2>
+<p>Ответ: ограничений 13 у <code>drones</code>, 12 у копии через <code>LIKE</code> и 0 у снимка через
+<code>AS SELECT</code>; копии через <code>LIKE</code> не хватает внешнего ключа <code>drones_hub_id_fkey</code>.</p>
+<p>Обе копии кладём в схему <code>qa</code>: её создаёт раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a> главы, а задача 1
+уже положила туда свою фикстуру — без схемы <code>CREATE TABLE</code> ниже
+не выполнится.</p>
+<p>Две копии снимаются так же, как в разделе <a class="xref" href="../book/7-dev/7.1-fixtures.html#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>, а число ограничений
+считается по <code>information_schema.table_constraints</code>. Заметьте, что снимок
+через <code>AS SELECT</code> в сгруппированной выборке вообще не появляется: у него ни
+одного ограничения, а <code>GROUP BY</code> не создаёт групп из ничего.</p>
+<pre><code class="language-sql">CREATE TABLE qa.drones_snapshot AS SELECT * FROM drones;
+
+CREATE TABLE qa.drones_copy (LIKE drones INCLUDING ALL);</code></pre>
+<pre><code class="language-sql">SELECT table_schema, table_name, count(*) AS constraints
+FROM information_schema.table_constraints
+WHERE table_schema = 'public' AND table_name = 'drones'
+   OR table_schema = 'qa' AND table_name IN ('drones_snapshot', 'drones_copy')
+GROUP BY table_schema, table_name
+ORDER BY constraints DESC;</code></pre>
+<pre><code class="language-text">+--------------+-------------+-------------+
+| table_schema | table_name  | constraints |
++--------------+-------------+-------------+
+| public       | drones      |          13 |
+| qa           | drones_copy |          12 |
++--------------+-------------+-------------+</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS constraints_snapshot
+FROM information_schema.table_constraints
+WHERE table_schema = 'qa' AND table_name = 'drones_snapshot';</code></pre>
+<pre><code class="language-text">+----------------------+
+| constraints_snapshot |
++----------------------+
+|                    0 |
++----------------------+</code></pre>
+<p>Тринадцать, двенадцать, ноль. Чего именно не хватает копии через <code>LIKE</code>,
+видно, если убрать из списка <code>CHECK</code> (восемь из них — порождённые <code>NOT NULL</code>):</p>
+<pre><code class="language-sql">SELECT constraint_name, constraint_type
+FROM information_schema.table_constraints
+WHERE table_schema = 'public' AND table_name = 'drones'
+  AND constraint_type &lt;&gt; 'CHECK'
+ORDER BY constraint_type;</code></pre>
+<pre><code class="language-text">+----------------------+-----------------+
+|   constraint_name    | constraint_type |
++----------------------+-----------------+
+| drones_hub_id_fkey   | FOREIGN KEY     |
+| drones_pkey          | PRIMARY KEY     |
+| drones_serial_no_key | UNIQUE          |
++----------------------+-----------------+</code></pre>
+<pre><code class="language-sql">SELECT constraint_name, constraint_type
+FROM information_schema.table_constraints
+WHERE table_schema = 'qa' AND table_name = 'drones_copy'
+  AND constraint_type &lt;&gt; 'CHECK'
+ORDER BY constraint_type;</code></pre>
+<pre><code class="language-text">+---------------------------+-----------------+
+|      constraint_name      | constraint_type |
++---------------------------+-----------------+
+| drones_copy_pkey          | PRIMARY KEY     |
+| drones_copy_serial_no_key | UNIQUE          |
++---------------------------+-----------------+</code></pre>
+<p>Не хватает внешнего ключа <code>drones_hub_id_fkey</code> на <code>hubs</code>. <code>LIKE</code> не копирует
+внешние ключи ни в одном режиме, даже <code>INCLUDING ALL</code>: ключ — это обязательство
+между двумя таблицами, и сервер не берётся решать за вас, должна ли копия быть
+связана с оригинальной <code>hubs</code> или с какой-то её копией. Первичный ключ,
+<code>UNIQUE</code> и <code>CHECK</code> относятся к одной таблице, поэтому переносятся. Ключ на
+копию добавляют отдельным <code>ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY</code>.</p>
+<h2 id="задача-7">Задача 7</h2>
+<p>Ответ: 2 строки — <code>access_log</code> и <code>clients</code>; <code>clients</code> — корень, её целостность
+держат ключи дочерних таблиц, а журнал <code>access_log</code> от сирот защищает только
+проверка-запрос: она пуста, за каждым <code>actor</code>, кроме <code>unknown</code>, стоит сотрудник.</p>
+<p>Таблица без внешних ключей — та, для которой в <code>table_constraints</code> не нашлось
+ни одной строки с типом <code>FOREIGN KEY</code>. Это тот же вопрос «чему нет пары», что
+у проверки на сирот из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>, и одним запросом его задаёт <code>NOT EXISTS</code>
+(узел <a class="xref" href="../book/2-sql/2.3-subqueries-cte.html">2.3</a>): <code>table_schema</code> отсекает системные каталоги, условие на тип
+таблицы — представления.</p>
+<pre><code class="language-sql">SELECT t.table_name
+FROM information_schema.tables AS t
+WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+  AND NOT EXISTS (SELECT 1
+                  FROM information_schema.table_constraints AS c
+                  WHERE c.table_schema = t.table_schema
+                    AND c.table_name = t.table_name
+                    AND c.constraint_type = 'FOREIGN KEY')
+ORDER BY t.table_name;</code></pre>
+<pre><code class="language-text">+------------+
+| table_name |
++------------+
+| access_log |
+| clients    |
++------------+</code></pre>
+<p>Список «на глаз» сверять не нужно: недостающее запрос называет сам, и такой
+запрос можно держать в скрипте прогона рядом с остальными проверками.</p>
+<p>Эти две таблицы разные по смыслу. <code>clients</code> — корень: она ни на кого не
+ссылается, зато на неё ссылаются <code>orders</code>, <code>subscriptions</code>, <code>events</code> и
+<code>biometric_scans</code>, поэтому за её целостность отвечают ключи дочерних таблиц.
+<code>access_log</code> — журнал: <code>actor</code> и <code>object_name</code> в нём хранятся текстом, а не
+ссылкой, и сервер не знает, что <code>actor</code> — это сотрудник. Для стенда это
+означает: везде, где ключ есть, сирот не пропустит сервер, и проверка-запрос
+страхует лишь от того, за что ключ не отвечает, — от строк, лежавших
+в таблице до создания ключа <code>NOT VALID</code>, и от таблиц, пересозданных без
+ключей; а там, где ключа нет, проверка-запрос — единственная защита,
+и её пишут сами.</p>
+<p>Для <code>access_log</code> её приходится писать по формату строки: <code>actor</code> хранит
+не имя сотрудника, а роль с идентификатором — <code>dispatcher_07</code>, <code>analyst_22</code>.
+Значит, сотрудника ищут не по имени, а по ключу, собранному из двух колонок:
+склейка <code>||</code> сама переводит роль в текст, номер приводят к тексту явно
+(<code>::text</code>, узел <a class="xref" href="../book/1-core/1.4-aggregates.html">1.4</a>) — <code>lpad</code> принимает только текст и добавляет ведущий ноль:
+в журнале идентификатор всегда двузначный. И отдельно оговаривают
+<code>unknown</code>: это законное значение журнала (шесть записей из тридцати двух),
+и без его исключения проверка была бы красной всегда — а от проверки стенда
+требуется ноль строк.</p>
+<pre><code class="language-sql">SELECT a.log_id, a.actor
+FROM access_log AS a
+LEFT JOIN employees AS e
+       ON a.actor = e.role || '_' || lpad(e.employee_id::text, 2, '0')
+WHERE e.employee_id IS NULL
+  AND a.actor &lt;&gt; 'unknown';</code></pre>
+<pre><code class="language-text">+--------+-------+
+| log_id | actor |
++--------+-------+
++--------+-------+</code></pre>
+<p>Ноль строк: за каждым <code>actor</code>, кроме <code>unknown</code>, стоит настоящий сотрудник.</p>
+<h2 id="задача-8">Задача 8</h2>
+<p>Ответ: возврат ставит счётчик на 505, сверка после него пуста, а следующая
+вставка получает номер 506.</p>
+<p>Порчу воспроизводим на таблице, которую оставила глава: после раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>
+она равна снимку строка в строку.</p>
+<pre><code class="language-sql">DELETE FROM qa.load_orders WHERE hub_id = 1;
+
+INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+VALUES (1, 1, 1000.50, TIMESTAMPTZ '2026-08-25 12:00:00+00');</code></pre>
+<p>Расхождения считает разность в обе стороны из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a>, только
+в подзапросе в <code>FROM</code>: число строк разности и есть число расхождений.</p>
+<pre><code class="language-sql">SELECT count(*) AS differs
+FROM (
+    (SELECT * FROM qa.load_orders EXCEPT ALL SELECT * FROM qa.load_orders_ref)
+    UNION ALL
+    (SELECT * FROM qa.load_orders_ref EXCEPT ALL SELECT * FROM qa.load_orders)
+) AS d;</code></pre>
+<pre><code class="language-text">+---------+
+| differs |
++---------+
+|      51 |
++---------+</code></pre>
+<p>Пятьдесят строк хаба 1 остались только в снимке, строка теста — только
+в таблице. Возврат — рецепт раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#715-%D1%81%D0%BD%D0%B8%D0%BC%D0%BE%D0%BA-%D1%8D%D1%82%D0%B0%D0%BB%D0%BE%D0%BD%D0%B0-%D0%B8-%D0%B2%D0%BE%D0%B7%D0%B2%D1%80%D0%B0%D1%82-%D0%BA-%D0%BD%D0%B5%D0%BC%D1%83">7.1.5</a> одной транзакцией, за ним та же
+разность:</p>
+<pre><code class="language-sql">BEGIN;
+TRUNCATE qa.load_orders;
+INSERT INTO qa.load_orders OVERRIDING SYSTEM VALUE
+SELECT * FROM qa.load_orders_ref;
+SELECT setval('qa.load_orders_load_id_seq', max(load_id)) AS last_id
+FROM qa.load_orders;
+COMMIT;
+
+(SELECT * FROM qa.load_orders EXCEPT ALL SELECT * FROM qa.load_orders_ref)
+UNION ALL
+(SELECT * FROM qa.load_orders_ref EXCEPT ALL SELECT * FROM qa.load_orders);</code></pre>
+<pre><code class="language-text">+---------+
+| last_id |
++---------+
+|     505 |
++---------+
+
++---------+-----------+--------+--------+-----------+
+| load_id | client_id | hub_id | amount | placed_at |
++---------+-----------+--------+--------+-----------+
++---------+-----------+--------+--------+-----------+</code></pre>
+<p>Следующую вставку проверим в транзакции, которая тут же откатывается, —
+таблица останется равной снимку, а номер 506 счётчик назад не возьмёт
+(узел <a class="xref" href="../book/3-write/3.4-constraints.html">3.4</a>):</p>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO qa.load_orders (client_id, hub_id, amount, placed_at)
+VALUES (1, 1, 1000.50, TIMESTAMPTZ '2026-08-25 12:00:00+00')
+RETURNING load_id;
+ROLLBACK;</code></pre>
+<pre><code class="language-text">+---------+
+| load_id |
++---------+
+|     506 |
++---------+</code></pre>
+<p>Номер новый, на ключе вставка не упала: тест «отмена заказов хаба» найдёт
+ровно тот стенд, на котором его написали.</p>
+<h2 id="уборка">Уборка</h2>
+<p>Узел меняет в таблицах «Меридиана» три вещи: итог заказа 7 (раздел <a class="xref" href="../book/7-dev/7.1-fixtures.html#716-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B8-%D1%86%D0%B5%D0%BB%D0%BE%D1%81%D1%82%D0%BD%D0%BE%D1%81%D1%82%D0%B8">7.1.6</a>
+главы), платёж заказа 10 и счётчик доставок, у которого неудавшаяся вставка
+в задаче 5 съела один номер. Уборка возвращает их к исходным значениям. Итог
+и платёж записаны в ней явными числами, а счётчик ставится на наибольший номер
+доставки, который есть в таблице, — там он и стоял до задачи 5. Поэтому уборку
+безопасно выполнить и повторно, и после любой одной задачи. Если задачи вы
+не решаете, выполните её сразу после главы.</p>
+<pre><code class="language-sql">UPDATE orders SET total_amount = 274350.00 WHERE order_id = 7;
+
+UPDATE payments SET amount = 391500.00 WHERE payment_id = 10;
+
+SELECT setval('deliveries_delivery_id_seq', max(delivery_id))
+FROM deliveries;</code></pre>
+<pre><code class="language-text">+--------+
+| setval |
++--------+
+|    401 |
++--------+</code></pre>
+<p>Остаётся стенд узла — схема <code>qa</code>. В ней лежат <code>qa.load_orders</code> и её снимок
+<code>qa.load_orders_ref</code> из раздела <a class="xref" href="../book/7-dev/7.1-fixtures.html#713-%D0%BD%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BE%D1%87%D0%BD%D0%B0%D1%8F-%D1%84%D0%B8%D0%BA%D1%81%D1%82%D1%83%D1%80%D0%B0">7.1.3</a> главы и то, что положили задачи:
+<code>load_telemetry</code> из задачи 1, <code>drones_snapshot</code> и <code>drones_copy</code> из задачи 6.
+Друг на друга эти таблицы не ссылаются, поэтому порядок между ними не важен,
+а схема идёт последней: <code>DROP SCHEMA</code> без <code>CASCADE</code> удаляет только пустую.
+Каждую таблицу называем явно, а не отдаём схему каскаду: так уборка удалит
+ровно то, что создал узел, а если в <code>qa</code> осталось что-то ещё, схема
+не удалится и сервер об этом скажет. Счётчики <code>IDENTITY</code> уходят вместе
+со своими таблицами. <code>IF EXISTS</code> позволяет выполнить блок и после любой одной
+задачи, и повторно.</p>
+<pre><code class="language-sql">DROP TABLE IF EXISTS qa.drones_copy;
+DROP TABLE IF EXISTS qa.drones_snapshot;
+DROP TABLE IF EXISTS qa.load_telemetry;
+DROP TABLE IF EXISTS qa.load_orders_ref;
+DROP TABLE IF EXISTS qa.load_orders;
+DROP SCHEMA IF EXISTS qa;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS qa_schemas
+FROM information_schema.schemata
+WHERE schema_name = 'qa';</code></pre>
+<pre><code class="language-text">+------------+
+| qa_schemas |
++------------+
+|          0 |
++------------+</code></pre>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../book/7-dev/7.1-fixtures.html">← Глава 7.1 Фикстуры, сброс стенда и проверки ссылочной целостности</a> <a href="../index.html">Содержание</a></nav>
+</body>
+</html>

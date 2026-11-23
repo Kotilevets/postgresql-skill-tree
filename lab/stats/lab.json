@@ -1,0 +1,12 @@
+{
+  "title": "Учёт запросов: pg_stat_statements",
+  "node": "dba-monitoring",
+  "nodes": [
+    "dba-dashboard"
+  ],
+  "containers": [
+    "mer-stats"
+  ],
+  "up": "lab/stats/up.sh",
+  "down": "lab/stats/down.sh"
+}

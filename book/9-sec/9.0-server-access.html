@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9.0 Вход на сервер: pg_hba.conf, пароли и TLS — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a class="prev" href="../8-admin/8.9-point-in-time.html">← 8.9 Восстановление на момент времени</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.0.html">Решения задач</a> <a class="next" href="9.1-dcl.html">9.1 Управление доступом →</a></nav>
+<details class="toc"><summary>Разделы</summary>
+<ol>
+<li><a href="#%D1%82%D0%B8%D0%BA%D0%B5%D1%82-mer-2390">Тикет MER-2390</a></li>
+<li><a href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1 Пароль хранится хешем</a></li>
+<li><a href="#902-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D0%BE%D0%B9%D1%82%D0%B8-pg_hbaconf">9.0.2 Кто может войти: pg_hba.conf</a></li>
+<li><a href="#903-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-access-%D0%B8-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">9.0.3 Стенд access и первые правила</a></li>
+<li><a href="#904-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B5%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE">9.0.4 Решает первое совпавшее правило</a></li>
+<li><a href="#905-%D1%84%D0%B0%D0%B9%D0%BB-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8F%D1%8E%D1%82-%D0%B4%D0%BE-%D0%BF%D0%B5%D1%80%D0%B5%D1%87%D0%B8%D1%82%D1%8B%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F">9.0.5 Файл проверяют до перечитывания</a></li>
+<li><a href="#906-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-md5-%D0%B8-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE-scram-sha-256">9.0.6 Пароль md5 и правило scram-sha-256</a></li>
+<li><a href="#907-%D1%88%D0%B8%D1%84%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F">9.0.7 Шифрование соединения</a></li>
+<li><a href="#908-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.0.8 Разбор ошибок</a></li>
+<li><a href="#909-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.0.9 Уборка</a></li>
+<li><a href="#9010-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">9.0.10 Проверьте себя</a></li>
+<li><a href="#9011-%D0%B7%D0%B0%D0%B4%D0%B0%D1%87%D0%B8">9.0.11 Задачи</a></li>
+<li><a href="#9012-%D0%BA%D0%BE%D1%80%D0%BE%D1%82%D0%BA%D0%BE">9.0.12 Коротко</a></li>
+<li><a href="#%D1%87%D1%82%D0%BE-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%8D%D1%82%D0%BE%D1%82-%D1%83%D0%B7%D0%B5%D0%BB">Что открывает этот узел</a></li>
+</ol>
+</details>
+<main>
+<h1 id="90-вход-на-сервер-pg_hbaconf-пароли-и-tls">9.0 Вход на сервер: pg_hba.conf, пароли и TLS</h1>
+<blockquote>
+<p><strong>Узел дерева:</strong> Часть 9 · Безопасность → <strong>9.0</strong><br>
+<strong>Требует:</strong> <a href="../1-core/1.6-joins.html">1.6</a><br>
+<strong>Справки на месте:</strong> роли и права (узел <a class="xref" href="9.1-dcl.html">9.1</a>)<br>
+<strong>Открывает:</strong> <a href="9.7-rls-perimeter.html">9.7</a> Периметр доступа<br>
+<strong>Навыки узла:</strong> пароль и его хеш: <code>password_encryption</code>, md5 и
+<code>scram-sha-256</code> · <code>pg_hba.conf</code> и <code>pg_hba_file_rules</code> · первое совпавшее
+правило · <code>pg_reload_conf</code> · проверка файла правил до перечитывания · TLS:
+<code>ssl</code>, <code>pg_stat_ssl</code> и <code>sslmode</code></p>
+</blockquote>
+<hr>
+<h2 id="тикет-mer-2390">Тикет MER-2390</h2>
+<pre><code class="language-text">ТИКЕТ:      MER-2390
+ОТ:         Служба информационной безопасности
+КОМУ:       Администратор баз данных
+ПРИОРИТЕТ:  высокий
+
+Сотрудники и приложения входят на сервер базы по сети
+под одной общей учётной записью суперпользователя, и её
+пароль знают все. Кто именно вошёл, по журналу сервера
+не установить, а уход любого сотрудника означает смену
+пароля у всех.
+
+Прежде чем делить права, нужен порядок на входе: у каждого
+своя учётная запись и свой пароль, пароли хранятся
+современным способом, сервер пускает только тех, кого
+должен, и только туда, куда нужно, а соединения по сети
+зашифрованы.</code></pre>
+<p>Защита сервера начинается не с прав, а со входа. Прежде чем решать, что
+разрешено роли, сервер решает, пускать ли её вообще: та ли она, за кого себя
+выдаёт, — это проверка пароля, <strong>аутентификация</strong>, — и можно ли ей входить
+с этого адреса и в эту базу. Что разрешено после входа — <strong>авторизация</strong>, права
+на таблицы и колонки, — это тема следующего тикета (см. узел <a class="xref" href="9.1-dcl.html">9.1</a>). Этот узел —
+о входе: как сервер хранит пароли, по каким правилам пускает и как шифрует
+соединение.</p>
+<h2 id="901-пароль-хранится-хешем">9.0.1 Пароль хранится хешем</h2>
+<p>Своя учётная запись на сервере — это роль, под которой можно войти, со своим
+паролем.</p>
+<blockquote>
+<p><strong>Справка на месте: роли и права.</strong> Роль — учётная запись сервера: под её
+именем входят, и ей выдают права. <code>CREATE ROLE имя LOGIN PASSWORD '…'</code>
+заводит роль, под которой можно войти, <code>ALTER ROLE</code> меняет её признаки
+и пароль. Роль живёт в кластере, а не в базе, и за собой её убирают двумя
+командами: <code>DROP OWNED BY имя</code>, затем <code>DROP ROLE IF EXISTS имя</code>. <code>SET ROLE</code>
+переключает сеанс на роль, и права проверяются уже как у неё; <code>RESET ROLE</code>
+возвращает обратно. Подробно — узел <a class="xref" href="9.1-dcl.html">9.1</a>.</p>
+</blockquote>
+<p>Пароль задаётся в <code>CREATE ROLE</code> или <code>ALTER ROLE</code> словом <code>PASSWORD</code>, а хранит
+сервер не сам пароль, а его <strong>хеш</strong> — результат необратимого преобразования:
+пароль по нему не восстановить, а проверить можно (подробно — см. узел <a class="xref" href="9.4-pgcrypto.html">9.4</a>).
+Способ хеширования выбирает параметр <code>password_encryption</code>; в PostgreSQL 18
+по умолчанию это <code>scram-sha-256</code>. Прежний способ, <code>md5</code>, ещё принимается, но
+объявлен устаревшим, и сервер говорит об этом при каждой установке такого
+пароля. Включить md5 явно можно так: <code>SET</code> меняет параметр до конца сеанса или
+до <code>RESET</code>, который возвращает умолчание.</p>
+<pre><code class="language-sql">SET password_encryption = 'md5';
+CREATE ROLE mer_legacy LOGIN PASSWORD 'vesna-2024';
+RESET password_encryption;</code></pre>
+<pre><code class="language-text">WARNING:  01P01: setting an MD5-encrypted password
+DETAIL:  MD5 password support is deprecated and will be removed in a future release of PostgreSQL.
+HINT:  Refer to the PostgreSQL documentation for details about migrating to another password type.</code></pre>
+<p>Это предупреждение, а не ошибка: роль создана, скрипт идёт дальше, и строку
+легко пропустить в журнале развёртывания. Лечение одно: задать пароль заново
+при <code>scram-sha-256</code>. Что бывает, если этого не сделать, покажет раздел <a class="xref" href="#906-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-md5-%D0%B8-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE-scram-sha-256">9.0.6</a>:
+по правилу со способом <code>scram-sha-256</code> роль с md5-хешем не войдёт и с верным
+паролем. Роль <code>mer_legacy</code> уберёт раздел <a class="xref" href="#909-%D1%83%D0%B1%D0%BE%D1%80%D0%BA%D0%B0">9.0.9</a>.</p>
+<p>Где сервер держит роли? В служебных таблицах, которые он ведёт сам, — их вместе
+называют <strong>системным каталогом</strong>. Это не таблицы «Меридиана», но читаются они
+обычным <code>SELECT</code>; в представлении <code>pg_roles</code> по строке на каждую роль сервера.
+Сами хеши лежат в каталоге <code>pg_authid</code>, в колонке <code>rolpassword</code>. Читать его
+может только суперпользователь, а <code>pg_roles</code>, открытое всем ролям, на этом
+месте показывает звёздочки:</p>
+<pre><code class="language-sql">SELECT rolname AS "роль", rolcanlogin AS "может входить", rolpassword AS "пароль"
+FROM pg_roles
+WHERE rolname = 'mer_legacy'
+ORDER BY rolname;</code></pre>
+<pre><code class="language-text">+------------+---------------+----------+
+|    роль    | может входить |  пароль  |
++------------+---------------+----------+
+| mer_legacy | t             | ******** |
++------------+---------------+----------+</code></pre>
+<p>Звёздочки стоят на этом месте у любой роли, с паролем и без: <code>pg_roles</code>
+не говорит даже, задан ли пароль. Задан ли он и каким способом хеширован,
+видно только в <code>pg_authid</code>: у роли без пароля там пусто, а хеш начинается
+с <code>md5…</code> или <code>SCRAM-SHA-256$…</code>.</p>
+<p>Пароль в тексте команды — отдельная беда. Команду, упавшую с ошибкой, сервер
+пишет в свой журнал целиком, вместе с паролем, уже при настройках
+по умолчанию, а если на сервере включена запись команд в журнал, — и удачную.
+Интерактивный psql сохраняет её в истории <code>~/.psql_history</code>, а запуск
+<code>psql -c</code> оставляет в истории оболочки. Настоящий пароль задают метакомандой
+psql <code>\password</code>: она спрашивает пароль с клавиатуры и отправляет серверу
+уже хешированным.</p>
+<h2 id="902-кто-может-войти-pg_hbaconf">9.0.2 Кто может войти: pg_hba.conf</h2>
+<p>Пароль — лишь один из способов входа. Кого сервер пускает и какой проверки
+от него требует, решает файл сервера <code>pg_hba.conf</code>: каждая его строка
+называет тип соединения, базу, роль, адрес клиента и способ входа. Где лежит
+файл, хранит параметр <code>hba_file</code>, а текущее значение параметра показывает
+команда <code>SHOW</code> — третья к <code>SET</code> и <code>RESET</code>:</p>
+<pre><code class="language-sql">SHOW hba_file;</code></pre>
+<pre><code class="language-text">+-------------------------------------------+
+|                 hba_file                  |
++-------------------------------------------+
+| /var/lib/postgresql/18/docker/pg_hba.conf |
++-------------------------------------------+</code></pre>
+<p>Файл лежит на машине сервера, но открывать его не обязательно: сервер
+показывает его уже разобранным в представлении каталога <code>pg_hba_file_rules</code>,
+по строке на правило, в порядке файла. По умолчанию читать представление
+может только суперпользователь, роли без особых прав сервер ответит
+отказом <code>42501</code> (раздел <a class="xref" href="#908-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.0.8</a>).</p>
+<pre><code class="language-sql">SELECT rule_number, line_number, type, database, user_name, address, auth_method
+FROM pg_hba_file_rules
+ORDER BY rule_number;</code></pre>
+<pre><code class="language-text">+-------------+-------------+-------+---------------+-----------+-----------+---------------+
+| rule_number | line_number | type  |   database    | user_name |  address  |  auth_method  |
++-------------+-------------+-------+---------------+-----------+-----------+---------------+
+|           1 |         117 | local | {all}         | {all}     |           | trust         |
+|           2 |         119 | host  | {all}         | {all}     | 127.0.0.1 | trust         |
+|           3 |         121 | host  | {all}         | {all}     | ::1       | trust         |
+|           4 |         124 | local | {replication} | {all}     |           | trust         |
+|           5 |         125 | host  | {replication} | {all}     | 127.0.0.1 | trust         |
+|           6 |         126 | host  | {replication} | {all}     | ::1       | trust         |
+|           7 |         128 | host  | {all}         | {all}     | all       | scram-sha-256 |
++-------------+-------------+-------+---------------+-----------+-----------+---------------+</code></pre>
+<p>Первая колонка — номер правила по порядку, <code>line_number</code> — номер его строки в
+самом файле: строки комментариев и пустые номера правила не получают, поэтому
+первое правило стоит в строке 117. Тип <code>local</code> — соединение через сокет на той
+же машине, без сети; <code>host</code> — соединение по сети. Адрес <code>127.0.0.1</code> — сама
+машина сервера, <code>::1</code> — она же в адресах IPv6, <code>all</code> — любой адрес. В колонках
+базы и роли <code>all</code> значит «любая», а слово <code>replication</code> — не база с таким
+именем, а соединение, по которому реплика получает изменения с основного сервера
+(узел <a class="xref" href="../8-admin/8.4-replication-backup.html">8.4</a> части «Администрирование»). Способ входа <code>trust</code> пускает без всякой
+проверки, <code>scram-sha-256</code> требует пароль и сверяет его с хешем, о котором шла
+речь в разделе <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>.</p>
+<p>Сервер читает правила сверху вниз и берёт <strong>первое</strong>, у которого совпали тип
+соединения, база, роль и адрес. Дальше он не смотрит: не прошёл проверку
+этого правила — вход закрыт, и правила ниже уже не спасут. Отсюда ответ
+на вопрос из <a class="xref doc step" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-5-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">шага 5</a> предисловия, почему одна команда подключения спрашивает
+пароль, а другая нет. <code>docker exec meridian-pg psql …</code> запускает <code>psql</code>
+внутри контейнера, и тот соединяется через сокет — правило 1, <code>trust</code>. Ваш
+<code>psql</code> с ключами <code>-h localhost -p 55438</code>, графический клиент и программы
+приходят по сети, и сервер в контейнере видит их не с адреса <code>127.0.0.1</code>,
+а с адреса внутренней сети Docker. Правила 2 и 3 не подходят им по адресу,
+правила 4–6 — только для реплик, и решает правило 7: вход по паролю. Правила
+<code>trust</code> уместны лишь в учебном контейнере на своей машине. Если сервер
+у вас установлен без Docker, файл составил установщик и правила в нём
+другие — посмотрите их тем же запросом.</p>
+<h2 id="903-стенд-access-и-первые-правила">9.0.3 Стенд access и первые правила</h2>
+<p>Править правила на учебном сервере <code>meridian-pg</code> нельзя: файл один на весь
+сервер, а сервер нужен всем узлам книги. Поэтому дальше узел работает
+на стенде <code>access</code> — отдельном контейнере <code>mer-access</code> с той же базой
+«Меридиан» (о стендах — раздел предисловия «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%80%D0%B0%D1%81%D1%88%D0%B8%D1%80%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D1%8B-%D1%83%D0%B7%D0%BB%D1%8B-83-84-86-87-89-90-95">Расширения и стенды</a>»). Нужны
+Docker и bash; стенд поднимает команда</p>
+<pre><code class="language-bash">bash lab/access/up.sh</code></pre>
+<p>а убирает — <code>bash lab/access/down.sh</code>. Порт наружу стенд не открывает:
+команды идут в контейнер через <code>docker exec</code>, а вход по сети — на адрес
+<code>127.0.0.1</code>, как у программы на той же машине. Подъём заводит три роли
+с учебными паролями:</p>
+<pre><code class="language-bash">docker exec mer-access psql -U postgres -X -q \
+    -c "CREATE ROLE mer_app LOGIN PASSWORD 'app-pass'" \
+    -c "CREATE ROLE mer_blocked LOGIN PASSWORD 'blocked-pass'" \
+    -c "SET password_encryption = 'md5'" \
+    -c "SET client_min_messages = error" \
+    -c "CREATE ROLE mer_legacy LOGIN PASSWORD 'vesna-2024'"</code></pre>
+<p>Роль <code>mer_legacy</code> получает md5-хеш тем же приёмом, что в разделе <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>,
+а параметр <code>client_min_messages = error</code> велит не присылать клиенту ничего
+тише ошибки: предупреждение <code>01P01</code> не путает вывод подъёма.</p>
+<p>Каждый опыт ниже — скрипт из <code>lab/access/steps/</code>, его имя названо над
+выводом, а запускают его так: <code>bash lab/access/steps/01-rules.sh</code>. Скрипт
+начинает с исходного файла правил, дописывает свои строки в его начало,
+перечитывает файл, а в конце возвращает файл исходным, — поэтому опыты
+можно повторять и запускать в любом порядке, а свои правила удобно
+пробовать копией скрипта в той же папке со своими строками. Строки,
+начинающиеся с <code>--</code>, скрипт печатает сам, чтобы отделить одно от другого.
+Из журнала сервера (<code>docker logs mer-access</code>) он берёт только строки,
+появившиеся за время опыта, а в начале каждой такой строки стоит код
+<code>SQLSTATE</code>: так настроен сервер стенда (<code>log_line_prefix = '%e '</code>), а у
+сообщений, которые не ошибки, этот код — <code>00000</code>. Отказ входа <code>psql</code>
+печатает без кода, и код виден только в журнале.</p>
+<p>Первый опыт, <code>lab/access/steps/01-rules.sh</code>, дописывает в начало файла две
+строки: роль <code>mer_app</code> входит по паролю, роль <code>mer_blocked</code> не входит вовсе.</p>
+<pre><code class="language-conf">host    all    mer_app        all    scram-sha-256
+host    all    mer_blocked    all    reject</code></pre>
+<p>Затем он показывает файл тем же запросом к <code>pg_hba_file_rules</code> и перечитывает
+его:</p>
+<pre><code class="language-text">-- pg_hba.conf с двумя новыми строками, до перечитывания:
++-------------+-------+---------------+---------------+-----------+---------------+
+| rule_number | type  |   database    |   user_name   |  address  |  auth_method  |
++-------------+-------+---------------+---------------+-----------+---------------+
+|           1 | host  | {all}         | {mer_app}     | all       | scram-sha-256 |
+|           2 | host  | {all}         | {mer_blocked} | all       | reject        |
+|           3 | local | {all}         | {all}         |           | trust         |
+|           4 | host  | {all}         | {all}         | 127.0.0.1 | trust         |
+|           5 | host  | {all}         | {all}         | ::1       | trust         |
+|           6 | local | {replication} | {all}         |           | trust         |
+|           7 | host  | {replication} | {all}         | 127.0.0.1 | trust         |
+|           8 | host  | {replication} | {all}         | ::1       | trust         |
+|           9 | host  | {all}         | {all}         | all       | scram-sha-256 |
++-------------+-------+---------------+---------------+-----------+---------------+
+-- перечитать файл:
++----------------+
+| pg_reload_conf |
++----------------+
+| t              |
++----------------+
+-- журнал сервера:
+00000 LOG:  received SIGHUP, reloading configuration files</code></pre>
+<p>Ниже двух новых строк — те же семь правил, что на учебном сервере. Новые
+строки видны сразу: представление читает файл с диска. Но действуют они
+только после перечитывания: функция <code>pg_reload_conf()</code> велит серверу заново
+прочесть файлы конфигурации, и журнал отвечает строкой <code>received SIGHUP</code>.
+Перезапускать сервер не нужно. Строки дописаны именно в начало: правило 4,
+<code>127.0.0.1</code> с <code>trust</code>, пускает без пароля любую роль, и стой наши строки
+ниже, до них очередь не дошла бы.</p>
+<h2 id="904-решает-первое-совпавшее-правило">9.0.4 Решает первое совпавшее правило</h2>
+<p>Верный пароль — вход (<code>lab/access/steps/02-login.sh</code>):</p>
+<pre><code class="language-bash">docker exec -e PGPASSWORD=app-pass mer-access \
+    psql "host=127.0.0.1 dbname=meridian user=mer_app sslmode=disable" \
+    -X -t -A -c "SELECT 'вошёл как ' || current_user"</code></pre>
+<pre><code class="language-text">-- mer_app, верный пароль:
+вошёл как mer_app
+-- журнал сервера:
+00000 LOG:  connection authenticated: identity="mer_app" method=scram-sha-256 (/var/lib/postgresql/18/docker/pg_hba.conf:1)</code></pre>
+<p>Строка журнала называет, кто вошёл (<code>identity="mer_app"</code>), каким способом
+и по какому правилу: <code>pg_hba.conf:1</code> — первая строка файла, та, что мы
+дописали.</p>
+<p>Пароль здесь передан в самой команде, переменной окружения <code>PGPASSWORD</code>, —
+так можно только с учебным паролем: команда останется в истории оболочки,
+как сказано в разделе <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a> о пароле в тексте команды. Настоящий пароль <code>psql</code>
+спросит сам или возьмёт из файла паролей (раздел предисловия «<a class="xref doc" href="../../%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%BE%D0%B4-%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F-%D1%83%D0%B7%D0%BB%D1%8B-76-%D0%B8-77">Код
+приложения</a>»). <code>sslmode=disable</code> велит подключаться без шифрования. Сервер
+стенда шифрование умеет, и без этого ключа <code>psql</code> сначала попробовал бы
+шифрованное соединение, а после отказа — ещё раз без шифрования: каждый
+отказ ниже печатался бы дважды. Шифрованию посвящён раздел <a class="xref" href="#907-%D1%88%D0%B8%D1%84%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F">9.0.7</a>.</p>
+<p>Неверный пароль — та же команда с другим паролем
+(<code>lab/access/steps/03-wrong-password.sh</code>):</p>
+<pre><code class="language-text">-- mer_app, неверный пароль:
+psql: error: connection to server at "127.0.0.1", port 5432 failed: FATAL:  password authentication failed for user "mer_app"
+-- журнал сервера:
+28P01 FATAL:  password authentication failed for user "mer_app"
+28P01 DETAIL:  Connection matched file "/var/lib/postgresql/18/docker/pg_hba.conf" line 1: "host    all    mer_app        all    scram-sha-256"</code></pre>
+<p><code>psql</code> сообщает только, что пароль не подошёл. Код <code>28P01</code> — неверный
+пароль — и правило, по которому судили вход (<code>DETAIL</code> с номером строки
+и её текстом), сервер пишет в свой журнал: клиенту о правилах знать незачем,
+а администратору без этого не разобраться. И главное в этом выводе: правило 4,
+<code>127.0.0.1</code> с <code>trust</code>, пустило бы <code>mer_app</code> с любым паролем, но до него
+очередь не дошла. Первое совпавшее правило решило — и решило отказом.</p>
+<p>Роль <code>mer_blocked</code> с верным паролем (<code>lab/access/steps/04-reject.sh</code>):</p>
+<pre><code class="language-text">-- mer_blocked, верный пароль:
+psql: error: connection to server at "127.0.0.1", port 5432 failed: FATAL:  pg_hba.conf rejects connection for host "127.0.0.1", user "mer_blocked", database "meridian", no encryption
+-- журнал сервера:
+28000 FATAL:  pg_hba.conf rejects connection for host "127.0.0.1", user "mer_blocked", database "meridian", no encryption</code></pre>
+<p>Код <code>28000</code> — отказ по правилу, а не по паролю. <code>reject</code> отказывает, не
+спрашивая пароля: сервер называет адрес, роль и базу, а хвост <code>no encryption</code> —
+что соединение шло без шифрования. Так закрывают вход роли совсем или, если
+указать в строке адрес, только с этого адреса.</p>
+<h2 id="905-файл-проверяют-до-перечитывания">9.0.5 Файл проверяют до перечитывания</h2>
+<p>Скрипт <code>lab/access/steps/05-typo.sh</code> пишет в начало файла строку с опечаткой
+в способе входа:</p>
+<pre><code class="language-conf">host    all    mer_app    all    scram-sha-265</code></pre>
+<pre><code class="language-text">-- в начале pg_hba.conf строка с опечаткой; проверка до перечитывания:
++-------------+-------------+-----------------------------------------------+
+| line_number | rule_number |                     error                     |
++-------------+-------------+-----------------------------------------------+
+|           1 |             | invalid authentication method "scram-sha-265" |
++-------------+-------------+-----------------------------------------------+
+-- перечитать всё равно:
++----------------+
+| pg_reload_conf |
++----------------+
+| t              |
++----------------+
+-- журнал сервера:
+00000 LOG:  received SIGHUP, reloading configuration files
+F0000 LOG:  invalid authentication method "scram-sha-265"
+F0000 CONTEXT:  line 1 of configuration file "/var/lib/postgresql/18/docker/pg_hba.conf"
+00000 LOG:  /var/lib/postgresql/18/docker/pg_hba.conf was not reloaded
+-- mer_app, неверный пароль:
+вошёл как mer_app
+-- журнал сервера:
+00000 LOG:  connection authenticated: user="mer_app" method=trust (/var/lib/postgresql/18/docker/pg_hba.conf:119)</code></pre>
+<p>Ошибку видно ещё до перечитывания: колонка <code>error</code> представления называет её,
+а номера правила у такой строки нет — поэтому ищут её условием
+<code>error IS NOT NULL</code>, а не по номеру. <code>pg_reload_conf()</code> всё равно отвечает
+<code>t</code>: функция лишь посылает серверу сигнал, а что он с ним сделал, видно
+только в журнале. Там сказано: в строке 1 ошибка (код <code>F0000</code> — ошибка файла
+конфигурации), и файл <code>was not reloaded</code> — не принят <strong>целиком</strong>. Сервер
+продолжает судить по прежним правилам, исходному файлу без наших строк,
+и <code>mer_app</code> входит с неверным паролем по строке 119 — это правило 2
+рамки учебного сервера из раздела <a class="xref" href="#902-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D0%BE%D0%B9%D1%82%D0%B8-pg_hbaconf">9.0.2</a>, <code>127.0.0.1</code> с <code>trust</code> (смотрите
+колонку <code>line_number</code> той рамки). Опечатка в одной строке не закрыла вход,
+а оставила открытым то, что должна была закрыть.</p>
+<p>Перечитывание такую ошибку переживает — сервер остаётся при прежних правилах, —
+а перезапуск нет: с ошибочным файлом сервер не поднимется вовсе и напишет в
+журнал, что не может загрузить <code>pg_hba.conf</code>. Непринятый файл при этом лежит на
+диске и ждёт следующего планового перезапуска. Поэтому <code>pg_hba_file_rules</code>
+проверяют до каждого перечитывания, а файл, который сервер не принял, исправляют
+сразу.</p>
+<h2 id="906-пароль-md5-и-правило-scram-sha-256">9.0.6 Пароль md5 и правило scram-sha-256</h2>
+<p>Теперь видно, почему пароль <code>mer_legacy</code> из раздела <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a> задают заново.
+Скрипт <code>lab/access/steps/06-md5-secret.sh</code> пускает роль строкой со способом
+<code>scram-sha-256</code></p>
+<pre><code class="language-conf">host    all    mer_legacy    all    scram-sha-256</code></pre>
+<p>и входит с верным паролем, затем задаёт пароль заново</p>
+<pre><code class="language-bash">docker exec mer-access psql -U postgres -X -q \
+    -c "ALTER ROLE mer_legacy PASSWORD 'vesna-2024'"</code></pre>
+<p>и входит ещё раз:</p>
+<pre><code class="language-text">-- как хранится пароль mer_legacy:
++------------+-----+---------------+
+|    роль    | md5 | scram-sha-256 |
++------------+-----+---------------+
+| mer_legacy | t   | f             |
++------------+-----+---------------+
+-- mer_legacy, верный пароль:
+psql: error: connection to server at "127.0.0.1", port 5432 failed: FATAL:  password authentication failed for user "mer_legacy"
+-- журнал сервера:
+28P01 FATAL:  password authentication failed for user "mer_legacy"
+28P01 DETAIL:  User "mer_legacy" does not have a valid SCRAM secret.
+        Connection matched file "/var/lib/postgresql/18/docker/pg_hba.conf" line 1: "host    all    mer_legacy    all    scram-sha-256"
+-- пароль задан заново:
++------------+-----+---------------+
+|    роль    | md5 | scram-sha-256 |
++------------+-----+---------------+
+| mer_legacy | f   | t             |
++------------+-----+---------------+
+-- mer_legacy, тот же пароль:
+вошёл как mer_legacy
+-- журнал сервера:
+00000 LOG:  connection authenticated: identity="mer_legacy" method=scram-sha-256 (/var/lib/postgresql/18/docker/pg_hba.conf:1)</code></pre>
+<p>Пароль верный, а клиент получает тот же отказ, что при неверном, и в журнале
+у него тот же код <code>28P01</code>. Причину называет только журнал: строке
+<code>scram-sha-256</code> нужен хеш SCRAM, а у роли хранится md5 —
+<code>does not have a valid SCRAM secret</code>. Тот же пароль, заданный заново
+при <code>password_encryption</code> по умолчанию, хранится уже хешем SCRAM и проходит
+(в конце скрипт возвращает роли md5-хеш, чтобы опыт можно было повторить).
+Сам перевести md5-хеш в SCRAM сервер не может: пароля он
+не знает, только хеш. Поэтому переход с md5 — сначала новый пароль каждой
+такой роли (на рабочем сервере — метакомандой <code>\password</code>), и только потом
+строки <code>scram-sha-256</code> в <code>pg_hba.conf</code>.</p>
+<h2 id="907-шифрование-соединения">9.0.7 Шифрование соединения</h2>
+<p>Пароль способом <code>scram-sha-256</code> по сети открытым текстом не идёт, а запросы
+и их результаты — идут: прочесть их может всякий, кто видит сеть между
+клиентом и сервером. Чтобы данные не прочли по дороге, соединение шифруют
+протоколом TLS; параметры сервера для него носят старое имя протокола —
+<code>ssl…</code>. Параметры сервера перечислены в каталоге <code>pg_settings</code>, по строке
+на каждый:</p>
+<pre><code class="language-sql">SELECT name, setting, context
+FROM pg_settings
+WHERE name = 'ssl';</code></pre>
+<pre><code class="language-text">+------+---------+---------+
+| name | setting | context |
++------+---------+---------+
+| ssl  | off     | sighup  |
++------+---------+---------+</code></pre>
+<p>На учебном сервере шифрования нет. Колонка <code>context</code> говорит, как параметр
+меняют: <code>sighup</code> — перечитыванием конфигурации, той же <code>pg_reload_conf()</code>,
+без перезапуска сервера; <code>postmaster</code> — только перезапуском сервера; <code>user</code> —
+командой <code>SET</code> в своём сеансе, как <code>password_encryption</code> в разделе <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>.
+Прочие контексты параметров — см. узел <a class="xref" href="9.5-pgaudit.html">9.5</a>. Зашифровано ли <strong>своё</strong>
+соединение, показывает представление <code>pg_stat_ssl</code>, по строке на соединение.
+Своё соединение находят по номеру обслуживающего его процесса сервера — его
+возвращает <code>pg_backend_pid()</code>:</p>
+<pre><code class="language-sql">SELECT current_user, ssl, version
+FROM pg_stat_ssl
+WHERE pid = pg_backend_pid();</code></pre>
+<pre><code class="language-text">+--------------+-----+---------+
+| current_user | ssl | version |
++--------------+-----+---------+
+| postgres     | f   |         |
++--------------+-----+---------+</code></pre>
+<p>Клиент, который шифрования требует (<code>sslmode=require</code>), сюда не подключится:
+<code>psql</code> ответит <code>server does not support SSL, but SSL was required</code>. Для
+учебного контейнера на своей машине это допустимо, для сервера «Меридиана»
+в сети — нет.</p>
+<p>На стенде шифрование включено при подъёме. Серверу нужны сертификат
+и закрытый ключ; здесь сертификат самоподписанный: команда <code>openssl</code>
+выпускает его на имя <code>localhost</code> (поле <code>CN</code>) и подписывает тем же закрытым
+ключом, без центра сертификации:</p>
+<pre><code class="language-bash">docker exec -u postgres mer-access bash -c 'cd "$PGDATA" &amp;&amp;
+    openssl req -new -x509 -days 3650 -nodes -subj "/CN=localhost" \
+        -keyout server.key -out server.crt 2&gt;/dev/null &amp;&amp;
+    chmod 600 server.key &amp;&amp;
+    cp server.crt /tmp/root.crt'</code></pre>
+<p>Ключ и сертификат лежат в каталоге данных под именами <code>server.key</code>
+и <code>server.crt</code> — там их и ищет сервер, пока параметры <code>ssl_key_file</code>
+и <code>ssl_cert_file</code> не заданы иначе. Копия сертификата <code>/tmp/root.crt</code> нужна
+клиенту: по ней он проверяет, что говорит с тем самым сервером. На рабочем
+сервере сертификат подписывает центр сертификации организации, а клиентам
+раздают его корневой сертификат. Включается шифрование так же, как правила
+входа, — перечитыванием, без перезапуска:</p>
+<pre><code class="language-bash">docker exec mer-access psql -U postgres -X -q -c "ALTER SYSTEM SET ssl = on"
+docker exec mer-access psql -U postgres -X -t -A -c "SELECT pg_reload_conf()"</code></pre>
+<p><code>ALTER SYSTEM</code> записывает параметр в конфигурацию сервера (подробно —
+см. узел <a class="xref" href="9.5-pgaudit.html">9.5</a>), <code>pg_reload_conf()</code> велит её перечитать.</p>
+<p>Для шифрованных соединений у <code>pg_hba.conf</code> свои типы строк: <code>hostssl</code>
+совпадает только с соединением по TLS, <code>hostnossl</code> — только с соединением
+без шифрования. Скрипт <code>lab/access/steps/07-tls.sh</code> пускает <code>mer_app</code> только
+с шифрованием</p>
+<pre><code class="language-conf">hostssl      all    mer_app    all    scram-sha-256
+hostnossl    all    mer_app    all    reject</code></pre>
+<p>и подключается четырьмя строками подключения — каждую он печатает над
+ответом <code>psql</code>:</p>
+<pre><code class="language-text">-- шифрование на сервере стенда:
++------+---------+---------+
+| name | setting | context |
++------+---------+---------+
+| ssl  | on      | sighup  |
++------+---------+---------+
+-- psql "host=127.0.0.1 dbname=meridian user=mer_app sslmode=disable"
+psql: error: connection to server at "127.0.0.1", port 5432 failed: FATAL:  pg_hba.conf rejects connection for host "127.0.0.1", user "mer_app", database "meridian", no encryption
+-- psql "host=127.0.0.1 dbname=meridian user=mer_app sslmode=require"
++--------------+-----+---------+
+| current_user | ssl | version |
++--------------+-----+---------+
+| mer_app      | t   | TLSv1.3 |
++--------------+-----+---------+
+-- psql "host=localhost dbname=meridian user=mer_app sslmode=verify-full sslrootcert=/tmp/root.crt"
++--------------+-----+---------+
+| current_user | ssl | version |
++--------------+-----+---------+
+| mer_app      | t   | TLSv1.3 |
++--------------+-----+---------+
+-- psql "host=127.0.0.1 dbname=meridian user=mer_app sslmode=verify-full sslrootcert=/tmp/root.crt"
+psql: error: connection to server at "127.0.0.1", port 5432 failed: server certificate for "localhost" does not match host name "127.0.0.1"</code></pre>
+<p>По порядку. <code>sslmode=disable</code> — без шифрования, и вторая строка отказывает.
+<code>sslmode=require</code> — соединение зашифровано (<code>t</code>, протокол <code>TLSv1.3</code>), но
+сертификат сервера <code>psql</code> не проверял: так же охотно он зашифровал бы
+разговор с подменённым сервером. <code>verify-full</code> проверяет две вещи: что
+сертификат подписан тем, кому клиент доверяет (<code>sslrootcert</code> — корневой
+сертификат), и что имя сервера в строке подключения совпадает с именем
+в сертификате. С <code>host=localhost</code> имя совпало — вход. С <code>host=127.0.0.1</code>
+отказ, хотя сервер тот же: сертификат выдан на имя <code>localhost</code>, а не
+на адрес. Без ключа <code>sslmode</code> <code>psql</code> работает в режиме <code>prefer</code>: пробует
+шифрование и, если оно не вышло, соединяется без него, — поэтому опыты выше
+и называли <code>sslmode=disable</code> явно. Приложению «Меридиана», которое ходит
+к серверу по сети, нужна пара: <code>hostssl</code> на сервере и <code>verify-full</code>
+у клиента.</p>
+<h2 id="908-разбор-ошибок">9.0.8 Разбор ошибок</h2>
+<p><strong>Правила входа по умолчанию читает только суперпользователь.</strong> Роль
+с паролем — ещё не роль, которой положено знать, кого и откуда сервер
+пускает без пароля.
+Суперпользователь обходит все проверки прав, поэтому отказ виден только
+из-под другой роли — переключимся в <code>mer_legacy</code> из раздела <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>:</p>
+<pre><code class="language-sql">SET ROLE mer_legacy;</code></pre>
+<pre><code class="language-sql">SELECT rule_number, type, auth_method FROM pg_hba_file_rules ORDER BY rule_number;</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for view pg_hba_file_rules</code></pre>
+<p>Код <code>42501</code> — отказ в правах. Сервер отказывает по представлению целиком:
+файл правил — сведения для администратора, а не для каждой роли, которая
+умеет войти.</p>
+<p>Это умолчание, а не запрет навсегда: роли, которой правила нужны по работе
+(например, роли мониторинга), суперпользователь выдаёт право читать их поимённо,
+и прав нужно два: на само представление и на функцию <code>pg_hba_file_rules()</code>,
+которую оно вызывает.</p>
+<p><strong>Перечитать конфигурацию может не всякий.</strong></p>
+<pre><code class="language-sql">SELECT pg_reload_conf();</code></pre>
+<pre><code class="language-text">ERROR:  42501: permission denied for function pg_reload_conf</code></pre>
+<pre><code class="language-sql">RESET ROLE;</code></pre>
+<p>Тот же код: вызвать функцию роли не разрешено. Перечитывание вводит в действие
+новые правила входа и параметры всего сервера, и решать, когда это сделать,
+должен администратор, а не всякая роль, которая умеет войти. Право на эту
+функцию тоже выдают поимённо — той роли, которой доверено решать, когда новые
+правила вступят в силу.</p>
+<p>Отказы самого входа выглядят иначе: клиент получает <code>FATAL</code> без кода, а код
+виден только в журнале сервера. <code>28P01</code> — пароль не подошёл или у роли нет
+хеша нужного способа (разделы <a class="xref" href="#904-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B5%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE">9.0.4</a> и <a class="xref" href="#906-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-md5-%D0%B8-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE-scram-sha-256">9.0.6</a>), <code>28000</code> — вход закрыт правилом
+<code>reject</code> или к соединению не подошло ни одно правило, <code>F0000</code> — ошибка в файле
+конфигурации (раздел <a class="xref" href="#905-%D1%84%D0%B0%D0%B9%D0%BB-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8F%D1%8E%D1%82-%D0%B4%D0%BE-%D0%BF%D0%B5%D1%80%D0%B5%D1%87%D0%B8%D1%82%D1%8B%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F">9.0.5</a>). Поэтому разбор жалобы «не пускает» начинается
+с журнала сервера, а не с того, что напечатал клиент.</p>
+<h2 id="909-уборка">9.0.9 Уборка</h2>
+<p>Роль <code>mer_legacy</code> — объект кластера, а не базы, и пересоздание базы её
+не убрало бы. Убираем её двумя командами из справки раздела <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>:</p>
+<pre><code class="language-sql">DROP OWNED BY mer_legacy;
+DROP ROLE IF EXISTS mer_legacy;</code></pre>
+<pre><code class="language-sql">SELECT count(*) AS "учебных ролей осталось"
+FROM pg_roles
+WHERE rolname = 'mer_legacy';</code></pre>
+<pre><code class="language-text">+------------------------+
+| учебных ролей осталось |
++------------------------+
+|                      0 |
++------------------------+</code></pre>
+<p>Роли стенда — <code>mer_app</code>, <code>mer_blocked</code> и <code>mer_legacy</code> на сервере <code>mer-access</code> —
+живут в его контейнере и уходят вместе с ним: <code>bash lab/access/down.sh</code>.</p>
+<h2 id="9010-проверьте-себя">9.0.10 Проверьте себя</h2>
+<p>Сначала ответьте сами, потом выполните запрос: сервер покажет, правы ли вы.
+Разборы — в начале решений к этому узлу, раздел «Проверьте себя».</p>
+<p><strong><a class="xref answer" href="../../solutions/9.0.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-1">Вопрос 1</a>.</strong> Программа на самой машине сервера подключается по сети,
+с адреса <code>127.0.0.1</code>, к базе <code>meridian</code>. Запрос ниже оставляет правила
+учебного сервера, которые подходят такому соединению по типу и адресу. Какое
+из них решит вход и спросит ли сервер пароль?</p>
+<pre><code class="language-sql">SELECT rule_number, database, address, auth_method
+FROM pg_hba_file_rules
+WHERE type = 'host' AND address IN ('127.0.0.1', 'all')
+ORDER BY rule_number;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.0.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-2">Вопрос 2</a>.</strong> Аудитор выполнил запрос ниже и записал в отчёт: пароль задан
+у обеих ролей — в колонке пароля у обеих звёздочки. Верен ли его вывод и где
+это проверить на самом деле?</p>
+<pre><code class="language-sql">SELECT rolname, rolcanlogin, rolpassword
+FROM pg_roles
+WHERE rolname IN ('postgres', 'pg_read_all_data')
+ORDER BY rolname;</code></pre>
+<p><strong><a class="xref answer" href="../../solutions/9.0.html#%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81-3">Вопрос 3</a>.</strong> В узле <a class="xref" href="../1-core/1.4-aggregates.html">1.4</a> <code>count(*)</code> считал строки, а счёт по колонке —
+только непустые значения. Какая из двух колонок запроса ниже окажется меньше
+и у каких правил файла нет того, что считает вторая?</p>
+<pre><code class="language-sql">SELECT count(*) AS rules, count(address) AS with_address
+FROM pg_hba_file_rules;</code></pre>
+<p><a href="../../solutions/9.0.html#%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C%D1%82%D0%B5-%D1%81%D0%B5%D0%B1%D1%8F">Разборы вопросов</a></p>
+<h2 id="9011-задачи">9.0.11 Задачи</h2>
+<ol>
+<li>Служба безопасности просит список правил учебного сервера, которые пускают
+без пароля. Найдите их запросом к <code>pg_hba_file_rules</code> и объясните, почему
+ни одно из них не пускает ваш <code>psql</code> с ключами <code>-h localhost -p 55438</code>,
+а <code>psql</code> внутри контейнера пускает. Контроль: 6 строк; у правила 4 —
+<code>local</code> и «{replication}».</li>
+<li>Для параметров <code>listen_addresses</code>, <code>port</code>, <code>hba_file</code>, <code>ssl</code>,
+<code>ssl_min_protocol_version</code>, <code>authentication_timeout</code>
+и <code>password_encryption</code> узнайте запросом к <code>pg_settings</code> значение
+и способ смены. Какие из них вступают в силу после <code>pg_reload_conf()</code>,
+какие — только после перезапуска сервера, а какой можно поменять в своём
+сеансе? Контроль: 7 строк; у <code>authentication_timeout</code> — 60.</li>
+<li>Заведите для поддержки роль <code>mer_support</code> с паролем и проверьте под
+<code>SET ROLE</code>, что ей видно о входе на сервер: что она получит вместо хешей
+паролей в <code>pg_roles</code>, ответит ли ей <code>pg_authid</code> и что скажут о параметре
+<code>hba_file</code> команда <code>SHOW</code> и представление <code>pg_settings</code>. Почему ответы
+<code>SHOW</code> и <code>pg_settings</code> различаются по форме?</li>
+<li>Служба безопасности готовит сервер к версии PostgreSQL без md5. Заведите
+для опыта роль с паролем md5 приёмом из раздела <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>, найдите запросом
+все роли, пароль которых хранится как md5, и переведите такую роль
+на <code>scram-sha-256</code>. Контроль: 1 строка.</li>
+<li>Приложению магазина под ролью <code>mer_app</code> служба безопасности разрешает
+входить по сети только в базу <code>meridian</code> и только по паролю. На стенде
+<code>access</code> (раздел <a class="xref" href="#903-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-access-%D0%B8-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">9.0.3</a>) допишите в начало <code>pg_hba.conf</code> правила, которые
+это обеспечивают, проверьте файл запросом к <code>pg_hba_file_rules</code>
+до перечитывания и покажите вход в <code>meridian</code> и отказ в базе <code>postgres</code> —
+например, копией скрипта <code>lab/access/steps/01-rules.sh</code> (в той же
+папке): он уже показывает файл до перечитывания, а вход допишите в конец
+командой из <code>02-login.sh</code>. Почему одной строки мало? Какой вход ваши
+правила не закрывают?</li>
+</ol>
+<h2 id="9012-коротко">9.0.12 Коротко</h2>
+<ul>
+<li>Сервер хранит не пароль, а его хеш, способ выбирает <code>password_encryption</code>:
+<code>md5</code> устарел, а <code>pg_roles</code> прячет пароль звёздочками у любой роли — хеш
+видит только суперпользователь (раздел <a class="xref" href="#901-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-%D1%85%D1%80%D0%B0%D0%BD%D0%B8%D1%82%D1%81%D1%8F-%D1%85%D0%B5%D1%88%D0%B5%D0%BC">9.0.1</a>).</li>
+<li>Правила <code>pg_hba.conf</code> читают сверху вниз, и решает первое, у которого
+совпали тип соединения, база, роль и адрес: не прошёл его проверку — вход
+закрыт, правила ниже не спасут (разделы <a class="xref" href="#902-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D0%BE%D0%B9%D1%82%D0%B8-pg_hbaconf">9.0.2</a> и <a class="xref" href="#904-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B5%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE">9.0.4</a>).</li>
+<li>Новые строки видны в <code>pg_hba_file_rules</code> сразу, а действуют только после
+<code>pg_reload_conf()</code>; файл с ошибкой сервер не принимает целиком, поэтому его
+проверяют до перечитывания (разделы <a class="xref" href="#902-%D0%BA%D1%82%D0%BE-%D0%BC%D0%BE%D0%B6%D0%B5%D1%82-%D0%B2%D0%BE%D0%B9%D1%82%D0%B8-pg_hbaconf">9.0.2</a>, <a class="xref" href="#903-%D1%81%D1%82%D0%B5%D0%BD%D0%B4-access-%D0%B8-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0">9.0.3</a> и <a class="xref" href="#905-%D1%84%D0%B0%D0%B9%D0%BB-%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8F%D1%8E%D1%82-%D0%B4%D0%BE-%D0%BF%D0%B5%D1%80%D0%B5%D1%87%D0%B8%D1%82%D1%8B%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F">9.0.5</a>).</li>
+<li>Роль с хешем <code>md5</code> не войдёт по строке <code>scram-sha-256</code> и с верным паролем:
+пересчитать хеш сервер не может, пароль задают заново (раздел <a class="xref" href="#906-%D0%BF%D0%B0%D1%80%D0%BE%D0%BB%D1%8C-md5-%D0%B8-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE-scram-sha-256">9.0.6</a>).</li>
+<li>Причину отказа входа — <code>28P01</code> или <code>28000</code> — клиент не видит: её называет
+только журнал сервера, с него и начинают разбор (разделы <a class="xref" href="#904-%D1%80%D0%B5%D1%88%D0%B0%D0%B5%D1%82-%D0%BF%D0%B5%D1%80%D0%B2%D0%BE%D0%B5-%D1%81%D0%BE%D0%B2%D0%BF%D0%B0%D0%B2%D1%88%D0%B5%D0%B5-%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%BE">9.0.4</a> и <a class="xref" href="#908-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.0.8</a>).</li>
+<li>Своё соединение показывает <code>pg_stat_ssl</code>; <code>sslmode=require</code> шифрует, но
+подлинность сервера не проверяет, а от подмены защищает
+<code>sslmode=verify-full</code> со сверкой имени в сертификате (раздел <a class="xref" href="#907-%D1%88%D0%B8%D1%84%D1%80%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5-%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B5%D0%BD%D0%B8%D1%8F">9.0.7</a>).</li>
+<li>Правила входа и перечитывание по умолчанию — дело суперпользователя:
+обычная роль получает <code>42501</code>, а право ей выдают поимённо (раздел <a class="xref" href="#908-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">9.0.8</a>).</li>
+</ul>
+<h2 id="что-открывает-этот-узел">Что открывает этот узел</h2>
+<p>Сервер теперь знает, кто к нему пришёл, откуда и с каким паролем. Что этой
+роли разрешено после входа, решают права (см. узел <a class="xref" href="9.1-dcl.html">9.1</a>). Узел <strong><a class="xref" href="9.7-rls-perimeter.html">9.7</a> Периметр
+доступа</strong> собирает права, политики и вход в одно доказательство: правила этого
+узла решают, кто войдёт под ролью, для которой периметра нет.</p>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a class="prev" href="../8-admin/8.9-point-in-time.html">← 8.9 Восстановление на момент времени</a> <a href="../../index.html">Содержание</a> <a href="../../solutions/9.0.html">Решения задач</a> <a class="next" href="9.1-dcl.html">9.1 Управление доступом →</a></nav>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "title": "Репликация, резервные копии и восстановление",
+  "node": "replication-backup",
+  "nodes": [
+    "point-in-time"
+  ],
+  "containers": [
+    "mer-a",
+    "mer-b",
+    "mer-c"
+  ],
+  "up": "lab/replication/up.sh",
+  "down": "lab/replication/down.sh"
+}

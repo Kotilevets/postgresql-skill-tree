@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рабочее место: свой сервер, графический клиент и расхождения с книгой — PostgreSQL. Дерево навыков</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="pager top" aria-label="Навигация"><a href="index.html">Содержание</a></nav>
+<main>
+<h1 id="рабочее-место-свой-сервер-графический-клиент-и-расхождения-с-книгой">Рабочее место: свой сервер, графический клиент и расхождения с книгой</h1>
+<p>Приложение к предисловию: если Docker поставить нельзя, если порт сервера занят
+и если вы работаете в pgAdmin или DBeaver. С Docker путь до первого запроса
+описан в <a href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D1%87%D0%B0%D1%81">предисловии</a>, раздел «<a class="xref doc" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D1%87%D0%B0%D1%81">Первый час</a>»; здесь —
+как пройти его без Docker, что делать с занятым портом и где графический клиент
+расходится с книгой. Последний раздел — о том, что и почему выйдет у вас иначе,
+чем в книге, на любом рабочем месте, даже с Docker и в <code>psql</code>.</p>
+<h2 id="без-docker">Без Docker</h2>
+<p>Установите PostgreSQL 18:</p>
+<ul>
+<li><p>Windows — установщиком EDB со страницы
+<a href="https://www.postgresql.org/download/windows/">https://www.postgresql.org/download/windows/</a> (он ставит и <code>psql</code>,
+и pgAdmin). Установщик попросит придумать пароль пользователя <code>postgres</code> —
+запомните его.</p></li>
+<li><p>macOS — Postgres.app (<a href="https://postgresapp.com/">https://postgresapp.com/</a>). Чтобы терминал находил
+<code>psql</code>, выполните и шаг его инструкции о <code>$PATH</code>, а потом откройте новое
+окно терминала:</p>
+<pre><code class="language-bash">sudo mkdir -p /etc/paths.d &amp;&amp; echo /Applications/Postgres.app/Contents/Versions/latest/bin | sudo tee /etc/paths.d/postgresapp</code></pre></li>
+<li><p>Linux — пакетами со страницы <a href="https://www.postgresql.org/download/linux/">https://www.postgresql.org/download/linux/</a>.</p></li>
+</ul>
+<p>Порт такого сервера обычно 5432. В русской Windows сначала задайте в этом окне
+<code>$env:PGCLIENTENCODING = "UTF8"</code> (в «Командной строке» —
+<code>set PGCLIENTENCODING=UTF8</code>; почему — в ловушках ниже). Затем, из корня книги:</p>
+<pre><code class="language-bash">psql -U postgres -c "ALTER ROLE postgres SET timezone TO 'Etc/UTC'"
+psql -U postgres -c "ALTER ROLE postgres SET lc_messages TO 'C'"
+psql -U postgres -c "ALTER ROLE postgres SET lc_numeric TO 'C'"
+psql -U postgres -c "CREATE DATABASE meridian TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'en-US-u-ka-shifted'"
+psql -U postgres -d meridian -f schema/001_schema.sql
+psql -U postgres -d meridian -f schema/002_seed.sql
+psql -U postgres -d meridian -f schema/003_streams.sql
+psql -U postgres -c "CREATE DATABASE meridian_tpl TEMPLATE meridian"</code></pre>
+<p>Первые три команды настраивают пользователя <code>postgres</code> для всех будущих
+подключений: часовой пояс UTC, в котором напечатаны все метки времени книги
+(узел <a class="xref" href="book/2-sql/2.4-dates.html">2.4</a> объясняет, почему это важно), английские сообщения сервера и числа
+с разделителями, как в книге: <code>to_char</code> из узла <a class="xref" href="book/2-sql/2.4-dates.html">2.4</a> печатает сумму
+как <code>339,200.00</code>, а в русской локали напечатал бы <code>339 200,00</code>. Четвёртая
+создаёт базу с явными правилами сортировки и регистра — ICU, английские, знаки
+препинания при сортировке пропускаются (<code>ka-shifted</code>), как в базе
+из контейнера. Без неё база получила бы локаль вашей системы: в локали <code>C</code>
+не работают <code>upper</code> и <code>ILIKE</code> для русских букв, а в другой локали порядок
+строк может отличаться от напечатанного. С ней сортировка и регистр — как
+в книге, какой бы ни была локаль системы. Три следующие загружают данные,
+последняя, как и в <a class="xref doc step" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-4-%D0%B1%D0%B0%D0%B7%D0%B0">шаге 4</a> предисловия, заводит шаблон <code>meridian_tpl</code>.</p>
+<p>Ловушки Windows с русским языком (кроме загрузки файлов и языка сообщений
+сервера, они ждут и ваш <code>psql</code>, подключённый к серверу в Docker):</p>
+<ul>
+<li><p><strong><code>psql</code> не найден.</strong> Откройте новое окно терминала: окно, открытое
+до установки, нового <code>PATH</code> не видит. Не помогло — добавьте каталог
+<code>C:\Program Files\PostgreSQL\18\bin</code> в <code>PATH</code> или вызывайте <code>psql</code>
+по полному пути; в PowerShell это выглядит так:
+<code>&amp; "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres</code>.</p></li>
+<li><p><strong>Загрузка файлов падает с ошибкой</strong> кодировки:</p>
+<pre><code class="language-text">ERROR:  22P05: character with byte sequence 0x98 in encoding "WIN1251" has no equivalent in encoding "UTF8"</code></pre>
+<p><code>psql</code>, запущенный в окне терминала, сам выбирает кодировку клиента
+по настройкам системы (в русской Windows — WIN1251), а файлы книги записаны
+в UTF-8; <code>PGCLIENTENCODING</code> — настройка, которая говорит <code>psql</code>, что файлы
+в UTF-8. Без неё одни таблицы не загрузятся вовсе, а другие лягут искажёнными
+без единой ошибки, и повтор команд <code>-f</code> этого не исправит: удалите обе базы,
+как в разделе «<a class="xref doc" href="#%D0%B5%D1%81%D0%BB%D0%B8-upper-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D0%BB-%D1%81%D1%82%D1%80%D0%BE%D1%87%D0%BD%D1%8B%D0%B5-%D0%B1%D1%83%D0%BA%D0%B2%D1%8B">Если <code>upper</code> вернул строчные буквы</a>», и выполните команды
+раздела заново. Для работы в <code>psql</code> откройте потом новое окно: там этой
+настройки уже нет, и русские буквы на экране будут читаемы.</p></li>
+<li><p><strong><code>psql</code> предупреждает о кодовой странице консоли</strong> («Кодовая страница
+консоли (866) отличается от основной страницы Windows (1251)»). Перед
+запуском <code>psql</code> выполните в том же окне <code>chcp 1251</code>.</p></li>
+<li><p><strong>Сообщения сервера по-русски</strong> («ОШИБКА: столбец "order_date"
+не существует» вместо <code>column "order_date" does not exist</code>). Их язык задаёт
+настройка <code>lc_messages</code>; вторая команда выше переключает её на английский.
+Код ошибки от языка не зависит: <code>42703</code> в обоих случаях.</p></li>
+<li><p><strong>Подписи самого <code>psql</code> по-русски</strong>: заголовок «Список таблиц» у <code>\dt</code>
+вместо <code>List of tables</code>, строки <code>СТРОКА 1:</code> и <code>ПОЛОЖЕНИЕ:</code> под ошибкой
+вместо <code>LINE 1:</code> и <code>LOCATION:</code>. Их пишет не сервер, а сам <code>psql</code>, и язык
+он берёт из настроек системы. Переключите его до запуска <code>psql</code>, в том же
+окне: в PowerShell — <code>$env:LC_MESSAGES = "C"</code>, в «Командной строке» —
+<code>set LC_MESSAGES=C</code>, в Linux и macOS — <code>export LC_MESSAGES=C</code>.
+Предупреждение о кодовой странице тогда тоже придёт по-английски:
+<code>WARNING: Console code page (866) differs from Windows code page (1251)</code>.</p></li>
+</ul>
+<p>В Debian и Ubuntu пакетный сервер пускает пользователя <code>postgres</code> только
+от одноимённого системного пользователя, а пароля у него нет. Задайте пароль
+(<code>sudo -u postgres psql -c "ALTER ROLE postgres PASSWORD 'meridian'"</code>)
+и добавляйте ко всем командам <code>-h localhost</code>.</p>
+<p>Работать с книгой вы будете в таком подключении — это <a class="xref doc step" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-5-%D0%BF%D0%BE%D0%B4%D0%BA%D0%BB%D1%8E%D1%87%D0%B5%D0%BD%D0%B8%D0%B5">шаг 5</a> предисловия, но
+вашим <code>psql</code>, с теми же ключами вывода:</p>
+<pre><code class="language-bash">psql -U postgres -d meridian --pset border=2 --pset footer=off -v VERBOSITY=verbose</code></pre>
+<p>Чтобы не набирать ключи каждый раз, сохраните их в файле <code>psqlrc</code>
+(<a href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B2%D1%8B%D0%B2%D0%BE%D0%B4">предисловие</a>, раздел «<a class="xref doc" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D1%87%D0%B8%D1%82%D0%B0%D1%82%D1%8C-%D0%B2%D1%8B%D0%B2%D0%BE%D0%B4">Как читать вывод</a>»), и
+хватит <code>psql -U postgres -d meridian</code>. Без них вывод выглядит иначе, чем в
+книге: таблицы без рамки, под ответом строка с числом строк, у ошибок нет кодов.
+Подключившись, выполните проверку из <a class="xref doc step" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-6-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">шага 6</a> предисловия.</p>
+<p><strong>Журнал сервера.</strong> Узел <a class="xref" href="book/8-admin/8.6-deadlocks-connections.html">8.6</a> ищет запись о долгом ожидании блокировки
+в журнале сервера командой <code>docker logs meridian-pg</code>. Без Docker журнал
+лежит там, где его держит ваша установка, и сервер сам скажет где:</p>
+<pre><code class="language-sql">SHOW logging_collector;
+SHOW log_directory;
+SHOW data_directory;</code></pre>
+<p>Если <code>logging_collector</code> — <code>on</code>, сервер пишет журнал в файлы каталога
+<code>log_directory</code>; относительный путь отсчитывается от каталога данных —
+<code>data_directory</code>. Если <code>off</code>, журнал уходит в поток ошибок процесса сервера
+и оказывается там, куда его направила программа, запустившая сервер:
+в контейнере это Docker, отсюда и <code>docker logs</code>.</p>
+<h3 id="если-upper-вернул-строчные-буквы">Если <code>upper</code> вернул строчные буквы</h3>
+<p>Если в проверке из <a class="xref doc step" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-6-%D0%BF%D0%B5%D1%80%D0%B2%D1%8B%D0%B9-%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%81">шага 6</a> предисловия <code>upper('эхо')</code> вернул <code>эхо</code>
+строчными, база создана в локали <code>C</code>, и поиск без учёта регистра по-русски
+(узел <a class="xref" href="book/1-core/1.3-like-null.html">1.3</a>) работать не будет. Тогда выйдите из <code>psql</code> (<code>\q</code>), удалите базу
+и её шаблон</p>
+<pre><code class="language-bash">psql -U postgres -c "DROP DATABASE meridian"
+psql -U postgres -c "DROP DATABASE IF EXISTS meridian_tpl"</code></pre>
+<p>и выполните заново все команды раздела «<a class="xref doc" href="#%D0%B1%D0%B5%D0%B7-docker">Без Docker</a>».</p>
+<h2 id="если-порт-занят">Если порт занят</h2>
+<p>Windows держит за собой целые блоки портов, и порт 55438 может попасть в такой
+блок или оказаться занят другой программой. Тогда <code>docker run</code> из <a class="xref doc step" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-3-%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80">шага 3</a>
+предисловия отвечает ошибкой о порте (в Windows — со словами
+<code>Ports are not available</code>), контейнер остаётся созданным, но не запущенным,
+а повтор той же команды отвечает, что имя <code>meridian-pg</code> уже занято. Удалите
+контейнер и запустите сервер на другом порту, например 55439:</p>
+<pre><code class="language-bash">docker rm meridian-pg
+docker run -d --name meridian-pg -e POSTGRES_PASSWORD=meridian -p 55439:5432 postgres:18</code></pre>
+<p>Свободный номер подскажет команда
+<code>netsh interface ipv4 show excludedportrange protocol=tcp</code>: она перечисляет
+блоки, которые держит Windows. <a class="xref doc step" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%88%D0%B0%D0%B3-4-%D0%B1%D0%B0%D0%B7%D0%B0">Шаг 4</a> предисловия и прочие команды <code>docker exec</code>
+порта не касаются: они работают внутри контейнера. А там, где книга пишет 55438,
+называйте свой порт: вашему <code>psql</code> (<code>-p 55439</code>), графическому клиенту
+и константе <code>DSN</code> в программах узлов <a class="xref" href="book/7-dev/7.6-app-sql.html">7.6</a> и <a class="xref" href="book/7-dev/7.7-app-pool.html">7.7</a>. Стенды <code>replication</code> и <code>audit</code>
+открывают порты 55440–55443; если занят такой, поменяйте номер
+в <code>lab/&lt;стенд&gt;/up.sh</code>: книга подключается к стендам только изнутри контейнеров.</p>
+<h2 id="в-графическом-клиенте">В графическом клиенте</h2>
+<p>pgAdmin (его ставит установщик EDB) и DBeaver подключаются к той же базе:
+хост <code>localhost</code>, порт 55438 (с Docker) или ваш, база <code>meridian</code>,
+пользователь <code>postgres</code>, пароль <code>meridian</code> (с Docker) или ваш.</p>
+<p>Книгу удобнее проходить в <code>psql</code>, а графический клиент держать рядом —
+посмотреть таблицу целиком. Если же вы работаете в клиенте, помните: он
+выполняет тот же SQL, но кое-что делает за вас — открывает транзакции и
+соединения, показывает время по-своему, — и результат может разойтись с
+напечатанным. Ниже — где именно и как этого избежать. Как соединения и служебные
+запросы клиента попадают в счётчики сервера, сказано в конце приложения, в
+разделе «<a class="xref doc" href="#%D1%87%D1%82%D0%BE-%D1%83-%D0%B2%D0%B0%D1%81-%D0%B2%D1%8B%D0%B9%D0%B4%D0%B5%D1%82-%D0%B8%D0%BD%D0%B0%D1%87%D0%B5-%D0%B8-%D0%BF%D0%BE%D1%87%D0%B5%D0%BC%D1%83">Что у вас выйдет иначе и почему</a>».</p>
+<h3 id="часовой-пояс">Часовой пояс</h3>
+<p>DBeaver при подключении сообщает серверу часовой пояс вашего компьютера,
+а пояс, названный при подключении, сильнее и настройки сервера, и настройки
+пользователя <code>postgres</code>. К тому же метки времени DBeaver показывает сам,
+в поясе своей программы, а не в поясе сеанса. Поэтому они будут в вашем
+поясе, а не в UTC, как в книге, и даты около полуночи разойдутся
+с напечатанными. Прежде чем сверять результат с книгой, задайте UTC всему
+DBeaver: Window → Preferences → User Interface → Timezone, значение <code>UTC</code>,
+затем перезапустите программу. Тогда в UTC будут и сеанс, и показ меток
+времени. Если такой настройки в вашей версии нет, допишите в конец файла
+<code>dbeaver.ini</code> строку <code>-Duser.timezone=UTC</code> (она должна стоять ниже строки
+<code>-vmargs</code>) и тоже перезапустите DBeaver. Команда <code>SET TIME ZONE 'UTC';</code>
+в редакторе этого не заменяет: она меняет то, что считает сервер, — границы
+суток у <code>date_trunc</code> и приведение <code>::date</code> (узел <a class="xref" href="book/2-sql/2.4-dates.html">2.4</a>), — но не то, как
+DBeaver показывает метки времени.</p>
+<h3 id="метакоманды-psql">Метакоманды psql</h3>
+<p>Всё, что начинается с обратной косой черты, — <code>\dt</code>, <code>\d</code>, <code>\dT+</code>, <code>\pset</code>,
+<code>\set</code> — метакоманды самого <code>psql</code>, а не SQL, и графический клиент их
+не выполнит. Узел <a class="xref" href="book/1-core/1.0-data-model.html">1.0</a> и его задачи стоят на выводе <code>\d</code> и <code>\dT+</code>: ключи,
+ссылки на другие таблицы и обратно (<code>Foreign-key constraints</code>,
+<code>Referenced by</code>), проверки, значения перечислений. Поэтому узел <a class="xref" href="book/1-core/1.0-data-model.html">1.0</a>
+проходите в <code>psql</code>. В pgAdmin он есть и без отдельной установки: пункт меню
+Tools → PSQL Tool открывает <code>psql</code>, уже подключённый к выбранной базе. Без
+<code>psql</code> то же самое ищут в дереве объектов клиента: у таблицы — ключи,
+ссылки, проверки и зависимые объекты (в pgAdmin — ветка Constraints
+и вкладка Dependents, в DBeaver — вкладки Constraints, Foreign Keys
+и References), у типа-перечисления — список значений; сверять с книгой
+построчно так труднее.</p>
+<p>Вместо <code>\dt</code> — запрос к справочным представлениям:</p>
+<pre><code class="language-sql">SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+ORDER BY table_name;</code></pre>
+<p>Колонки таблицы покажет запрос ниже — но только имена, типы и то, бывает ли
+значение пустым. Это меньше, чем <code>\d</code>: ни ключей, ни ссылок, ни значений
+перечислений в нём нет.</p>
+<pre><code class="language-sql">SELECT column_name, data_type, is_nullable
+FROM information_schema.columns
+WHERE table_name = 'neuromodules'
+ORDER BY ordinal_position;</code></pre>
+<p>Результат клиент покажет своей сеткой, а не таблицей из символов, как <code>psql</code>.</p>
+<p>Кроме <code>\d</code> и <code>\dt</code> книга пользуется и другими возможностями <code>psql</code>, которых
+у графического клиента нет. Эти места проходите в <code>psql</code>:</p>
+<ul>
+<li>сеансы с приглашением <code>meridian=#</code> — в них важно то, что печатает сам
+<code>psql</code>: приглашение, теги команд, состояние транзакции;</li>
+<li><code>COPY … FROM STDIN</code> с концом данных <code>\.</code> (узел <a class="xref" href="book/6-data/6.5-batch-load.html">6.5</a>): данные идут
+от клиента следом за командой. Загрузить файл графический клиент
+предлагает своим мастером импорта, а выгрузить результат в файл — кнопкой
+экспорта; в <code>psql</code> то и другое делает метакоманда <code>\copy</code> (раздел <a class="xref" href="book/6-data/6.5-batch-load.html#656-%D1%84%D0%B0%D0%B9%D0%BB-%D1%81-%D0%BC%D0%B0%D1%88%D0%B8%D0%BD%D1%8B-%D0%BA%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%D0%B0-copy-%D0%B2-%D0%BF%D1%80%D0%BE%D0%BC%D0%B5%D0%B6%D1%83%D1%82%D0%BE%D1%87%D0%BD%D1%83%D1%8E-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%83">6.5.6</a>);</li>
+<li><code>\password</code> (узел <a class="xref" href="book/9-sec/9.0-server-access.html">9.0</a>) — новый пароль с клавиатуры, без пароля в тексте
+команды;</li>
+<li><code>\parse</code>, <code>\bind</code>, <code>\bind_named</code> и <code>\close_prepared</code> (узел <a class="xref" href="book/9-sec/9.3-injections.html">9.3</a>) — запрос
+и значения его параметров, переданные серверу порознь;</li>
+<li><code>\c</code> (узел <a class="xref" href="book/9-sec/9.6-audit-triggers.html">9.6</a>) — новое подключение с другим именем приложения;
+в клиенте имя приложения задают в параметрах подключения и подключаются
+заново.</li>
+</ul>
+<h3 id="транзакции">Транзакции</h3>
+<p>Держите клиент в режиме автофиксации: каждая команда фиксируется сама,
+как в <code>psql</code> (узел <a class="xref" href="book/4-tx/4.1-transactions.html">4.1</a>). Транзакцию в примерах книга открывает сама —
+командой <code>BEGIN</code>, — и набранные <code>BEGIN … ROLLBACK</code> работают как напечатано.</p>
+<p>В ручном режиме клиент открывает транзакцию сам, перед первой командой,
+и держит её, пока вы не нажмёте кнопку фиксации или отката. Тогда <code>BEGIN</code>
+из книги попадает внутрь уже открытой транзакции: сервер отвечает
+предупреждением <code>25001</code> — <code>there is already a transaction in progress</code>
+(его разбирает раздел <a class="xref" href="book/4-tx/4.1-transactions.html#417-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">4.1.7</a>), — а <code>ROLLBACK</code> отменяет всё, что сделано
+с начала транзакции клиента, а не только пример. Между командами такое
+соединение стоит в состоянии <code>idle in transaction</code>: транзакция открыта,
+её блокировки держатся, очистка ждёт (узел <a class="xref" href="book/8-admin/8.3-diagnostics.html">8.3</a>).</p>
+<p>Команды, которым транзакция запрещена, в ручном режиме не выполнятся вовсе:
+очистка <code>VACUUM</code> (раздел <a class="xref" href="book/8-admin/8.2-vacuum-bloat.html#829-%D1%80%D0%B0%D0%B7%D0%B1%D0%BE%D1%80-%D0%BE%D1%88%D0%B8%D0%B1%D0%BE%D0%BA">8.2.9</a>) и построение индекса с <code>CONCURRENTLY</code>
+(раздел <a class="xref" href="book/4-tx/4.3-indexes-explain.html#4311-%D0%B8%D0%BD%D0%B4%D0%B5%D0%BA%D1%81-%D0%BD%D0%B0-%D0%B6%D0%B8%D0%B2%D0%BE%D0%B9-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D0%B5-concurrently">4.3.11</a>) получат ошибку <code>25001</code> —
+<code>… cannot run inside a transaction block</code>. Их выполняют в режиме
+автофиксации. Так же — транзакцией, которую открывают за вас, — работает
+и драйвер в программах узлов <a class="xref" href="book/7-dev/7.6-app-sql.html">7.6</a> и <a class="xref" href="book/7-dev/7.7-app-pool.html">7.7</a> (разделы <a class="xref" href="book/7-dev/7.6-app-sql.html#763-%D0%B4%D1%80%D0%B0%D0%B9%D0%B2%D0%B5%D1%80-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D0%B2%D0%B0%D0%B5%D1%82-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D1%8E-%D1%81%D0%B0%D0%BC">7.6.3</a> и <a class="xref" href="book/7-dev/7.7-app-pool.html#773-orm-n1-%D0%B8-%D0%BC%D0%B8%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8">7.7.3</a>).</p>
+<h3 id="два-окна--два-соединения">Два окна — два соединения</h3>
+<p>Расшифровки двух сессий <code>[A]</code> и <code>[B]</code> (узлы <a class="xref" href="book/4-tx/4.2-locks-isolation.html">4.2</a>, <a class="xref" href="book/4-tx/4.3-indexes-explain.html">4.3</a>, <a class="xref" href="book/6-data/6.7-etl.html">6.7</a>, <a class="xref" href="book/7-dev/7.3-triggers-practice.html">7.3</a>, <a class="xref" href="book/7-dev/7.4-robust-crud.html">7.4</a>, <a class="xref" href="book/8-admin/8.3-diagnostics.html">8.3</a>, <a class="xref" href="book/8-admin/8.6-deadlocks-connections.html">8.6</a>
+и <a class="xref" href="book/8-admin/8.8-dba-dashboard.html">8.8</a>; в узле <a class="xref" href="book/8-admin/8.6-deadlocks-connections.html">8.6</a> есть и третья, <code>[C]</code>) выполняют в отдельных окнах, по окну на
+сессию, и каждое окно — отдельное соединение с сервером. Два
+окна <code>psql</code> — всегда два соединения. Два редактора графического клиента — не
+обязательно: клиент может выполнять их команды через одно соединение. Проверьте,
+выполнив в каждом окне</p>
+<pre><code class="language-sql">SELECT pg_backend_pid();</code></pre>
+<p>Это номер процесса сервера, который обслуживает соединение, и числа в двух
+окнах должны быть разными. Одинаковые — окна делят одно соединение, и вторая
+сессия расшифровки первую ждать не будет: её команды попадут в ту же
+транзакцию. Тогда откройте для второго окна отдельное соединение —
+настройкой редактора или вторым подключением к той же базе.</p>
+<h3 id="set-и-set-role">SET и SET ROLE</h3>
+<p><code>SET</code> меняет параметр, а <code>SET ROLE</code> — роль только в своём соединении. Узлы
+части «Безопасность» проверяют права так: <code>SET ROLE</code>, запрос, <code>RESET ROLE</code>.
+Набирайте такую цепочку в одном окне. Запрос, выполненный в другом
+соединении, идёт от прежней роли, <code>postgres</code>, — суперпользователя, которого
+права не останавливают, — и запрета из книги вы не увидите. Проверка —
+<code>SELECT current_user;</code> в том же окне сразу после <code>SET ROLE</code>: ответ должен
+назвать роль из примера, а не <code>postgres</code>.</p>
+<h3 id="код-ошибки-и-предупреждения">Код ошибки и предупреждения</h3>
+<p>Книга печатает код ошибки <code>SQLSTATE</code> в начале строки сообщения:
+<code>ERROR:  42P01: relation "…" does not exist</code>. Графический клиент показывает
+ту же ошибку в своём окне, и пятизначный код там тоже есть — с подписью
+<code>SQL state</code> или в квадратных скобках после <code>SQL Error</code>. Сверяйте с книгой
+код и текст сообщения: оформление вокруг них у клиента своё.</p>
+<p>Предупреждения (<code>WARNING</code>) и уведомления (<code>NOTICE</code>) клиент выводит не вместе
+с результатом, а отдельно — на вкладке сообщений или в журнале вывода, —
+а при иных настройках не выводит вовсе. Если в книге под запросом стоит
+<code>WARNING</code>, найдите его у клиента: такое предупреждение и есть урок, как
+в узлах <a class="xref" href="book/4-tx/4.1-transactions.html">4.1</a> и <a class="xref" href="book/9-sec/9.0-server-access.html">9.0</a>.</p>
+<h2 id="что-у-вас-выйдет-иначе-и-почему">Что у вас выйдет иначе и почему</h2>
+<p>Почти всё напечатанное у вас совпадёт до знака: данные базы не зависят ни от
+дня, ни от машины (раздел предисловия «<a class="xref doc" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5">Данные</a>»), а каждый результат книги вернул
+настоящий сервер. Расходится немногое, и главное собрано здесь, в одной таблице:
+что книга делает ради повторяемых чисел или что зависит от машины и момента,
+зачем так сделано и как то же самое выглядит в работе. Главы напоминают об этом
+коротко — «у вас будет своё», — а объясняет этот раздел. О частных случаях глава
+предупреждает на месте: например, какая из двух сессий погибнет во
+взаимоблокировке (узлы <a class="xref" href="book/4-tx/4.2-locks-isolation.html">4.2</a> и <a class="xref" href="book/8-admin/8.6-deadlocks-connections.html">8.6</a>).</p>
+<table>
+<thead>
+<tr><th>Что делает книга</th><th>Зачем</th><th>Как на работе</th></tr>
+</thead>
+<tbody>
+<tr><td>Печатает номера процессов и транзакций, метки времени, длительности, TPS, размеры, LSN, ключи uuid и хеши паролей такими, какими их вернул сервер</td><td>Эти значения зависят от машины и момента, и у вас они будут свои. Сверяйте вид и порядок величины — метка остаётся меткой, размер — в тех же или соседних единицах, — а не цифры</td><td>Номер процесса — рукоятка: по нему сеанс отменяют или снимают (узел <a class="xref" href="book/8-admin/8.3-diagnostics.html">8.3</a>). Длительность и TPS сравнивают с прошлыми замерами того же сервера</td></tr>
+<tr><td>Считает соединения и транзакции так, будто к базе подключён один клиент — ваш <code>psql</code> (узлы <a class="xref" href="book/8-admin/8.3-diagnostics.html">8.3</a>, <a class="xref" href="book/8-admin/8.6-deadlocks-connections.html">8.6</a>, <a class="xref" href="book/8-admin/8.7-dba-monitoring.html">8.7</a> и <a class="xref" href="book/8-admin/8.8-dba-dashboard.html">8.8</a>, журнал входов узла <a class="xref" href="book/9-sec/9.6-audit-triggers.html">9.6</a>)</td><td>Числа книги получены без посторонних подключений и повторяются</td><td>Счётчики общие, в этом их смысл: графический клиент держит свои соединения, выполняет служебные запросы, и всё это попадает в те же числа. Хотите совпасть с книгой — закройте клиент; хотите увидеть, сколько он добавляет, — сравните. Свою работу отбирают по <code>application_name</code> или <code>pid = pg_backend_pid()</code></td></tr>
+<tr><td>Перед узлами с пометкой «Свежая база» в шапке пересоздаёт базу из шаблона (рецепт — в разделе предисловия «<a class="xref doc" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BA%D0%B0%D0%BA-%D0%B2%D0%B5%D1%80%D0%BD%D1%83%D1%82%D1%8C-%D0%B1%D0%B0%D0%B7%D1%83-%D0%BA-%D0%B8%D1%81%D1%85%D0%BE%D0%B4%D0%BD%D0%BE%D0%B9-%D1%83%D0%B7%D0%BB%D1%8B-31-32-71-81-85">Как вернуть базу к исходной</a>»)</td><td>Счётчики статистики, размер таблиц и содержимое кэша уборка не возвращает: без пересоздания в числах останутся ваши прежние опыты</td><td>Рабочую базу не пересоздают: её сравнивают с ней же — снимок до, снимок после, разность</td></tr>
+<tr><td>Выключает автоочистку у учебных копий таблиц (<code>autovacuum_enabled = off</code>) в узлах <a class="xref" href="book/6-data/6.4-text-search.html">6.4</a> и <a class="xref" href="book/8-admin/8.1-explain-analyze.html">8.1</a>, а также в узлах об очистке, памяти и мониторинге</td><td>Фоновая очистка или анализ, пришедшие посреди опыта, сдвинули бы числа в случайный момент</td><td>У рабочих таблиц автоочистку не выключают, а настраивают (узел <a class="xref" href="book/8-admin/8.2-vacuum-bloat.html">8.2</a>)</td></tr>
+<tr><td>Измеряет TPS на окне в секунду: снимок, работа, <code>pg_sleep(1)</code> и второй снимок идут одним блоком, и длина окна печатается рядом с частным (узел <a class="xref" href="book/8-admin/8.7-dba-monitoring.html">8.7</a>)</td><td>Окно задаёт сон, а не скорость набора, поэтому у вас выйдет та же секунда; фиксаций в нём бывает чуть больше напечатанных — за секунду в базу успевает зайти автоочистка. Без длины окна частное не сравнить</td><td>Система мониторинга снимает счётчики раз в минуту и рисует частное за минуту</td></tr>
+<tr><td>Наполняет таблицы арифметикой от номера строки, а не <code>random()</code> (узлы <a class="xref" href="book/3-write/3.1-dml.html">3.1</a> и <a class="xref" href="book/7-dev/7.1-fixtures.html">7.1</a>)</td><td>Чтобы ваши строки совпали с напечатанными — и сегодня, и завтра</td><td>Нагрузочным данным случайность не мешает; эталону, с которым сверяют отчёт или тест, нужна повторяемость — арифметика или <code>setseed</code></td></tr>
+<tr><td>Печатает выводы учебных стендов — отдельных серверов в контейнерах (раздел предисловия «<a class="xref doc" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D1%80%D0%B0%D1%81%D1%88%D0%B8%D1%80%D0%B5%D0%BD%D0%B8%D1%8F-%D0%B8-%D1%81%D1%82%D0%B5%D0%BD%D0%B4%D1%8B-%D1%83%D0%B7%D0%BB%D1%8B-83-84-86-87-89-90-95">Расширения и стенды</a>»)</td><td>Репликацию, пул соединений, правила входа, аудит и учёт запросов нельзя показать на одном книжном сервере</td><td>Это ваши собственные серверы: команды те же, а метки времени, отставание реплики и время запросов у вас будут свои</td></tr>
+<tr><td>Откатывает пример, который нельзя сохранять (<code>BEGIN … ROLLBACK</code>), и убирает за собой разделом «Уборка»</td><td>Следующий узел застаёт базу такой, какой её ждёт; пропущенная уборка сдвигает его числа (раздел предисловия «<a class="xref doc" href="%D0%9F%D0%A0%D0%95%D0%94%D0%98%D0%A1%D0%9B%D0%9E%D0%92%D0%98%D0%95.html#%D0%BE%D0%B4%D0%BD%D0%B0-%D0%B1%D0%B0%D0%B7%D0%B0-%D0%BD%D0%B0-%D0%B2%D1%81%D1%8E-%D0%BA%D0%BD%D0%B8%D0%B3%D1%83">Одна база на всю книгу</a>»)</td><td>Изменение фиксируют, а отменяют новой правкой, миграцией или восстановлением из копии (узлы <a class="xref" href="book/7-dev/7.7-app-pool.html">7.7</a> и <a class="xref" href="book/8-admin/8.9-point-in-time.html">8.9</a>)</td></tr>
+</tbody>
+</table>
+</main>
+<nav class="pager bottom" aria-label="Навигация"><a href="index.html">Содержание</a></nav>
+</body>
+</html>
