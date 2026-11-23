@@ -17,7 +17,7 @@
 * Нужны Docker и bash; в Windows — Git Bash, варианта скриптов для PowerShell нет. Команды ниже — из корня репозитория.
 * Команды стендов, напечатанные в главах, в Git Bash выполняйте после `export MSYS_NO_PATHCONV=1` — в каждом новом окне заново: иначе Git Bash превратит путь вида `/tmp/…` или `/var/…` в путь Windows.
 * Каждый вывод стенда печатает скрипт из `lab/<стенд>/steps/`. Строки вывода, начинающиеся с `--`, — подписи самого скрипта.
-* Вывод стенда есть только в разделах и задачах из таблиц ниже, остальное в этих узлах идёт на обычной базе. Без стендов узлы читаются как описание с настоящими выводами.
+* Вывод стенда есть только в разделах и задачах, названных у каждого стенда ниже в строке «на стенде идут», остальное в этих узлах идёт на обычной базе. Без стендов узлы читаются как описание с настоящими выводами.
 
 ## Стенд replication
 
@@ -30,10 +30,17 @@
 | Интернет | не нужен; у стенда своя сеть Docker `mer-net` |
 | Поднять | `bash lab/replication/up.sh` |
 | Убрать | `bash lab/replication/down.sh` — удаляет контейнеры вместе с их томами (`docker rm -fv`); `meridian-pg` не трогает |
-| Скрипты опытов | `lab/replication/steps/`: `01-topology.sh`, `02-standby-view.sh`, `03-write-propagates.sh`, `04-standby-readonly.sh`, `05-slots.sh`, `06-sync.sh`, `08-dump-restore.sh`, `09-incremental.sh`, `10-dump-stats.sh`, `11-new-standby.sh`, `12-promote.sh`, `13-standby-refused.sh`, `14-pitr.sh`, `15-globals.sh`, `16-pitr-pause.sh`, `17-archiver-fails.sh`, `18-standby-restart.sh`, `19-lag.sh`, `20-task1.sh`, `20-task2.sh`, `20-task3.sh`, `20-task4.sh`, `20-task5.sh`, `20-task6.sh`, `20-task8-summaries.sh`, `20-task8.sh`, `21-pitr-return.sh`, `22-slot-retained.sh`, `23-restore-table.sh` |
+| Скрипты опытов | `lab/replication/steps/` — 29 файлов, список ниже |
 | Описание | [lab/replication/README.md](replication/README.md) |
 
 ✅ Готово, если в последней таблице вывода `bash lab/replication/up.sh` — `pg_stat_replication` сервера `mer-a` — у `mer_b` и `mer_c` в столбце `state` стоит `streaming`.
+
+<details>
+<summary><b>Скрипты опытов: lab/replication/steps/</b></summary>
+
+`01-topology.sh`, `02-standby-view.sh`, `03-write-propagates.sh`, `04-standby-readonly.sh`, `05-slots.sh`, `06-sync.sh`, `08-dump-restore.sh`, `09-incremental.sh`, `10-dump-stats.sh`, `11-new-standby.sh`, `12-promote.sh`, `13-standby-refused.sh`, `14-pitr.sh`, `15-globals.sh`, `16-pitr-pause.sh`, `17-archiver-fails.sh`, `18-standby-restart.sh`, `19-lag.sh`, `20-task1.sh`, `20-task2.sh`, `20-task3.sh`, `20-task4.sh`, `20-task5.sh`, `20-task6.sh`, `20-task8-summaries.sh`, `20-task8.sh`, `21-pitr-return.sh`, `22-slot-retained.sh`, `23-restore-table.sh`
+
+</details>
 
 ## Стенд pool
 
@@ -46,9 +53,16 @@
 | Интернет | нужен: стенд при каждом подъёме скачивает `pgbouncer` |
 | Поднять | `bash lab/pool/up.sh` |
 | Убрать | `bash lab/pool/down.sh` — удаляет контейнеры вместе с их томами (`docker rm -fv`); `meridian-pg` не трогает |
-| Скрипты опытов | `lab/pool/steps/`: `01-slots.sh`, `02-session-mode.sh`, `03-transaction-mode.sh`, `04-role-limit.sh`, `05-idle-timeouts.sh` |
+| Скрипты опытов | `lab/pool/steps/` — 5 файлов, список ниже |
 
 ✅ Готово, если `bash lab/pool/up.sh` закончился без ошибки, и последняя строка его вывода начинается словами «стенд пула готов:».
+
+<details>
+<summary><b>Скрипты опытов: lab/pool/steps/</b></summary>
+
+`01-slots.sh`, `02-session-mode.sh`, `03-transaction-mode.sh`, `04-role-limit.sh`, `05-idle-timeouts.sh`
+
+</details>
 
 ## Стенд stats
 
@@ -61,9 +75,16 @@
 | Интернет | не нужен: у контейнера нет сети (`--network none`) |
 | Поднять | `bash lab/stats/up.sh` |
 | Убрать | `bash lab/stats/down.sh` — удаляет контейнеры вместе с их томами (`docker rm -fv`); `meridian-pg` не трогает |
-| Скрипты опытов | `lab/stats/steps/`: `01-settings.sh`, `02-top.sh`, `03-task.sh`, `04-reset.sh` |
+| Скрипты опытов | `lab/stats/steps/` — 4 файла, список ниже |
 
 ✅ Готово, если `bash lab/stats/up.sh` закончился без ошибки, и последняя строка его вывода начинается словами «стенд учёта запросов готов:».
+
+<details>
+<summary><b>Скрипты опытов: lab/stats/steps/</b></summary>
+
+`01-settings.sh`, `02-top.sh`, `03-task.sh`, `04-reset.sh`
+
+</details>
 
 ## Стенд access
 
@@ -76,9 +97,16 @@
 | Интернет | не нужен: у контейнера нет сети (`--network none`) |
 | Поднять | `bash lab/access/up.sh` |
 | Убрать | `bash lab/access/down.sh` — удаляет контейнеры вместе с их томами (`docker rm -fv`); `meridian-pg` не трогает |
-| Скрипты опытов | `lab/access/steps/`: `01-rules.sh`, `02-login.sh`, `03-wrong-password.sh`, `04-reject.sh`, `05-typo.sh`, `06-md5-secret.sh`, `07-tls.sh`, `08-db-rule.sh` |
+| Скрипты опытов | `lab/access/steps/` — 8 файлов, список ниже |
 
 ✅ Готово, если `bash lab/access/up.sh` закончился без ошибки, и последняя строка его вывода начинается словами «стенд доступа готов:».
+
+<details>
+<summary><b>Скрипты опытов: lab/access/steps/</b></summary>
+
+`01-rules.sh`, `02-login.sh`, `03-wrong-password.sh`, `04-reject.sh`, `05-typo.sh`, `06-md5-secret.sh`, `07-tls.sh`, `08-db-rule.sh`
+
+</details>
 
 ## Стенд audit
 
@@ -91,7 +119,14 @@
 | Интернет | нужен: стенд при каждом подъёме скачивает `postgresql-18-pgaudit` |
 | Поднять | `bash lab/audit/up.sh` |
 | Убрать | `bash lab/audit/down.sh` — удаляет контейнеры вместе с их томами (`docker rm -fv`); `meridian-pg` не трогает |
-| Скрипты опытов | `lab/audit/steps/`: `01-settings.sh`, `02-read.sh`, `03-write.sh`, `04-rollback.sh`, `05-ddl.sh`, `06-object.sh`, `07-who.sh`, `08-connections.sh`, `09-task3.sh`, `09-task4.sh`, `09-task5.sh` |
+| Скрипты опытов | `lab/audit/steps/` — 11 файлов, список ниже |
 | Описание | [lab/audit/README.md](audit/README.md) |
 
 ✅ Готово, если `bash lab/audit/up.sh` закончился без ошибки, и последняя строка его вывода начинается словами «стенд аудита готов:».
+
+<details>
+<summary><b>Скрипты опытов: lab/audit/steps/</b></summary>
+
+`01-settings.sh`, `02-read.sh`, `03-write.sh`, `04-rollback.sh`, `05-ddl.sh`, `06-object.sh`, `07-who.sh`, `08-connections.sh`, `09-task3.sh`, `09-task4.sh`, `09-task5.sh`
+
+</details>
