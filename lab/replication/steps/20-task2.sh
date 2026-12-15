@@ -18,6 +18,8 @@
 # асинхронные, как в 01-topology: после задачи 4 синхронной была бы mer_b,
 # и вставка при остановленной mer-b повисла бы.
 set -euo pipefail
+. "$(dirname "$0")/../../resources.sh"
+lab_replication_step
 export MSYS_NO_PATHCONV=1
 
 DATA=/var/lib/postgresql/standby
@@ -54,9 +56,6 @@ wait_for() {  # $1 — контейнер, $2 — запрос, $3 — ожид�
     exit 1
 }
 
-# Временная реплика mer-d шагов 11–13, если такой шаг убили снаружи, была бы
-# лишней строкой в pg_stat_replication.
-docker rm -fv mer-d >/dev/null 2>&1 || true
 ensure_b
 drop_rows
 docker exec mer-a psql -U postgres -X -q -c "ALTER SYSTEM SET synchronous_standby_names = '';"

@@ -9,15 +9,12 @@
 # 'mer_c'. Повышенная mer-d ждала бы подтверждения от реплики, которой у неё нет,
 # и запись повисла бы.
 set -euo pipefail
+. "$(dirname "$0")/../../resources.sh"
+lab_replication_step
 export MSYS_NO_PATHCONV=1
 exec 2>&1
 
-cleanup() { docker rm -fv mer-d >/dev/null 2>&1 || true; }
-trap cleanup EXIT
-cleanup
-
-docker run -d --name mer-d --network mer-net -e PGPASSWORD=replica \
-  --entrypoint sleep postgres:18 infinity >/dev/null
+lab_temp_standby
 docker exec -u postgres mer-d bash -c '
   pg_basebackup -h mer-a -U replicator -D /var/lib/postgresql/standby -Fp -Xs -R -c fast'
 docker exec -u postgres -d mer-d bash -c '

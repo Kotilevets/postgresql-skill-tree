@@ -23,9 +23,10 @@ IMAGE=postgres:18
 PGBOUNCER_VERSION=1.26.0-4.pgdg13+1
 
 say() { printf '\n== %s\n' "$1"; }
+. "$(dirname "$0")/../resources.sh"
+lab_begin pool
 refuse() {
   echo "$1"
-  docker rm -fv "$NAME" >/dev/null 2>&1 || true
   echo "стенд пула не поднят; meridian-pg не тронут"
   exit 1
 }
@@ -33,11 +34,8 @@ refuse() {
 # стенд выглядел бы рабочим, и шаги пошли бы на нём.
 trap 'refuse "подъём стенда прервался (строка $LINENO)"' ERR
 
-say "убираю прежний стенд"
-docker rm -fv "$NAME" >/dev/null 2>&1 || true
-
 say "сервер $NAME: восемь мест, два из них — резерв суперпользователя"
-docker run -d --name "$NAME" -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
+lab_container "$NAME" -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
   "$IMAGE" -c max_connections=8 -c superuser_reserved_connections=2 \
   -c "log_line_prefix=%e " >/dev/null
 
@@ -96,7 +94,7 @@ auth_file         = /etc/pgbouncer/userlist.txt
 admin_users       = postgres
 ; одно соединение с сервером на пару «база пула, роль»
 default_pool_size = 1
-logfile           = /var/log/postgresql/pgbouncer.log
+logfile           = /var/run/postgresql/pgbouncer.log
 INI
 
 # При auth_type = trust пароли не проверяются, но роль обязана быть в списке.
@@ -107,12 +105,21 @@ USERS
 
 say "запускаю PgBouncer (порт 6432 внутри контейнера)"
 # PgBouncer не работает от root: запуск от имени postgres.
-docker exec -u postgres -d mer-pool pgbouncer /etc/pgbouncer/pgbouncer.ini
+docker exec -u postgres -d "$NAME" sh -c \
+  'exec pgbouncer /etc/pgbouncer/pgbouncer.ini >/tmp/pgbouncer-start.log 2>&1'
+ready=
 for _ in $(seq 1 50); do
-  docker exec "$NAME" psql -h 127.0.0.1 -p 6432 -U postgres -d pgbouncer -X -q \
-    -c 'SHOW VERSION' >/dev/null 2>&1 && break
+  if docker exec "$NAME" psql -h 127.0.0.1 -p 6432 -U postgres -d pgbouncer -X -q \
+    -c 'SHOW VERSION' >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
   sleep 0.2
 done
+if [ -z "$ready" ]; then
+  docker exec "$NAME" tail -n 10 /tmp/pgbouncer-start.log >&2 || true
+  refuse "PgBouncer не подтвердил готовность"
+fi
 
 say "проверка: клиент mer_app через пул"
 docker exec "$NAME" psql -h 127.0.0.1 -p 6432 -U mer_app -d meridian_tx -X \
@@ -129,3 +136,4 @@ docker exec "$NAME" psql -h 127.0.0.1 -p 6432 -U postgres -d pgbouncer -X -q \
   -c "KILL meridian_tx" -c "RESUME meridian_tx" >/dev/null
 
 echo "стенд пула готов: контейнер $NAME, PgBouncer внутри на 6432, порты наружу не открыты; meridian-pg не тронут"
+trap - EXIT

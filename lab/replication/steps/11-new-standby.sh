@@ -5,20 +5,16 @@
 # копии файл standby.signal и дописывает в postgresql.auto.conf строку
 # primary_conninfo — куда подключаться (пароль в выводе скрыт).
 #
-# mer-d живёт только во время шага: шаг начинает с того, что убирает прежний
-# (если предыдущий запуск прервали), и убирает свой при любом исходе (trap).
+# mer-d живёт только во время шага. Ловушка EXIT убирает свою реплику.
 # Подпись mer_d в pg_stat_replication даёт cluster_name: строка primary_conninfo,
 # записанная -R, остаётся нетронутой.
 set -euo pipefail
+. "$(dirname "$0")/../../resources.sh"
+lab_replication_step
 export MSYS_NO_PATHCONV=1
 exec 2>&1
 
-cleanup() { docker rm -fv mer-d >/dev/null 2>&1 || true; }
-trap cleanup EXIT
-cleanup
-
-docker run -d --name mer-d --network mer-net -e PGPASSWORD=replica \
-  --entrypoint sleep postgres:18 infinity >/dev/null
+lab_temp_standby
 
 docker exec -u postgres mer-d bash -c '
 pg_basebackup -h mer-a -U replicator -D /var/lib/postgresql/standby -Fp -Xs -R -c fast

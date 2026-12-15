@@ -44,7 +44,7 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", ".idea", ".vscode"}
-TEXT_SUFFIXES = {".md", ".py", ".sh", ".sql", ".csv", ".json", ".yml", ".yaml", ".txt",
+TEXT_SUFFIXES = {".md", ".py", ".sh", ".awk", ".sql", ".csv", ".json", ".yml", ".yaml", ".txt",
                  ".svg", ".gitattributes", ".gitignore", "LICENSE"}
 MD_WARN_BYTES = 500 * 1024
 DESCRIPTION_MAX = 1024

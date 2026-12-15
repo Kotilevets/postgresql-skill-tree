@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Стенд репликации «Меридиана»: первичный сервер и две реплики.
 #
-# Узел 8.4 — единственный в книге, который нельзя показать на одном сервере:
-# репликация по определению требует второго. Поэтому здесь поднимается стенд
+# Для репликации нужен второй сервер. В узлах 8.4 и 8.9 используется стенд
 # из трёх контейнеров. Выводы команд, которые глава запускает на mer-a, mer-b
 # и mer-c, получены на нём; остальные запросы главы идут к meridian-pg.
 #
 #   mer-a  — первичный сервер (порт 55440)
 #   mer-b  — асинхронная реплика (порт 55441)
-#   mer-c  — синхронная реплика (порт 55442)
+#   mer-c  — реплика (порт 55442), шаг 06 делает её синхронной
 #
 # Ваш основной контейнер meridian-pg скрипт не трогает: остальные главы
 # продолжают работать на нём как прежде.
@@ -17,7 +16,6 @@
 #   bash lab/replication/down.sh        убрать за собой
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IMAGE="postgres:18"
 NET="mer-net"
 PRIMARY="mer-a"
@@ -26,12 +24,8 @@ DATA="/var/lib/postgresql/standby"
 
 say() { printf '\n== %s\n' "$1"; }
 
-say "убираю прежний стенд"
-# -v: вместе с контейнером уходит и его безымянный том с каталогом данных
-# (образ объявляет VOLUME /var/lib/postgresql); mer-d — временная реплика
-# шагов 11–13, если шаг убили раньше, чем он убрал её сам.
-docker rm -fv "$PRIMARY" mer-b mer-c mer-d >/dev/null 2>&1 || true
-docker network rm "$NET" >/dev/null 2>&1 || true
+. "$(dirname "$0")/../resources.sh"
+lab_begin replication
 
 say "сеть и первичный сервер"
 # summarize_wal=on — процесс сводок журнала для инкрементальных копий (шаг
@@ -39,8 +33,8 @@ say "сеть и первичный сервер"
 # от начала полной копии, а журнал, ушедший из pg_wal до включения процесса
 # сводок, свести уже нельзя. Реплики поднимаются без него: шаг 09 показывает
 # отказ на mer-c.
-docker network create "$NET" >/dev/null
-docker run -d --name "$PRIMARY" --network "$NET" \
+lab_network >/dev/null
+lab_container "$PRIMARY" --network "$NET" \
   -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
   -p 127.0.0.1:55440:5432 "$IMAGE" \
   -c shared_buffers=32MB -c max_connections=30 \
@@ -49,16 +43,17 @@ docker run -d --name "$PRIMARY" --network "$NET" \
 
 # Готовность проверяется по TCP: при первом запуске образ поднимает временный
 # сервер только на unix-сокете, и pg_isready отвечает ему раньше настоящего.
+ready=
 for _ in $(seq 1 60); do
-  docker exec "$PRIMARY" psql -U postgres -h 127.0.0.1 -X -q -c 'SELECT 1' >/dev/null 2>&1 && break
+  if docker exec "$PRIMARY" psql -U postgres -h 127.0.0.1 -X -q -c 'SELECT 1' >/dev/null 2>&1; then
+    ready=1; break
+  fi
   sleep 1
 done
+[ -n "$ready" ] || { echo "$PRIMARY не ответил за 60 с" >&2; exit 1; }
 
 say "схема «Меридиана» на первичном"
-for f in 001_schema.sql 002_seed.sql 003_streams.sql; do
-  docker exec -i "$PRIMARY" psql -U postgres -d meridian -q -v ON_ERROR_STOP=1 \
-    < "$ROOT/schema/$f" >/dev/null
-done
+lab_load
 
 say "роль репликации и доступ"
 docker exec mer-a psql -U postgres -q \
@@ -71,7 +66,7 @@ docker exec mer-a psql -U postgres -t -A -c 'SELECT pg_reload_conf()' >/dev/null
 for entry in "${STANDBYS[@]}"; do
   name="${entry%%:*}"; rest="${entry#*:}"; port="${rest%%:*}"; appname="${rest##*:}"
   say "реплика $name (подпись $appname, порт $port)"
-  docker run -d --name "$name" --network "$NET" -e PGPASSWORD=replica \
+  lab_container "$name" --network "$NET" -e PGPASSWORD=replica \
     -p 127.0.0.1:"$port":5432 --entrypoint sleep "$IMAGE" infinity >/dev/null
   docker exec -u postgres "$name" bash -c "
     mkdir -p $DATA &&
@@ -105,14 +100,24 @@ for c in mer-a mer-b mer-c; do
 PSQLRC
 done
 
-say "жду, пока реплики догонят"
+say "жду подключения mer_b и mer_c"
 for _ in $(seq 1 30); do
-  n="$(docker exec "$PRIMARY" psql -U postgres -X -t -A \
-        -c "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")"
-  [ "$n" = "2" ] && break
+  missing="$(docker exec "$PRIMARY" psql -U postgres -X -t -A -v ON_ERROR_STOP=1 -c "
+    SELECT coalesce(string_agg(name, ', ' ORDER BY name), 'ready')
+    FROM (VALUES ('mer_b'), ('mer_c')) AS expected(name)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM pg_stat_replication AS r
+      WHERE r.application_name = expected.name AND r.state = 'streaming'
+    );" | tr -d '\r')"
+  [ "$missing" = ready ] && break
   sleep 1
 done
 
-say "стенд поднят"
 docker exec "$PRIMARY" psql -U postgres -d meridian -X \
   -c "SELECT application_name, state, sync_state FROM pg_stat_replication ORDER BY application_name"
+if [ "$missing" != ready ]; then
+  echo "За 30 с не перешли в streaming — $missing. Стенд не поднят." >&2
+  exit 1
+fi
+say "стенд поднят"
+trap - EXIT

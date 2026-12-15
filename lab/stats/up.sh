@@ -17,26 +17,22 @@ set -euo pipefail
 # Git Bash под Windows превращает аргументы вида /tmp/... в пути Windows.
 export MSYS_NO_PATHCONV=1
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NAME=mer-stats
 
 say() { printf '\n== %s\n' "$1"; }
 # Любой сбой подъёма убирает контейнер: наполовину поднятый стенд выглядел
 # бы рабочим, и шаги пошли бы на нём.
+. "$(dirname "$0")/../resources.sh"
+lab_begin stats
 refuse() {
     echo "$1"
-    docker rm -fv "$NAME" >/dev/null 2>&1 || true
     echo "стенд учёта запросов не поднят; meridian-pg не тронут"
     exit 1
 }
 trap 'refuse "подъём стенда прервался (строка $LINENO)"' ERR
 
-say "убираю прежний стенд, если он был (вместе с томом)"
-docker rm -fv "$NAME" >/dev/null 2>&1 || true
-
 say "поднимаю $NAME"
-# docker run печатает номер нового контейнера.
-docker run -d --name mer-stats --network none \
+lab_container "$NAME" --network none \
     -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
     postgres:18 \
     -c shared_preload_libraries=pg_stat_statements
@@ -53,10 +49,7 @@ done
 [ -n "$ready" ] || refuse "сервер $NAME не ответил за 60 с"
 
 say "схема «Меридиана»"
-for f in 001_schema.sql 002_seed.sql 003_streams.sql; do
-    docker exec -i "$NAME" psql -U postgres -d meridian -X -q -v ON_ERROR_STOP=1 \
-        < "$ROOT/schema/$f" >/dev/null
-done
+lab_load
 
 say "настройки вывода psql"
 # Тот же файл, что у стендов replication и audit (глава 8.4 печатает его
@@ -107,3 +100,4 @@ ORDER BY name;" -c "
 SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_statements';"
 
 echo "стенд учёта запросов готов: контейнер $NAME, порт наружу не открыт; meridian-pg не тронут"
+trap - EXIT

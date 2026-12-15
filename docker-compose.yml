@@ -16,7 +16,7 @@ services:
     environment:
       POSTGRES_PASSWORD: meridian
     ports:
-      - "${MERIDIAN_PORT:-55438}:5432"
+      - "127.0.0.1:${MERIDIAN_PORT:-55438}:5432"
     volumes:
       # Каталог данных сервера. Образ postgres:18 держит его в /var/lib/postgresql.
       - meridian-data:/var/lib/postgresql

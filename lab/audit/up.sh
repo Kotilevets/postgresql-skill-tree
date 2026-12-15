@@ -7,25 +7,22 @@
 # mer-audit со своим портом и той же базой «Меридиан».
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME=mer-audit
 PORT=55443
 
 # Любой сбой подъёма убирает контейнер вместе с томом: наполовину поднятый
 # стенд выглядел бы рабочим, и шаги пошли бы на нём.
+. "$(dirname "$0")/../resources.sh"
+lab_begin audit
 refuse() {
     echo "$1"
-    docker rm -fv "$NAME" >/dev/null 2>&1 || true
     echo "стенд аудита не поднят; meridian-pg не тронут"
     exit 1
 }
 trap 'refuse "подъём стенда прервался (строка $LINENO)"' ERR
 
-echo "== убираю прежний стенд, если он был (вместе с томом)"
-docker rm -fv "$NAME" >/dev/null 2>&1 || true
-
 echo "== поднимаю $NAME на порту $PORT (открыт только для 127.0.0.1)"
-docker run -d --name "$NAME" \
+lab_container "$NAME" \
     -e POSTGRES_PASSWORD=meridian \
     -e POSTGRES_DB=postgres \
     -p 127.0.0.1:"$PORT":5432 \
@@ -68,11 +65,7 @@ sleep 2
 
 echo "== разворачиваю базу «Меридиан»"
 docker exec "$NAME" psql -U postgres -X -q -c "CREATE DATABASE meridian" >/dev/null
-for f in 001_schema.sql 002_seed.sql 003_streams.sql; do
-    if [ -f "$ROOT/schema/$f" ]; then
-        docker exec -i "$NAME" psql -U postgres -d meridian -X -q < "$ROOT/schema/$f" >/dev/null
-    fi
-done
+lab_load
 
 echo "== включаю pgaudit в базе"
 docker exec "$NAME" psql -U postgres -d meridian -X -q \
@@ -101,3 +94,4 @@ FROM pg_extension AS e
 WHERE e.extname = 'pgaudit';"
 
 echo "стенд аудита готов: контейнер $NAME, порт $PORT; meridian-pg не тронут"
+trap - EXIT

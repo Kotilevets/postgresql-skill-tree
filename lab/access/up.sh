@@ -14,29 +14,26 @@ set -euo pipefail
 # Git Bash под Windows превращает аргументы вида /tmp/... в пути Windows.
 export MSYS_NO_PATHCONV=1
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NAME=mer-access
 
 say() { printf '\n== %s\n' "$1"; }
 # Любой сбой подъёма убирает контейнер: наполовину поднятый стенд выглядел
 # бы рабочим, и шаги пошли бы на нём.
+. "$(dirname "$0")/../resources.sh"
+lab_begin access
 refuse() {
     echo "$1"
-    docker rm -fv "$NAME" >/dev/null 2>&1 || true
     echo "стенд доступа не поднят; meridian-pg не тронут"
     exit 1
 }
 trap 'refuse "подъём стенда прервался (строка $LINENO)"' ERR
-
-say "убираю прежний стенд, если он был (вместе с томом)"
-docker rm -fv "$NAME" >/dev/null 2>&1 || true
 
 say "поднимаю $NAME"
 # log_line_prefix='%e ' — код SQLSTATE в начале каждой строки журнала:
 # psql печатает отказ входа без кода, а журнал сервера — с ним.
 # log_connections=authentication — строка о каждом входе: как клиент
 # проверен и по какой строке pg_hba.conf.
-docker run -d --name "$NAME" --network none \
+lab_container "$NAME" --network none \
     -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
     postgres:18 \
     -c "log_line_prefix=%e " -c log_connections=authentication >/dev/null
@@ -53,10 +50,7 @@ done
 [ -n "$ready" ] || refuse "сервер $NAME не ответил за 60 с"
 
 say "схема «Меридиана»"
-for f in 001_schema.sql 002_seed.sql 003_streams.sql; do
-    docker exec -i "$NAME" psql -U postgres -d meridian -X -q -v ON_ERROR_STOP=1 \
-        < "$ROOT/schema/$f" >/dev/null
-done
+lab_load
 
 say "роли: mer_app и mer_blocked — с паролем scram, mer_legacy — с md5-хешем"
 # Предупреждение 01P01 об устаревшем md5 разбирает раздел 9.0.1; здесь оно
@@ -115,3 +109,4 @@ docker exec "$NAME" \
     -c "SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
 
 echo "стенд доступа готов: контейнер $NAME, порт наружу не открыт; meridian-pg не тронут"
+trap - EXIT
