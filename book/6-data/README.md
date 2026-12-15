@@ -56,7 +56,7 @@ flowchart TD
 Через часть проходят маршруты:
 
 * **Data-инженер** — здесь его веха: [6.2](6.2-jsonb-arrays.md), [6.3](6.3-lateral-json-table.md), [6.5](6.5-batch-load.md)–[6.7](6.7-etl.md) (5 из 23 узлов маршрута).
-* **Администратор баз данных**: [6.2](6.2-jsonb-arrays.md), [6.3](6.3-lateral-json-table.md), [6.6](6.6-partitioning.md) (3 из 31 узла маршрута).
+* **Администратор баз данных**: [6.2](6.2-jsonb-arrays.md), [6.3](6.3-lateral-json-table.md), [6.6](6.6-partitioning.md) (3 из 32 узлов маршрута).
 
 ## Коротко
 
