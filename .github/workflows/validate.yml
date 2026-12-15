@@ -1,7 +1,7 @@
 # Проверки репозитория на каждый push в main и на каждый pull request.
-#   validate — ссылки и якоря, навыки, YAML и JSON, bash -n, mermaid, личные пути;
-#   db       — база «Меридиан» с нуля: docker compose up -d, затем
-#              scripts/db_smoke.sh сверяет число строк с scripts/db_expected.txt.
+#   validate — структура репозитория и защита ресурсов стендов.
+#   db — новая база, запросы из глав, сверка платежей и порядок загрузки.
+#   replication — проверка реплик и восстановление до именованной точки.
 name: Validate
 
 on:
@@ -21,19 +21,40 @@ jobs:
       # python3 уже есть в ubuntu-latest; validate.py нужен Python 3.9+ без пакетов
       - name: Проверка репозитория
         run: python3 scripts/validate.py
+      - name: Защита стендов и отказ при недоступной реплике
+        run: bash scripts/test_labs.sh
 
   db:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - name: Первый запуск базы
-        run: docker compose up -d
+      - name: Первый запуск базы с именем контейнера из .env
+        run: |
+          echo 'MERIDIAN_CONTAINER=meridian-ci' > .env
+          docker compose up -d
       - name: Загрузка и число строк
         run: bash scripts/db_smoke.sh
+      - name: Примеры из узлов 5.4 и 5.5, контроль замера из 6.2
+        run: python3 scripts/test_examples.py
       - name: Журнал контейнера
         if: failure()
-        run: docker logs meridian-pg
+        run: docker compose logs meridian
       - name: Убрать контейнер и том
         if: always()
         run: docker compose down -v
+
+  replication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Первичный сервер и две реплики
+        run: bash lab/replication/up.sh
+      - name: Запись и проигрывание WAL
+        run: bash lab/replication/steps/19-lag.sh
+      - name: Восстановление до точки и сверка строк
+        run: bash lab/replication/steps/21-pitr-return.sh
+      - name: Убрать учебный стенд
+        if: always()
+        run: bash lab/replication/down.sh
