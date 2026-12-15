@@ -9,11 +9,9 @@
 # 01-topology; после 06-sync — 'mer_c'). Решения возвращают стенд к
 # асинхронному умолчанию куском 01-topology#async.
 set -euo pipefail
+. "$(dirname "$0")/../../resources.sh"
+lab_replication_step
 export MSYS_NO_PATHCONV=1
-
-# Временная реплика mer-d шагов 11–13, если такой шаг убили снаружи, была бы
-# лишней строкой в pg_stat_replication.
-docker rm -fv mer-d >/dev/null 2>&1 || true
 
 WAS="$(docker exec mer-a psql -U postgres -X -t -A -c "SHOW synchronous_standby_names")"
 restore() {

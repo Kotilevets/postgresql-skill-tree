@@ -8,14 +8,18 @@
 # PostgreSQL 18, есть базы meridian и meridian_tpl, число строк каждой таблицы
 # базы meridian — как в scripts/db_expected.txt.
 #
-# Имя контейнера — meridian-pg или значение MERIDIAN_CONTAINER, как
-# в docker-compose.yml. Сколько секунд ждать загрузки — DB_SMOKE_WAIT
+# Имя и проект определяет Compose, включая настройки из .env.
+# Сколько секунд ждать загрузки — DB_SMOKE_WAIT
 # (по умолчанию 300).
 set -euo pipefail
 # Git Bash в Windows не должен переписывать аргументы docker в пути Windows.
 export MSYS_NO_PATHCONV=1
 
-container="${MERIDIAN_CONTAINER:-meridian-pg}"
+container="$(docker compose ps -q meridian | tr -d '\r')"
+if [[ -z "$container" || "$container" == *$'\n'* ]]; then
+    echo "ожидался один работающий контейнер сервиса meridian" >&2
+    exit 1
+fi
 wait_s="${DB_SMOKE_WAIT:-300}"
 here="$(cd "$(dirname "$0")" && pwd)"
 expected="$here/db_expected.txt"

@@ -38,7 +38,7 @@ flowchart TD
 * **Data-инженер**: [4.1](4.1-transactions.md), [4.3](4.3-indexes-explain.md) (2 из 23 узлов маршрута).
 * **QA-инженер**: [4.1](4.1-transactions.md) (1 из 16 узлов маршрута).
 * **Backend-разработчик**: [4.1](4.1-transactions.md)–[4.3](4.3-indexes-explain.md) (3 из 19 узлов маршрута).
-* **Администратор баз данных**: [4.1](4.1-transactions.md)–[4.3](4.3-indexes-explain.md) (3 из 31 узла маршрута).
+* **Администратор баз данных**: [4.1](4.1-transactions.md)–[4.3](4.3-indexes-explain.md) (3 из 32 узлов маршрута).
 * **Инженер по безопасности**: [4.1](4.1-transactions.md), [4.3](4.3-indexes-explain.md) (2 из 29 узлов маршрута).
 * **Вводный курс**: [4.1](4.1-transactions.md), [4.3](4.3-indexes-explain.md).
 

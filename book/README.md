@@ -65,7 +65,7 @@ flowchart TD
   r_backend(["Backend-разработчик"])
   p_dev -.->|"7.6"| r_backend
   r_dba(["Администратор баз данных"])
-  p_admin -.->|"8.8"| r_dba
+  p_admin -.->|"8.9"| r_dba
   r_sec(["Инженер по безопасности"])
   p_sec -.->|"9.8"| r_sec
 ```
@@ -177,8 +177,8 @@ INSERT, UPDATE, DELETE, UPSERT и MERGE, структура, ограничен�
 | 8.5 | [Память и планировщик: work_mem, shared_buffers, стоимости](8-admin/8.5-dba-tuning.md) | ● продвинутый | 3 | 5 | [8.3](8-admin/8.3-diagnostics.md) | [разбор](../solutions/8.5.md) |
 | 8.6 | [Взаимоблокировки, соединения и пул](8-admin/8.6-deadlocks-connections.md) | ● продвинутый | 3 | 7 | [8.5](8-admin/8.5-dba-tuning.md) | [разбор](../solutions/8.6.md) |
 | 8.7 | [Мониторинг сервера: счётчики, TPS, кэш и учёт запросов](8-admin/8.7-dba-monitoring.md) | ● продвинутый | 4 | 6 | [8.6](8-admin/8.6-deadlocks-connections.md) | [разбор](../solutions/8.7.md) |
-| 8.8 | [Панель дежурного: временные файлы, ожидания и блокировки](8-admin/8.8-dba-dashboard.md) · **веха:** Администратор баз данных | ● продвинутый | 3 | 6 | [8.7](8-admin/8.7-dba-monitoring.md), [8.4](8-admin/8.4-replication-backup.md) | [разбор](../solutions/8.8.md) |
-| 8.9 | [Восстановление на момент времени: архив журнала и PITR](8-admin/8.9-point-in-time.md) | ● продвинутый | 2 | 6 | [8.4](8-admin/8.4-replication-backup.md) | [разбор](../solutions/8.9.md) |
+| 8.8 | [Панель дежурного: временные файлы, ожидания и блокировки](8-admin/8.8-dba-dashboard.md) | ● продвинутый | 3 | 6 | [8.7](8-admin/8.7-dba-monitoring.md), [8.4](8-admin/8.4-replication-backup.md) | [разбор](../solutions/8.8.md) |
+| 8.9 | [Восстановление на момент времени: архив журнала и PITR](8-admin/8.9-point-in-time.md) · **веха:** Администратор баз данных | ● продвинутый | 2 | 6 | [8.4](8-admin/8.4-replication-backup.md), [8.8](8-admin/8.8-dba-dashboard.md) | [разбор](../solutions/8.9.md) |
 
 ### Часть 9 · Безопасность
 

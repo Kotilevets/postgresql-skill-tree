@@ -21,6 +21,7 @@ dump/*.sql text eol=lf
 
 # Скрипты выполняет bash или sh: возврат каретки там — ошибка.
 *.sh text eol=lf
+*.awk text eol=lf
 # Данные для \copy из узла 6.5 — UTF-8 с LF.
 *.csv text eol=lf
 

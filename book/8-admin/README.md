@@ -17,8 +17,8 @@
 | 8.5 | [Память и планировщик: work_mem, shared_buffers, стоимости](8.5-dba-tuning.md) | ● продвинутый | 3 | 5 | [8.3](8.3-diagnostics.md) | [8.6](8.6-deadlocks-connections.md) | [разбор](../../solutions/8.5.md) |
 | 8.6 | [Взаимоблокировки, соединения и пул](8.6-deadlocks-connections.md) | ● продвинутый | 3 | 7 | [8.5](8.5-dba-tuning.md) | [8.7](8.7-dba-monitoring.md) | [разбор](../../solutions/8.6.md) |
 | 8.7 | [Мониторинг сервера: счётчики, TPS, кэш и учёт запросов](8.7-dba-monitoring.md) | ● продвинутый | 4 | 6 | [8.6](8.6-deadlocks-connections.md) | [8.8](8.8-dba-dashboard.md) | [разбор](../../solutions/8.7.md) |
-| 8.8 | [Панель дежурного: временные файлы, ожидания и блокировки](8.8-dba-dashboard.md) · **веха:** Администратор баз данных | ● продвинутый | 3 | 6 | [8.7](8.7-dba-monitoring.md), [8.4](8.4-replication-backup.md) | — | [разбор](../../solutions/8.8.md) |
-| 8.9 | [Восстановление на момент времени: архив журнала и PITR](8.9-point-in-time.md) | ● продвинутый | 2 | 6 | [8.4](8.4-replication-backup.md) | — | [разбор](../../solutions/8.9.md) |
+| 8.8 | [Панель дежурного: временные файлы, ожидания и блокировки](8.8-dba-dashboard.md) | ● продвинутый | 3 | 6 | [8.7](8.7-dba-monitoring.md), [8.4](8.4-replication-backup.md) | [8.9](8.9-point-in-time.md) | [разбор](../../solutions/8.8.md) |
+| 8.9 | [Восстановление на момент времени: архив журнала и PITR](8.9-point-in-time.md) · **веха:** Администратор баз данных | ● продвинутый | 2 | 6 | [8.4](8.4-replication-backup.md), [8.8](8.8-dba-dashboard.md) | — | [разбор](../../solutions/8.9.md) |
 
 ## Связи узлов
 
@@ -54,6 +54,7 @@ flowchart TD
   n8_7 --> n8_8
   n8_4 --> n8_8
   n8_4 --> n8_9
+  n8_8 --> n8_9
   classDef ext stroke-dasharray: 5 5
   class n2_4,n4_2,n5_2,n6_3,n6_6 ext
 ```
@@ -62,7 +63,7 @@ flowchart TD
 
 Через часть проходят маршруты:
 
-* **Администратор баз данных** — здесь его веха: [8.1](8.1-explain-analyze.md)–[8.8](8.8-dba-dashboard.md) (8 из 31 узла маршрута).
+* **Администратор баз данных** — здесь его веха: [8.1](8.1-explain-analyze.md)–[8.9](8.9-point-in-time.md) (9 из 32 узлов маршрута).
 
 ## Стенды
 
